@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+.git
+.env
+.env.*
+coverage
+docs
+apps/web/*
+!apps/web/package.json
+apps/api/src/generated
+*.log
+*.tsbuildinfo

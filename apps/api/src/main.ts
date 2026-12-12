@@ -20,12 +20,16 @@ async function bootstrap(): Promise<void> {
     'http://localhost:5173',
   );
   app.enableCors({
-    origin: corsOrigin.split(',').map((origin) => origin.trim()),
+    origin: corsOrigin
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0),
     credentials: true,
   });
 
-  const port = configService.get<number>('PORT', 4001);
-  await app.listen(port);
+  const rawPort = Number(configService.get<string>('PORT', '4001'));
+  const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 4001;
+  await app.listen(port, '0.0.0.0');
 }
 
 await bootstrap();

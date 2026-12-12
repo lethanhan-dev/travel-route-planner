@@ -8,6 +8,7 @@ export default defineConfig({
   },
   datasource: {
     url:
+      process.env.DIRECT_URL ??
       process.env.DATABASE_URL ??
       'postgresql://postgres:postgres@localhost:5433/travel_planner?schema=public',
   },
