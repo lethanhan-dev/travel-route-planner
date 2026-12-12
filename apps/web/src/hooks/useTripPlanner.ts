@@ -1,0 +1,776 @@
+import {
+  ClusteringAlgorithm,
+  DEFAULT_CORE_RADIUS_KM,
+  DEFAULT_EPS_KM,
+  DEFAULT_SECTOR_DEG,
+  ExportFormat,
+  MAX_EPS_KM,
+  MIN_EPS_KM,
+  SpotCategory,
+  buildGoogleMapsUrl,
+  buildHaversineRoute,
+  clusterSpots,
+  orderRouteNearestNeighbor,
+  type Cluster,
+  type ClusterMetaEntry,
+  type GeoPoint,
+  type RoutePlan,
+  type Spot,
+  type Trip,
+} from '@travel-planner/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { describeApiError, type ApiClient, type SpotPayload } from '../lib/api';
+import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
+import { filterSpotsByCategory } from '../lib/categories';
+
+export type RouteMode = 'osrm' | 'straight';
+
+export interface PlannerSettings {
+  algorithm: ClusteringAlgorithm;
+  epsKm: number;
+  sectorDeg: number;
+  coreRadiusKm: number;
+}
+
+export interface SpotDraft {
+  name: string;
+  lat: number;
+  lng: number;
+  category: SpotCategory;
+  notes: string;
+}
+
+export interface BaseDraft {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export type ToastKind = 'success' | 'error' | 'info';
+
+export interface Toast {
+  id: number;
+  kind: ToastKind;
+  message: string;
+}
+
+export interface PlannerSnapshot {
+  trips: Trip[];
+  activeTrip: Trip | null;
+  activeTripId: string | null;
+  spots: Spot[];
+  visibleSpots: Spot[];
+  clusters: Cluster[];
+  spotById: Map<string, Spot>;
+  settings: PlannerSettings;
+  routeMode: RouteMode;
+  routes: Record<string, RoutePlan>;
+  routesLoading: boolean;
+  categoryFilter: string;
+  loading: boolean;
+  saving: boolean;
+  error: string | null;
+  toast: Toast | null;
+  hasBase: boolean;
+  base: GeoPoint | null;
+  pinsEnabled: boolean;
+}
+
+export interface PlannerActions {
+  client: ApiClient;
+  reload: () => Promise<void>;
+  selectTrip: (tripId: string) => void;
+  createTrip: (title: string) => Promise<void>;
+  deleteTrip: (tripId: string) => Promise<void>;
+  seedDalat: () => Promise<void>;
+  setSettings: (patch: Partial<PlannerSettings>) => void;
+  setRouteMode: (mode: RouteMode) => void;
+  setCategoryFilter: (id: string) => void;
+  setPinsEnabled: (enabled: boolean) => void;
+  dismissToast: () => void;
+  notify: (message: string, kind?: ToastKind) => void;
+  createSpot: (draft: SpotDraft) => Promise<Spot | null>;
+  updateSpotById: (spotId: string, draft: SpotDraft) => Promise<Spot | null>;
+  deleteSpotById: (spotId: string) => Promise<void>;
+  toggleVisited: (spot: Spot) => Promise<void>;
+  moveSpotToCluster: (spot: Spot, clusterKey: string | null) => Promise<void>;
+  renameCluster: (clusterKey: string, name: string) => Promise<void>;
+  updateBase: (draft: BaseDraft) => Promise<void>;
+  exportTrip: (format: ExportFormat) => Promise<void>;
+  importTrip: () => Promise<void>;
+  orderedSpots: (cluster: Cluster) => Spot[];
+  spotsOfCluster: (cluster: Cluster) => Spot[];
+  googleMapsFor: (cluster: Cluster) => { url: string; waypointCount: number; warnings: string[] };
+  routeOfCluster: (clusterKey: string) => RoutePlan | null;
+}
+
+export type TripPlanner = PlannerSnapshot & PlannerActions;
+
+const SETTINGS_DEBOUNCE_MS = 350;
+const ROUTE_DEBOUNCE_MS = 350;
+
+function settingsFromTrip(trip: Trip | null): PlannerSettings {
+  return {
+    algorithm: trip?.algorithm ?? ClusteringAlgorithm.DBSCAN,
+    epsKm: trip?.epsKm ?? DEFAULT_EPS_KM,
+    sectorDeg: trip?.sectorDeg ?? DEFAULT_SECTOR_DEG,
+    coreRadiusKm: trip?.coreRadiusKm ?? DEFAULT_CORE_RADIUS_KM,
+  };
+}
+
+function baseOf(trip: Trip | null): GeoPoint | null {
+  if (!trip) {
+    return null;
+  }
+  if (typeof trip.baseLat === 'number' && typeof trip.baseLng === 'number') {
+    return { lat: trip.baseLat, lng: trip.baseLng };
+  }
+  return null;
+}
+
+function replaceSpot(trip: Trip, spot: Spot): Trip {
+  const exists = trip.spots.some((candidate) => candidate.id === spot.id);
+  return {
+    ...trip,
+    spots: exists
+      ? trip.spots.map((candidate) => (candidate.id === spot.id ? spot : candidate))
+      : [...trip.spots, spot],
+  };
+}
+
+function upsertTrip(trips: Trip[], trip: Trip): Trip[] {
+  const exists = trips.some((candidate) => candidate.id === trip.id);
+  if (!exists) {
+    return [trip, ...trips];
+  }
+  return trips.map((candidate) => (candidate.id === trip.id ? trip : candidate));
+}
+
+function mergeMeta(meta: readonly ClusterMetaEntry[], entry: ClusterMetaEntry): ClusterMetaEntry[] {
+  const rest = meta.filter((candidate) => candidate.clusterKey !== entry.clusterKey);
+  return [...rest, entry];
+}
+
+function signatureOf(clusters: readonly Cluster[]): string {
+  return clusters.map((cluster) => `${cluster.key}:${cluster.spotIds.join(',')}`).join('|');
+}
+
+function clampEps(value: number): number {
+  return Math.min(Math.max(value, MIN_EPS_KM), MAX_EPS_KM);
+}
+
+export function useTripPlanner(): TripPlanner {
+  const { client, status } = useAuth();
+
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [activeTripId, setActiveTripId] = useState<string | null>(null);
+  const [settings, setSettingsState] = useState<PlannerSettings>(() => settingsFromTrip(null));
+  const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [pinsEnabled, setPinsEnabled] = useState(false);
+  const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
+  const [routesLoading, setRoutesLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+
+  const toastIdRef = useRef(0);
+  const skipSettingsSyncRef = useRef(true);
+
+  const notify = useCallback((message: string, kind: ToastKind = 'info') => {
+    toastIdRef.current += 1;
+    setToast({ id: toastIdRef.current, kind, message });
+  }, []);
+
+  const dismissToast = useCallback(() => setToast(null), []);
+
+  const activeTrip = useMemo(
+    () => trips.find((trip) => trip.id === activeTripId) ?? null,
+    [trips, activeTripId],
+  );
+
+  const spots = activeTrip?.spots ?? [];
+  const base = baseOf(activeTrip);
+  const clusterMeta = activeTrip?.clusterMeta ?? [];
+
+  const visibleSpots = useMemo(
+    () => filterSpotsByCategory(spots, categoryFilter),
+    [spots, categoryFilter],
+  );
+
+  const clusters = useMemo(
+    () => clusterSpots(visibleSpots, base, settings, clusterMeta),
+    [visibleSpots, base, settings, clusterMeta],
+  );
+
+  const spotById = useMemo(() => new Map(spots.map((spot) => [spot.id, spot])), [spots]);
+
+  /* ---------------------------------------------------------------- loading */
+
+  const loadTrips = useCallback(
+    async (preferredId?: string | null) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const list = await client.listTrips();
+        setTrips(list);
+        setActiveTripId((current) => {
+          const wanted = preferredId ?? current;
+          if (wanted && list.some((trip) => trip.id === wanted)) {
+            return wanted;
+          }
+          return list[0]?.id ?? null;
+        });
+      } catch (caught) {
+        const message = describeApiError(caught);
+        setError(message);
+        notify(message, 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [client, notify],
+  );
+
+  useEffect(() => {
+    if (status !== 'authenticated') {
+      setTrips([]);
+      setActiveTripId(null);
+      return;
+    }
+    void loadTrips();
+  }, [status, loadTrips]);
+
+  useEffect(() => {
+    skipSettingsSyncRef.current = true;
+    setSettingsState(settingsFromTrip(activeTrip));
+    setRoutes({});
+    // Re-sync only when the selected trip changes, not on every edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTripId]);
+
+  /* -------------------------------------------------------------- settings */
+
+  const setSettings = useCallback((patch: Partial<PlannerSettings>) => {
+    setSettingsState((current) => {
+      const next: PlannerSettings = { ...current, ...patch };
+      if (patch.epsKm !== undefined) {
+        next.epsKm = clampEps(patch.epsKm);
+      }
+      if (patch.sectorDeg !== undefined) {
+        next.sectorDeg = Math.min(Math.max(patch.sectorDeg, 5), 180);
+      }
+      return next;
+    });
+  }, []);
+
+  const persistSettings = useCallback(
+    async (tripId: string, payload: PlannerSettings) => {
+      setSaving(true);
+      try {
+        const updated = await client.updateSettings(tripId, payload);
+        setTrips((current) => upsertTrip(current, updated));
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [client, notify],
+  );
+
+  useEffect(() => {
+    if (!activeTripId) {
+      return;
+    }
+    if (skipSettingsSyncRef.current) {
+      skipSettingsSyncRef.current = false;
+      return;
+    }
+    const tripId = activeTripId;
+    const payload = settings;
+    const timer = window.setTimeout(() => {
+      void persistSettings(tripId, payload);
+    }, SETTINGS_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [settings, activeTripId, persistSettings]);
+
+  /* ---------------------------------------------------------------- routes */
+
+  const clustersRef = useRef(clusters);
+  clustersRef.current = clusters;
+  const spotByIdRef = useRef(spotById);
+  spotByIdRef.current = spotById;
+  const baseRef = useRef(base);
+  baseRef.current = base;
+
+  const clusterSignature = signatureOf(clusters);
+  const baseKey = base ? `${base.lat.toFixed(5)},${base.lng.toFixed(5)}` : 'none';
+
+  useEffect(() => {
+    const current = clustersRef.current;
+    const lookup = spotByIdRef.current;
+    const anchor = baseRef.current;
+
+    if (current.length === 0) {
+      setRoutes({});
+      setRoutesLoading(false);
+      return;
+    }
+
+    const collect = (cluster: Cluster): Spot[] =>
+      cluster.spotIds
+        .map((id) => lookup.get(id))
+        .filter((spot): spot is Spot => spot !== undefined);
+
+    if (routeMode === 'straight') {
+      const next: Record<string, RoutePlan> = {};
+      for (const cluster of current) {
+        next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
+      }
+      setRoutes(next);
+      setRoutesLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    setRoutesLoading(true);
+
+    const timer = window.setTimeout(() => {
+      const requests = current.map(async (cluster) => {
+        const ordered = orderRouteNearestNeighbor(collect(cluster), anchor).spots;
+        const stops = anchor
+          ? [{ lat: anchor.lat, lng: anchor.lng, name: 'Base' }, ...ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }))]
+          : ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }));
+        if (stops.length < 2) {
+          return [cluster.key, buildHaversineRoute(collect(cluster), anchor)] as const;
+        }
+        const plan = await client.route(stops, controller.signal);
+        return [cluster.key, plan] as const;
+      });
+
+      Promise.allSettled(requests)
+        .then((results) => {
+          if (cancelled) {
+            return;
+          }
+          const next: Record<string, RoutePlan> = {};
+          results.forEach((result, index) => {
+            const cluster = current[index];
+            if (!cluster) {
+              return;
+            }
+            if (result.status === 'fulfilled') {
+              next[result.value[0]] = result.value[1];
+              return;
+            }
+            if (result.reason instanceof DOMException && result.reason.name === 'AbortError') {
+              return;
+            }
+            next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
+          });
+          setRoutes(next);
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setRoutesLoading(false);
+          }
+        });
+    }, ROUTE_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [clusterSignature, routeMode, baseKey, client]);
+
+  /* ----------------------------------------------------------------- trips */
+
+  const selectTrip = useCallback((tripId: string) => {
+    setActiveTripId(tripId);
+  }, []);
+
+  const createTrip = useCallback(
+    async (title: string) => {
+      setSaving(true);
+      try {
+        const created = await client.createTrip({ title: title.trim() });
+        setTrips((current) => upsertTrip(current, created));
+        setActiveTripId(created.id);
+        notify('Đã tạo chuyến đi mới.', 'success');
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [client, notify],
+  );
+
+  const deleteTrip = useCallback(
+    async (tripId: string) => {
+      setSaving(true);
+      try {
+        await client.deleteTrip(tripId);
+        setTrips((current) => {
+          const next = current.filter((trip) => trip.id !== tripId);
+          setActiveTripId((active) => (active === tripId ? next[0]?.id ?? null : active));
+          return next;
+        });
+        notify('Đã xoá chuyến đi.', 'success');
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [client, notify],
+  );
+
+  const seedDalat = useCallback(async () => {
+    setSaving(true);
+    try {
+      const created = await client.seedDalat();
+      setTrips((current) => upsertTrip(current, created));
+      setActiveTripId(created.id);
+      notify('Đã nạp chuyến đi mẫu Đà Lạt.', 'success');
+    } catch (caught) {
+      notify(describeApiError(caught), 'error');
+    } finally {
+      setSaving(false);
+    }
+  }, [client, notify]);
+
+  /* ----------------------------------------------------------------- spots */
+
+  const createSpot = useCallback(
+    async (draft: SpotDraft): Promise<Spot | null> => {
+      if (!activeTripId) {
+        return null;
+      }
+      const payload: SpotPayload = {
+        name: draft.name.trim(),
+        lat: draft.lat,
+        lng: draft.lng,
+        category: draft.category,
+        notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
+      };
+      try {
+        const created = await client.createSpot(activeTripId, payload);
+        setTrips((current) =>
+          current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, created) : trip)),
+        );
+        notify(`Đã thêm “${created.name}”.`, 'success');
+        return created;
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+        return null;
+      }
+    },
+    [activeTripId, client, notify],
+  );
+
+  const updateSpotById = useCallback(
+    async (spotId: string, draft: SpotDraft): Promise<Spot | null> => {
+      if (!activeTripId) {
+        return null;
+      }
+      const payload: SpotPayload = {
+        name: draft.name.trim(),
+        lat: draft.lat,
+        lng: draft.lng,
+        category: draft.category,
+        notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
+      };
+      try {
+        const updated = await client.updateSpot(activeTripId, spotId, payload);
+        setTrips((current) =>
+          current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, updated) : trip)),
+        );
+        notify('Đã cập nhật địa điểm.', 'success');
+        return updated;
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+        return null;
+      }
+    },
+    [activeTripId, client, notify],
+  );
+
+  const deleteSpotById = useCallback(
+    async (spotId: string) => {
+      if (!activeTripId) {
+        return;
+      }
+      const previous = trips;
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === activeTripId
+            ? { ...trip, spots: trip.spots.filter((spot) => spot.id !== spotId) }
+            : trip,
+        ),
+      );
+      try {
+        await client.deleteSpot(activeTripId, spotId);
+        notify('Đã xoá địa điểm.', 'success');
+      } catch (caught) {
+        setTrips(previous);
+        notify(describeApiError(caught), 'error');
+      }
+    },
+    [activeTripId, client, notify, trips],
+  );
+
+  const toggleVisited = useCallback(
+    async (spot: Spot) => {
+      if (!activeTripId) {
+        return;
+      }
+      const nextVisited = spot.visited !== true;
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === activeTripId
+            ? replaceSpot(trip, { ...spot, visited: nextVisited })
+            : trip,
+        ),
+      );
+      try {
+        const updated = await client.updateSpot(activeTripId, spot.id, { visited: nextVisited });
+        setTrips((current) =>
+          current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, updated) : trip)),
+        );
+      } catch (caught) {
+        setTrips((current) =>
+          current.map((trip) =>
+            trip.id === activeTripId ? replaceSpot(trip, spot) : trip,
+          ),
+        );
+        notify(describeApiError(caught), 'error');
+      }
+    },
+    [activeTripId, client, notify],
+  );
+
+  const moveSpotToCluster = useCallback(
+    async (spot: Spot, clusterKey: string | null) => {
+      if (!activeTripId) {
+        return;
+      }
+      const previous = spot.manualClusterId ?? null;
+      const target = clusterKey && clusterKey.length > 0 ? clusterKey : null;
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === activeTripId
+            ? replaceSpot(trip, { ...spot, manualClusterId: target })
+            : trip,
+        ),
+      );
+      try {
+        const updated = await client.updateSpot(activeTripId, spot.id, { manualClusterId: target });
+        setTrips((current) =>
+          current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, updated) : trip)),
+        );
+        notify(
+          target ? 'Đã chuyển địa điểm sang cụm mới.' : 'Đã bỏ ghim cụm thủ công.',
+          'success',
+        );
+      } catch (caught) {
+        setTrips((current) =>
+          current.map((trip) =>
+            trip.id === activeTripId
+              ? replaceSpot(trip, { ...spot, manualClusterId: previous })
+              : trip,
+          ),
+        );
+        notify(describeApiError(caught), 'error');
+      }
+    },
+    [activeTripId, client, notify],
+  );
+
+  /* --------------------------------------------------------------- clusters */
+
+  const renameCluster = useCallback(
+    async (clusterKey: string, name: string) => {
+      if (!activeTripId) {
+        return;
+      }
+      const trimmed = name.trim();
+      if (trimmed.length === 0) {
+        return;
+      }
+      const entry: ClusterMetaEntry = { clusterKey, customName: trimmed };
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === activeTripId
+            ? { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, entry) }
+            : trip,
+        ),
+      );
+      try {
+        const saved = await client.renameCluster(activeTripId, clusterKey, trimmed);
+        setTrips((current) =>
+          current.map((trip) =>
+            trip.id === activeTripId
+              ? { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, saved) }
+              : trip,
+          ),
+        );
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+        void loadTrips(activeTripId);
+      }
+    },
+    [activeTripId, client, loadTrips, notify],
+  );
+
+  /* ------------------------------------------------------------------ base */
+
+  const updateBase = useCallback(
+    async (draft: BaseDraft) => {
+      if (!activeTripId) {
+        return;
+      }
+      setSaving(true);
+      try {
+        const updated = await client.updateTrip(activeTripId, {
+          title: activeTrip?.title ?? 'Chuyến đi',
+          baseName: draft.name.trim().length > 0 ? draft.name.trim() : null,
+          base: { lat: draft.lat, lng: draft.lng },
+        });
+        setTrips((current) => upsertTrip(current, updated));
+        notify('Đã cập nhật khách sạn Base.', 'success');
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [activeTrip?.title, activeTripId, client, notify],
+  );
+
+  /* -------------------------------------------------------- export / import */
+
+  const exportTrip = useCallback(
+    async (format: ExportFormat) => {
+      if (!activeTripId) {
+        return;
+      }
+      try {
+        const file = await client.exportTrip(activeTripId, format);
+        const title = activeTrip?.title ?? 'chuyen-di';
+        const extension = format === ExportFormat.CSV ? 'csv' : 'json';
+        const fallback = `${slugifyFilename(title)}.${extension}`;
+        downloadTextFile(
+          file.filename.length > 0 ? file.filename : fallback,
+          file.content,
+          format === ExportFormat.CSV ? 'text/csv' : 'application/json',
+        );
+        notify(`Đã xuất ${extension.toUpperCase()}.`, 'success');
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+      }
+    },
+    [activeTrip?.title, activeTripId, client, notify],
+  );
+
+  const importTrip = useCallback(async () => {
+    const picked = await pickTextFile('application/json,.json');
+    if (!picked) {
+      return;
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(picked.text);
+    } catch {
+      notify('Tệp JSON không hợp lệ.', 'error');
+      return;
+    }
+    try {
+      const created = await client.importTrip(payload);
+      setTrips((current) => upsertTrip(current, created));
+      setActiveTripId(created.id);
+      notify('Đã nhập chuyến đi từ tệp JSON.', 'success');
+    } catch (caught) {
+      notify(describeApiError(caught), 'error');
+    }
+  }, [client, notify]);
+
+  /* --------------------------------------------------------------- selectors */
+
+  const spotsOfCluster = useCallback(
+    (cluster: Cluster): Spot[] =>
+      cluster.spotIds
+        .map((id) => spotById.get(id))
+        .filter((spot): spot is Spot => spot !== undefined),
+    [spotById],
+  );
+
+  const orderedSpots = useCallback(
+    (cluster: Cluster): Spot[] => orderRouteNearestNeighbor(spotsOfCluster(cluster), base).spots,
+    [base, spotsOfCluster],
+  );
+
+  const googleMapsFor = useCallback(
+    (cluster: Cluster) => buildGoogleMapsUrl(orderedSpots(cluster), base),
+    [base, orderedSpots],
+  );
+
+  const routeOfCluster = useCallback(
+    (clusterKey: string): RoutePlan | null => routes[clusterKey] ?? null,
+    [routes],
+  );
+
+  const setRouteMode = useCallback((mode: RouteMode) => setRouteModeState(mode), []);
+
+  return {
+    trips,
+    activeTrip,
+    activeTripId,
+    spots,
+    visibleSpots,
+    clusters,
+    spotById,
+    settings,
+    routeMode,
+    routes,
+    routesLoading,
+    categoryFilter,
+    loading,
+    saving,
+    error,
+    toast,
+    hasBase: base !== null,
+    base,
+    pinsEnabled,
+    client,
+    reload: () => loadTrips(activeTripId),
+    selectTrip,
+    createTrip,
+    deleteTrip,
+    seedDalat,
+    setSettings,
+    setRouteMode,
+    setCategoryFilter,
+    setPinsEnabled,
+    dismissToast,
+    notify,
+    createSpot,
+    updateSpotById,
+    deleteSpotById,
+    toggleVisited,
+    moveSpotToCluster,
+    renameCluster,
+    updateBase,
+    exportTrip,
+    importTrip,
+    orderedSpots,
+    spotsOfCluster,
+    googleMapsFor,
+    routeOfCluster,
+  };
+}
