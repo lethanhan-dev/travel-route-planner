@@ -25,3 +25,9 @@ description: Global workspace engineering rules, monorepo context, ports, and ve
 
 ## Model Escalation Rule
 - If a task requires cross-module architectural redesign, complex concurrency/security refactoring, or a build/type/test failure persists after **2 consecutive fix attempts**, pause and advise the user to switch to a higher-reasoning Pro model, including a ready-to-copy English handoff prompt summarizing current state, blockers, target files, and verification commands.
+
+## Deferred Harness Enhancements (Propose When Triggered)
+Proactively propose the matching item **after finishing development** of the related part (present a brief outline and wait for user approval before creating; remove an item once adopted):
+- **Project Memory (`docs/lessons-learned.md`):** Propose creating/updating after resolving a non-trivial bug or setup pitfall (e.g., Prisma 7, ESM `.js` imports, `react-leaflet@5`, Docker port `5433`).
+- **Lifecycle Hooks (`.agents/hooks.json`):** Propose after observing skipped checks in long sessions, repetitive post-edit checks, or when finishing a milestone and entering pre-release/CI hardening.
+- **Other Future Skills:** After completing any new major module/feature area with recurring conventions, propose distilling its proven patterns into a workspace skill (avoid speculative skills upfront unless rigid constraints/contracts require it).
