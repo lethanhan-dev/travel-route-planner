@@ -1,0 +1,333 @@
+﻿import { useMemo, useState } from 'react';
+import {
+  ArrowRightLeft,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  MoreVertical,
+  Pencil,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
+import type { Cluster, Spot } from '@travel-planner/shared';
+import type { TripPlanner } from '../hooks/useTripPlanner';
+import { styleForClusterKey } from '../lib/clusterColors';
+import { categoryLabel } from '../lib/categories';
+import { formatDistanceFromBase, formatDuration, formatKm, visitedCounter } from '../lib/format';
+
+export type ClusterVariant = 'desktop' | 'mobile';
+
+export interface ClusterCardProps {
+  planner: TripPlanner;
+  cluster: Cluster;
+  variant?: ClusterVariant;
+  defaultOpen?: boolean;
+  onEditSpot: (spot: Spot) => void;
+  onOpenMaps: (url: string, warnings: readonly string[]) => void;
+  onFocusCluster?: (clusterKey: string) => void;
+}
+
+interface MenuAnchor {
+  left: number;
+  top: number;
+}
+
+function closeOnBackdrop(handler: () => void): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-label="Đóng menu"
+      onClick={handler}
+      className="fixed inset-0 z-[1040] cursor-default bg-transparent"
+    />
+  );
+}
+
+export function ClusterCard({
+  planner,
+  cluster,
+  variant = 'desktop',
+  defaultOpen = false,
+  onEditSpot,
+  onOpenMaps,
+  onFocusCluster,
+}: ClusterCardProps): React.JSX.Element {
+  const [open, setOpen] = useState(defaultOpen);
+  const [renaming, setRenaming] = useState(false);
+  const [draftName, setDraftName] = useState(cluster.name);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const [moveTarget, setMoveTarget] = useState<Spot | null>(null);
+
+  const style = useMemo(
+    () => styleForClusterKey(cluster.key, planner.clusters),
+    [cluster.key, planner.clusters],
+  );
+  const spots = useMemo(() => planner.spotsOfCluster(cluster), [planner, cluster]);
+  const route = planner.routeOfCluster(cluster.key);
+  const counter = visitedCounter(spots);
+  const maps = useMemo(() => planner.googleMapsFor(cluster), [planner, cluster]);
+  const distance = formatKm(route?.totalDistanceKm ?? null);
+  const duration = formatDuration(route?.totalDurationMin ?? null);
+  const compact = variant === 'mobile';
+
+  const commitRename = (): void => {
+    const trimmed = draftName.trim();
+    setRenaming(false);
+    if (trimmed.length === 0 || trimmed === cluster.name) {
+      setDraftName(cluster.name);
+      return;
+    }
+    void planner.renameCluster(cluster.key, trimmed);
+  };
+
+  const openMenu = (event: React.MouseEvent<HTMLButtonElement>, spot: Spot): void => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setMenu({ left: Math.max(8, rect.right - 188), top: rect.bottom + 4 });
+    setMoveTarget(spot);
+  };
+
+  return (
+    <section
+      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      style={{ borderLeftColor: style.color, borderLeftWidth: 3 }}
+    >
+      <header className="flex items-center gap-2 px-2.5 py-2">
+        <button
+          type="button"
+          onClick={() => {
+            setOpen((current) => !current);
+            if (!open) {
+              onFocusCluster?.(cluster.key);
+            }
+          }}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <span
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+            style={{ background: style.color }}
+          >
+            {style.badge}
+          </span>
+          <span className="min-w-0 flex-1">
+            {renaming ? null : (
+              <span className="block truncate text-[13px] font-semibold text-slate-800">
+                {cluster.name}
+              </span>
+            )}
+            <span className="block truncate text-[11px] text-slate-400">
+              {spots.length} điểm · {distance} · {duration}
+              {route?.source === 'haversine' ? ' · đường thẳng' : ''}
+            </span>
+          </span>
+          {renaming ? null : (
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition ${open ? 'rotate-180' : ''}`}
+            />
+          )}
+        </button>
+        {renaming ? (
+          <input
+            autoFocus
+            value={draftName}
+            maxLength={60}
+            onChange={(event) => setDraftName(event.currentTarget.value)}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                commitRename();
+              }
+              if (event.key === 'Escape') {
+                setDraftName(cluster.name);
+                setRenaming(false);
+              }
+            }}
+            aria-label="Đổi tên cụm"
+            className="min-w-0 flex-1 rounded-md border border-brand-400 px-1.5 py-0.5 text-[13px] font-semibold text-slate-800 focus:outline-none"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setDraftName(cluster.name);
+              setRenaming(true);
+            }}
+            title="Đổi tên cụm"
+            aria-label={`Đổi tên cụm ${cluster.name}`}
+            className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            <Pencil className="h-3 w-3" />
+          </button>
+        )}
+      </header>
+
+      {open ? (
+        <div className="border-t border-slate-100">
+          <ul className="divide-y divide-slate-50">
+            {spots.map((spot, index) => (
+              <li key={spot.id} className="flex items-start gap-1.5 px-2.5 py-1.5">
+                <span className="mt-0.5 inline-flex w-4 shrink-0 justify-center text-[10px] font-semibold tabular-nums text-slate-300">
+                  {index + 1}
+                </span>
+                <label className="mt-0.5 flex shrink-0 cursor-pointer items-center">
+                  <input
+                    type="checkbox"
+                    checked={spot.visited === true}
+                    onChange={() => void planner.toggleVisited(spot)}
+                    aria-label={`Đánh dấu đã tham quan ${spot.name}`}
+                    className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => onEditSpot(spot)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <span
+                    className={`block truncate text-[12.5px] font-medium ${
+                      spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-700'
+                    }`}
+                  >
+                    {spot.name}
+                  </span>
+                  <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-400">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ background: style.color }}
+                      aria-hidden="true"
+                    />
+                    {categoryLabel(spot.category)}
+                    <span className="text-slate-300">·</span>
+                    {formatDistanceFromBase(spot, planner.base)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => openMenu(event, spot)}
+                  aria-label={`Tuỳ chọn cho ${spot.name}`}
+                  className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <MoreVertical className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <div className={`flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 ${compact ? 'px-2.5 py-2' : 'px-2.5 py-2'}`}>
+            <span className="min-w-0 flex-1 truncate text-[10.5px] font-medium text-slate-500">
+              {counter.label}
+            </span>
+            <button
+              type="button"
+              onClick={() => onOpenMaps(maps.url, maps.warnings)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:brightness-110"
+              style={{ background: style.color }}
+            >
+              Mở Google Maps
+              <ExternalLink className="h-3 w-3" />
+            </button>
+          </div>
+          {maps.warnings.length > 0 ? (
+            <p className="flex items-start gap-1 border-t border-amber-100 bg-amber-50 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-700">
+              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>{maps.warnings.join(' ')}</span>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {menu && moveTarget ? (
+        <>
+          {closeOnBackdrop(() => {
+            setMenu(null);
+            setMoveTarget(null);
+          })}
+          <div
+            role="menu"
+            style={{ position: 'fixed', left: menu.left, top: menu.top }}
+            className="z-[1050] w-[188px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+          >
+            <p className="truncate px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              {moveTarget.name}
+            </p>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onEditSpot(moveTarget);
+                setMenu(null);
+                setMoveTarget(null);
+              }}
+              className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              <Pencil className="h-3 w-3" />
+              Sửa địa điểm
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                void planner.deleteSpotById(moveTarget.id);
+                setMenu(null);
+                setMoveTarget(null);
+              }}
+              className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-rose-600 transition hover:bg-rose-50"
+            >
+              <Trash2 className="h-3 w-3" />
+              Xoá địa điểm
+            </button>
+            <div className="my-1 border-t border-slate-100" />
+            <p className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              <ArrowRightLeft className="h-2.5 w-2.5" />
+              Chuyển cụm
+            </p>
+            <div className="max-h-40 overflow-y-auto thin-scrollbar">
+              {planner.clusters
+                .filter((candidate) => candidate.key !== cluster.key)
+                .map((candidate) => {
+                  const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
+                  return (
+                    <button
+                      key={candidate.key}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        void planner.moveSpotToCluster(moveTarget, candidate.key);
+                        setMenu(null);
+                        setMoveTarget(null);
+                      }}
+                      className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-600 transition hover:bg-slate-50"
+                    >
+                      <span
+                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                        style={{ background: candidateStyle.color }}
+                      >
+                        {candidateStyle.badge}
+                      </span>
+                      <span className="truncate">{candidate.name}</span>
+                    </button>
+                  );
+                })}
+              {moveTarget.manualClusterId ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    void planner.moveSpotToCluster(moveTarget, null);
+                    setMenu(null);
+                    setMoveTarget(null);
+                  }}
+                  className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-500 transition hover:bg-slate-50"
+                >
+                  <Check className="h-3 w-3" />
+                  Bỏ ghim cụm thủ công
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}

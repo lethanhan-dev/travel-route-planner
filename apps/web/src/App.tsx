@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import type { Spot } from '@travel-planner/shared';
+import { useAuth } from './contexts/AuthContext';
+import { useTripPlanner } from './hooks/useTripPlanner';
+import { AuthView } from './components/AuthView';
+import { MapView } from './components/MapView';
+import { MobileLayout } from './components/MobileLayout';
+import { TripSidebar } from './components/TripSidebar';
+import { SpotModal, type SpotModalMode } from './components/SpotModal';
+import { ToastBanner, Spinner } from './components/common';
+import type { PlannerHandlers } from './components/planHandlers';
+import type { OmniboxPick } from './components/Omnibox';
+
+const DESKTOP_QUERY = '(min-width: 768px)';
+const TOAST_TIMEOUT_MS = 4_000;
+
+interface ModalState {
+  open: boolean;
+  mode: SpotModalMode;
+  spot: Spot | null;
+  point: { lat: number; lng: number } | null;
+  name: string | null;
+}
+
+const CLOSED_MODAL: ModalState = { open: false, mode: 'create', spot: null, point: null, name: null };
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() =>
+    typeof window === 'undefined' ? true : window.matchMedia(query).matches,
+  );
+
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = (event: MediaQueryListEvent): void => setMatches(event.matches);
+    setMatches(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [query]);
+
+  return matches;
+}
+
+export function App(): React.JSX.Element {
+  const { status } = useAuth();
+  const planner = useTripPlanner();
+  const isDesktop = useMediaQuery(DESKTOP_QUERY);
+
+  const [modal, setModal] = useState<ModalState>(CLOSED_MODAL);
+  const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
+  const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
+  const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
+
+  const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
+
+  const { toast, dismissToast } = planner;
+
+  useEffect(() => {
+    if (!toast) {
+      return;
+    }
+    const timer = window.setTimeout(() => dismissToast(), TOAST_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [toast, dismissToast]);
+
+  useEffect(() => {
+    if (isDesktop) {
+      setMobileTab('map');
+    }
+  }, [isDesktop]);
+
+  const handlers = useMemo<PlannerHandlers>(
+    () => ({
+      onEditSpot: (spot) => setModal({ open: true, mode: 'edit', spot, point: null, name: null }),
+      onCreateSpot: () => setModal({ open: true, mode: 'create', spot: null, point: null, name: null }),
+      onCreateSpotAt: (lat, lng) =>
+        setModal({ open: true, mode: 'create', spot: null, point: { lat, lng }, name: null }),
+      onCreateSpotFromPick: (pick: OmniboxPick) =>
+        setModal({
+          open: true,
+          mode: 'create',
+          spot: null,
+          point: { lat: pick.lat, lng: pick.lng },
+          name: pick.name,
+        }),
+      onEditBase: () => setModal({ open: true, mode: 'base', spot: null, point: null, name: null }),
+      onOpenMaps: (url, warnings) => {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        if (warnings.length > 0) {
+          planner.notify(warnings.join(' '), 'info');
+        }
+      },
+      onFocusCluster: (clusterKey) => {
+        setSelectedClusterKey(clusterKey);
+        setFocusClusterKey(clusterKey);
+      },
+    }),
+    [planner],
+  );
+
+  if (status === 'loading') {
+    return (
+      <div className="flex h-full items-center justify-center bg-slate-950 text-white">
+        <span className="inline-flex items-center gap-2 text-sm font-medium text-white/70">
+          <Spinner className="h-4 w-4" /> Đang khôi phục phiên đăng nhập…
+        </span>
+      </div>
+    );
+  }
+
+  if (status !== 'authenticated') {
+    return <AuthView />;
+  }
+
+  const map = (
+    <MapView
+      planner={planner}
+      onEditSpot={handlers.onEditSpot}
+      onRequestCreateAt={handlers.onCreateSpotAt}
+      onSelectCluster={(clusterKey) => setSelectedClusterKey(clusterKey)}
+      focusClusterKey={focusClusterKey}
+    />
+  );
+
+  return (
+    <div className="h-full bg-slate-100">
+      {isDesktop ? (
+        <div className="flex h-full">
+          <TripSidebar planner={planner} handlers={handlers} />
+          <main className="relative min-w-0 flex-1">{map}</main>
+        </div>
+      ) : (
+        <MobileLayout
+          planner={planner}
+          handlers={handlers}
+          activeTab={mobileTab}
+          onTabChange={setMobileTab}
+          selectedClusterKey={selectedClusterKey}
+          onSelectCluster={setSelectedClusterKey}
+          map={map}
+        />
+      )}
+
+      {planner.error ? (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-[1200] flex justify-center px-4 pt-3">
+          <p className="pointer-events-auto inline-flex items-center gap-1.5 rounded-xl bg-rose-600/95 px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {planner.error}
+          </p>
+        </div>
+      ) : null}
+
+      <ToastBanner toast={planner.toast} onDismiss={planner.dismissToast} />
+
+      <SpotModal
+        open={modal.open}
+        mode={modal.mode}
+        client={planner.client}
+        spot={modal.spot}
+        baseName={planner.activeTrip?.baseName ?? null}
+        base={planner.base}
+        initialPoint={modal.point}
+        initialName={modal.name}
+        layout={isDesktop ? 'desktop' : 'mobile'}
+        onClose={closeModal}
+        onCreate={planner.createSpot}
+        onUpdate={planner.updateSpotById}
+        onSaveBase={planner.updateBase}
+        onDelete={planner.deleteSpotById}
+      />
+    </div>
+  );
+}
+
+export default App;

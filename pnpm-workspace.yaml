@@ -7,3 +7,6 @@ allowBuilds:
   prisma: true
   sharp: false
   unrs-resolver: false
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.91.0
