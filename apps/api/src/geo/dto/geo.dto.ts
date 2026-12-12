@@ -1,0 +1,87 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsLatitude,
+  IsLongitude,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+
+export class ResolveLinkDto {
+  @IsString()
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @MaxLength(2048)
+  url!: string;
+}
+
+export class GeoPointQueryDto {
+  @IsLatitude()
+  @Type(() => Number)
+  lat!: number;
+
+  @IsLongitude()
+  @Type(() => Number)
+  lng!: number;
+}
+
+export class SearchQueryDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  q!: string;
+
+  @IsOptional()
+  @IsLatitude()
+  @Type(() => Number)
+  lat?: number;
+
+  @IsOptional()
+  @IsLongitude()
+  @Type(() => Number)
+  lng?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  @Type(() => Number)
+  limit?: number;
+}
+
+export class RouteStopDto {
+  @IsLatitude()
+  @Type(() => Number)
+  lat!: number;
+
+  @IsLongitude()
+  @Type(() => Number)
+  lng!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  name?: string;
+}
+
+export class RouteRequestDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => RouteStopDto)
+  stops!: RouteStopDto[];
+
+  @IsOptional()
+  @IsIn(['driving', 'walking'])
+  profile?: 'driving' | 'walking';
+}

@@ -1,0 +1,78 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  displayName  String
+  passwordHash String
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  trips Trip[]
+
+  @@map("users")
+}
+
+model Trip {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  title       String
+  description String?
+  baseName    String?
+  baseLat     Float?
+  baseLng     Float?
+  epsKm       Float    @default(2.5)
+  sectorDeg   Float    @default(30)
+  coreRadiusKm Float   @default(1.5)
+  algorithm   String   @default("dbscan")
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spots       Spot[]
+  clusterMeta ClusterMeta[]
+
+  @@index([userId, updatedAt])
+  @@map("trips")
+}
+
+model Spot {
+  id              String   @id @default(uuid()) @db.Uuid
+  tripId          String   @db.Uuid
+  name            String
+  lat             Float
+  lng             Float
+  category        String   @default("other")
+  notes           String?
+  visited         Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  manualClusterId String?
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId, sortOrder])
+  @@map("spots")
+}
+
+model ClusterMeta {
+  id         String   @id @default(uuid()) @db.Uuid
+  tripId     String   @db.Uuid
+  clusterKey String
+  customName String
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, clusterKey])
+  @@map("cluster_meta")
+}

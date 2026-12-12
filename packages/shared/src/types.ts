@@ -1,0 +1,193 @@
+/**
+ * Pure TypeScript contracts shared by `apps/api` and `apps/web`.
+ * No runtime dependencies — types, enums and DTO-shaped interfaces only.
+ */
+
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+}
+
+export const OUTLIER_CLUSTER_KEY = 'outliers';
+export const CORE_CLUSTER_KEY = 'core';
+export const CLUSTER_KEY_PREFIX = 'cluster-';
+export const OUTLIER_CLUSTER_NAME = 'Điểm lẻ';
+export const CORE_CLUSTER_NAME = 'Gần khách sạn';
+
+export enum ClusteringAlgorithm {
+  DBSCAN = 'dbscan',
+  CORRIDOR = 'corridor',
+}
+
+export enum SpotCategory {
+  LANDMARK = 'landmark',
+  FOOD = 'food',
+  CAFE = 'cafe',
+  NATURE = 'nature',
+  LODGING = 'lodging',
+  SHOPPING = 'shopping',
+  OTHER = 'other',
+}
+
+export enum ExportFormat {
+  JSON = 'json',
+  CSV = 'csv',
+}
+
+export interface Spot {
+  id: string;
+  tripId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  category: SpotCategory | string;
+  notes?: string | null;
+  /** Whether the user has visited this spot. */
+  visited?: boolean;
+  /** User pin order inside the trip (used as a stable tie-breaker). */
+  sortOrder: number;
+  /** Manual cluster override; wins over the computed cluster key. */
+  manualClusterId?: string | null;
+}
+
+export interface SpotInput {
+  name: string;
+  lat: number;
+  lng: number;
+  category?: SpotCategory | string;
+  notes?: string | null;
+  visited?: boolean;
+  manualClusterId?: string | null;
+}
+
+export interface TripSettings {
+  /** Hotel / base point used as route origin and corridor anchor. */
+  base?: GeoPoint | null;
+  epsKm: number;
+  sectorDeg: number;
+  coreRadiusKm: number;
+  algorithm: ClusteringAlgorithm;
+}
+
+export interface Cluster {
+  key: string;
+  name: string;
+  spotIds: string[];
+  centroid: GeoPoint | null;
+}
+
+export interface ClusterMetaEntry {
+  clusterKey: string;
+  customName: string;
+}
+
+export interface Timestamps {
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Trip extends Timestamps {
+  id: string;
+  userId: string;
+  title: string;
+  description?: string | null;
+  baseName?: string | null;
+  baseLat?: number | null;
+  baseLng?: number | null;
+  epsKm: number;
+  sectorDeg: number;
+  coreRadiusKm: number;
+  algorithm: ClusteringAlgorithm;
+  spots: Spot[];
+  clusterMeta: ClusterMetaEntry[];
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface AuthTokens {
+  accessToken: string;
+  expiresIn: number;
+}
+
+export interface AuthResponse extends AuthTokens {
+  user: UserProfile;
+}
+
+export interface HealthCheckResponse {
+  status: 'ok' | 'degraded';
+  database: 'connected' | 'disconnected';
+  timestamp: string;
+  uptimeSeconds: number;
+}
+
+export type RouteProfile = 'driving' | 'walking';
+
+export interface RouteStep {
+  spotId: string;
+  name: string;
+  lat: number;
+  lng: number;
+  /** Distance in km from the previous waypoint. */
+  distanceKm: number;
+  /** Cumulative distance in km from the trip base. */
+  cumulativeKm: number;
+  /** ETA in minutes from the trip base. */
+  etaMin: number;
+}
+
+export interface RoutePlan {
+  profile: RouteProfile;
+  source: 'osrm' | 'haversine';
+  totalDistanceKm: number;
+  totalDurationMin: number;
+  /** Decoded polyline as [lat, lng] pairs (empty when geometry unavailable). */
+  geometry: Array<[number, number]>;
+  steps: RouteStep[];
+}
+
+export interface ComputeResult {
+  algorithm: ClusteringAlgorithm;
+  clusters: Cluster[];
+  route: RoutePlan;
+  googleMapsUrl: string;
+  warnings: string[];
+}
+
+export interface GeoSearchResult {
+  name: string;
+  displayName: string;
+  lat: number;
+  lng: number;
+  category?: string | null;
+  source: 'photon' | 'nominatim';
+}
+
+export interface ResolvedMapLink {
+  lat: number;
+  lng: number;
+  source: 'google-maps';
+  resolvedFrom: string;
+}
+
+export interface TripExport {
+  version: 1;
+  exportedAt: string;
+  trip: Omit<Trip, 'userId'>;
+}
+
+export type MapLinkParserResult =
+  | { kind: 'coordinates'; lat: number; lng: number; strategy: MapLinkStrategy }
+  | { kind: 'shortlink'; url: string }
+  | { kind: 'unsupported'; reason: string };
+
+export type MapLinkStrategy =
+  | 'pin'
+  | 'viewport'
+  | 'query'
+  | 'raw'
+  | 'destination';

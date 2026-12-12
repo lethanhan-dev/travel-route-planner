@@ -1,0 +1,16 @@
+{
+  "name": "travel-route-planner",
+  "version": "0.1.0",
+  "description": "Travel Route Planner — modular monolith (NestJS API + shared geo toolkit)",
+  "private": true,
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "build": "pnpm -r --if-present build",
+    "test": "pnpm -r --if-present test",
+    "test:e2e": "pnpm --filter api test:e2e",
+    "db:up": "docker compose -f infra/docker/docker-compose.yml up -d",
+    "db:down": "docker compose -f infra/docker/docker-compose.yml down"
+  }
+}

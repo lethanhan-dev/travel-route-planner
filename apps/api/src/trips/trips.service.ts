@@ -1,0 +1,319 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ClusteringAlgorithm,
+  ExportFormat,
+  type Trip,
+  type TripExport,
+} from '@travel-planner/shared';
+import { PrismaService } from '../prisma/prisma.service.js';
+import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { DALAT_BASE, DALAT_BASE_NAME, DALAT_CLUSTERS, DALAT_SPOTS } from './dalat-seed.js';
+import {
+  CreateTripDto,
+  ImportTripDto,
+  SeedDalatDto,
+  TripSettingsDto,
+  UpdateTripDto,
+} from './dto/trip.dto.js';
+import { spotsToCsv } from './trip-export.js';
+import { mapTrip, TRIP_WITH_RELATIONS } from './trip.mapper.js';
+
+export interface ExportResult {
+  contentType: string;
+  filename: string;
+  body: string;
+}
+
+const DEFAULT_SETTINGS = {
+  epsKm: 2.5,
+  sectorDeg: 30,
+  coreRadiusKm: 1.5,
+  algorithm: ClusteringAlgorithm.DBSCAN,
+} as const;
+
+@Injectable()
+export class TripsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async list(user: AuthenticatedUser): Promise<Trip[]> {
+    const trips = await this.prisma.trip.findMany({
+      where: { userId: user.id },
+      include: TRIP_WITH_RELATIONS,
+      orderBy: { updatedAt: 'desc' },
+    });
+    return trips.map(mapTrip);
+  }
+
+  async get(user: AuthenticatedUser, tripId: string): Promise<Trip> {
+    return mapTrip(await this.requireTrip(user, tripId));
+  }
+
+  async create(user: AuthenticatedUser, dto: CreateTripDto): Promise<Trip> {
+    const settings = dto.settings ?? {};
+    const created = await this.prisma.trip.create({
+      data: {
+        userId: user.id,
+        title: dto.title.trim(),
+        description: dto.description?.trim() ?? null,
+        baseName: dto.baseName?.trim() || null,
+        baseLat: dto.base?.lat ?? null,
+        baseLng: dto.base?.lng ?? null,
+        epsKm: settings.epsKm ?? DEFAULT_SETTINGS.epsKm,
+        sectorDeg: settings.sectorDeg ?? DEFAULT_SETTINGS.sectorDeg,
+        coreRadiusKm: settings.coreRadiusKm ?? DEFAULT_SETTINGS.coreRadiusKm,
+        algorithm: settings.algorithm ?? DEFAULT_SETTINGS.algorithm,
+      },
+      include: TRIP_WITH_RELATIONS,
+    });
+    return mapTrip(created);
+  }
+
+  async update(
+    user: AuthenticatedUser,
+    tripId: string,
+    dto: UpdateTripDto,
+  ): Promise<Trip> {
+    await this.requireTrip(user, tripId);
+
+    const data: Record<string, unknown> = {};
+    if (dto.title !== undefined) {
+      data.title = dto.title.trim();
+    }
+    if (dto.description !== undefined) {
+      data.description = dto.description.trim() || null;
+    }
+    if (dto.baseName !== undefined) {
+      data.baseName = dto.baseName?.trim() || null;
+    }
+    if (dto.base !== undefined) {
+      data.baseLat = dto.base?.lat ?? null;
+      data.baseLng = dto.base?.lng ?? null;
+    }
+    Object.assign(data, settingsPatch(dto.settings));
+
+    const updated = await this.prisma.trip.update({
+      where: { id: tripId },
+      data,
+      include: TRIP_WITH_RELATIONS,
+    });
+    return mapTrip(updated);
+  }
+
+  async updateSettings(
+    user: AuthenticatedUser,
+    tripId: string,
+    settings: TripSettingsDto,
+  ): Promise<Trip> {
+    await this.requireTrip(user, tripId);
+    const updated = await this.prisma.trip.update({
+      where: { id: tripId },
+      data: settingsPatch(settings),
+      include: TRIP_WITH_RELATIONS,
+    });
+    return mapTrip(updated);
+  }
+
+  async remove(user: AuthenticatedUser, tripId: string): Promise<void> {
+    await this.requireTrip(user, tripId);
+    await this.prisma.trip.delete({ where: { id: tripId } });
+  }
+
+  /** Creates the Da Lat demo trip: base hotel + 8 real spots in 3 areas. */
+  async seedDalat(user: AuthenticatedUser, dto: SeedDalatDto = {}): Promise<Trip> {
+    const title = dto.title?.trim() || 'Đà Lạt 2N1Đ';
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.create({
+        data: {
+          userId: user.id,
+          title,
+          description:
+            'Lịch trình mẫu Đà Lạt với 8 điểm thực tế thuộc Trung tâm, Trại Mát và Hồ Tuyền Lâm.',
+          baseName: DALAT_BASE_NAME,
+          baseLat: DALAT_BASE.lat,
+          baseLng: DALAT_BASE.lng,
+          epsKm: DEFAULT_SETTINGS.epsKm,
+          sectorDeg: DEFAULT_SETTINGS.sectorDeg,
+          coreRadiusKm: DEFAULT_SETTINGS.coreRadiusKm,
+          algorithm: ClusteringAlgorithm.DBSCAN,
+        },
+      });
+
+      await tx.spot.createMany({
+        data: DALAT_SPOTS.map((spot, index) => ({
+          tripId: trip.id,
+          name: spot.name,
+          lat: spot.lat,
+          lng: spot.lng,
+          category: spot.category,
+          notes: spot.notes,
+          manualClusterId: spot.manualClusterId,
+          sortOrder: index,
+        })),
+      });
+
+      await tx.clusterMeta.createMany({
+        data: DALAT_CLUSTERS.map((cluster) => ({
+          tripId: trip.id,
+          clusterKey: cluster.key,
+          customName: cluster.name,
+        })),
+      });
+
+      return tx.trip.findUniqueOrThrow({
+        where: { id: trip.id },
+        include: TRIP_WITH_RELATIONS,
+      });
+    });
+
+    return mapTrip(created);
+  }
+
+  async export(
+    user: AuthenticatedUser,
+    tripId: string,
+    format: ExportFormat,
+  ): Promise<ExportResult> {
+    const trip = mapTrip(await this.requireTrip(user, tripId));
+    const slug = slugify(trip.title);
+
+    if (format === ExportFormat.CSV) {
+      return {
+        contentType: 'text/csv; charset=utf-8',
+        filename: `${slug}.csv`,
+        body: spotsToCsv(trip.spots),
+      };
+    }
+
+    const payload: TripExport = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      trip: {
+        id: trip.id,
+        title: trip.title,
+        description: trip.description,
+        baseName: trip.baseName,
+        baseLat: trip.baseLat,
+        baseLng: trip.baseLng,
+        epsKm: trip.epsKm,
+        sectorDeg: trip.sectorDeg,
+        coreRadiusKm: trip.coreRadiusKm,
+        algorithm: trip.algorithm,
+        spots: trip.spots,
+        clusterMeta: trip.clusterMeta,
+        createdAt: trip.createdAt,
+        updatedAt: trip.updatedAt,
+      },
+    };
+
+    return {
+      contentType: 'application/json; charset=utf-8',
+      filename: `${slug}.json`,
+      body: JSON.stringify(payload, null, 2),
+    };
+  }
+
+  async import(user: AuthenticatedUser, dto: ImportTripDto): Promise<Trip> {
+    const payload = dto.trip;
+    const settings = payload.settings ?? {};
+    const spots = payload.spots ?? [];
+    const clusterMeta = payload.clusterMeta ?? [];
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.create({
+        data: {
+          userId: user.id,
+          title: payload.title.trim(),
+          description: payload.description?.trim() ?? null,
+          baseName: payload.baseName?.trim() || null,
+          baseLat: payload.base?.lat ?? payload.baseLat ?? null,
+          baseLng: payload.base?.lng ?? payload.baseLng ?? null,
+          epsKm: settings.epsKm ?? payload.epsKm ?? DEFAULT_SETTINGS.epsKm,
+          sectorDeg: settings.sectorDeg ?? payload.sectorDeg ?? DEFAULT_SETTINGS.sectorDeg,
+          coreRadiusKm:
+            settings.coreRadiusKm ?? payload.coreRadiusKm ?? DEFAULT_SETTINGS.coreRadiusKm,
+          algorithm: settings.algorithm ?? payload.algorithm ?? DEFAULT_SETTINGS.algorithm,
+        },
+      });
+
+      if (spots.length > 0) {
+        await tx.spot.createMany({
+          data: spots.map((spot, index) => ({
+            tripId: trip.id,
+            name: spot.name.trim(),
+            lat: spot.lat,
+            lng: spot.lng,
+            category: spot.category ?? 'other',
+            notes: spot.notes?.trim() || null,
+            visited: spot.visited ?? false,
+            manualClusterId: spot.manualClusterId?.trim() || null,
+            sortOrder: spot.sortOrder ?? index,
+          })),
+        });
+      }
+
+      const uniqueMeta = new Map(
+        clusterMeta.map((entry) => [entry.clusterKey.trim(), entry.customName.trim()]),
+      );
+      if (uniqueMeta.size > 0) {
+        await tx.clusterMeta.createMany({
+          data: [...uniqueMeta.entries()].map(([clusterKey, customName]) => ({
+            tripId: trip.id,
+            clusterKey,
+            customName,
+          })),
+        });
+      }
+
+      return tx.trip.findUniqueOrThrow({
+        where: { id: trip.id },
+        include: TRIP_WITH_RELATIONS,
+      });
+    });
+
+    return mapTrip(created);
+  }
+
+  /** Ownership-scoped lookup; cross-user access surfaces as `404`. */
+  async requireTrip(user: AuthenticatedUser, tripId: string) {
+    const trip = await this.prisma.trip.findFirst({
+      where: { id: tripId, userId: user.id },
+      include: TRIP_WITH_RELATIONS,
+    });
+    if (!trip) {
+      throw new NotFoundException('Không tìm thấy chuyến đi');
+    }
+    return trip;
+  }
+}
+
+function settingsPatch(settings?: TripSettingsDto): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  if (!settings) {
+    return patch;
+  }
+  if (settings.epsKm !== undefined) {
+    patch.epsKm = settings.epsKm;
+  }
+  if (settings.sectorDeg !== undefined) {
+    patch.sectorDeg = settings.sectorDeg;
+  }
+  if (settings.coreRadiusKm !== undefined) {
+    patch.coreRadiusKm = settings.coreRadiusKm;
+  }
+  if (settings.algorithm !== undefined) {
+    patch.algorithm = settings.algorithm;
+  }
+  return patch;
+}
+
+export function slugify(value: string): string {
+  const slug = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+  return slug || 'trip';
+}
