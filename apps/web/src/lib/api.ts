@@ -5,6 +5,7 @@ import {
   type AuthResponse,
   type ClusterMetaEntry,
   type GeoSearchResult,
+  type MapPoi,
   type ResolvedMapLink,
   type RoutePlan,
   type Spot,
@@ -206,6 +207,14 @@ export interface GeoSearchParams {
   limit?: number;
 }
 
+export interface PoiBboxParams {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  limit?: number;
+}
+
 export interface ExportedFile {
   filename: string;
   contentType: string;
@@ -264,6 +273,7 @@ export interface ApiClient {
   resolveLink: (url: string) => Promise<ResolvedMapLink>;
   searchGeo: (params: GeoSearchParams) => Promise<GeoSearchResult[]>;
   route: (stops: RouteStopPayload[], signal?: AbortSignal) => Promise<RoutePlan>;
+  listPois: (params: PoiBboxParams, signal?: AbortSignal) => Promise<MapPoi[]>;
 }
 
 function filenameFromDisposition(header: string | null, fallback: string): string {
@@ -487,6 +497,8 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       request<GeoSearchResult[]>(`/geo/search${buildQuery({ ...params })}`),
     route: (stops, signal) =>
       request<RoutePlan>('/geo/route', { method: 'POST', body: { stops, profile: 'driving' }, signal }),
+    listPois: (params, signal) =>
+      request<MapPoi[]>(`/geo/pois${buildQuery({ ...params })}`, { signal }),
   };
 }
 

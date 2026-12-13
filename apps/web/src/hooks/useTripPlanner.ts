@@ -41,6 +41,7 @@ export interface SpotDraft {
   lng: number;
   category: SpotCategory;
   notes: string;
+  manualClusterId?: string | null;
 }
 
 export interface BaseDraft {
@@ -186,6 +187,7 @@ export function useTripPlanner(): TripPlanner {
   const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
+  const [routesKey, setRoutesKey] = useState('');
   const [routesLoading, setRoutesLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -327,6 +329,7 @@ export function useTripPlanner(): TripPlanner {
 
   const clusterSignature = signatureOf(clusters);
   const baseKey = base ? `${base.lat.toFixed(5)},${base.lng.toFixed(5)}` : 'none';
+  const routeInputKey = `${routeMode}|${baseKey}|${clusterSignature}`;
 
   useEffect(() => {
     const current = clustersRef.current;
@@ -335,6 +338,7 @@ export function useTripPlanner(): TripPlanner {
 
     if (current.length === 0) {
       setRoutes({});
+      setRoutesKey(routeInputKey);
       setRoutesLoading(false);
       return;
     }
@@ -350,6 +354,7 @@ export function useTripPlanner(): TripPlanner {
         next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
       }
       setRoutes(next);
+      setRoutesKey(routeInputKey);
       setRoutesLoading(false);
       return;
     }
@@ -392,6 +397,7 @@ export function useTripPlanner(): TripPlanner {
             next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
           });
           setRoutes(next);
+          setRoutesKey(routeInputKey);
         })
         .finally(() => {
           if (!cancelled) {
@@ -405,7 +411,7 @@ export function useTripPlanner(): TripPlanner {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [clusterSignature, routeMode, baseKey, client]);
+  }, [clusterSignature, routeInputKey, routeMode, baseKey, client]);
 
   /* ----------------------------------------------------------------- trips */
 
@@ -483,6 +489,9 @@ export function useTripPlanner(): TripPlanner {
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
       };
+      if (draft.manualClusterId !== undefined) {
+        payload.manualClusterId = draft.manualClusterId;
+      }
       try {
         const created = await client.createSpot(activeTripId, payload);
         setTrips((current) =>
@@ -815,6 +824,8 @@ export function useTripPlanner(): TripPlanner {
 
   const setRouteMode = useCallback((mode: RouteMode) => setRouteModeState(mode), []);
 
+  const routesStale = clusters.length > 0 && routeMode === 'osrm' && routesKey !== routeInputKey;
+
   return {
     trips,
     activeTrip,
@@ -826,7 +837,7 @@ export function useTripPlanner(): TripPlanner {
     settings,
     routeMode,
     routes,
-    routesLoading,
+    routesLoading: routesLoading || routesStale,
     categoryFilter,
     loading,
     saving,

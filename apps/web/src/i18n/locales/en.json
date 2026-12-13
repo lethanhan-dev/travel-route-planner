@@ -37,6 +37,8 @@
     "GEO_LOCATION_DENIED": "You denied location access.",
     "GEO_LOCATION_UNAVAILABLE": "Could not determine your current location.",
     "GEO_LOCATION_TIMEOUT": "Timed out while fetching your location.",
+    "GEO_POI_BBOX_INVALID": "Area is too large. Zoom in further to explore nearby places.",
+    "GEO_POI_UNAVAILABLE": "Nearby places service is temporarily unavailable.",
 
     "HTTP_BAD_REQUEST": "Invalid request payload.",
     "HTTP_UNAUTHORIZED": "Session expired.",
@@ -197,6 +199,8 @@
     "exportCsv": "Export CSV",
     "expandClusters": "Expand cluster list",
     "collapseClusters": "Restore controls",
+    "collapsePanel": "Collapse side panel",
+    "expandPanel": "Expand side panel",
     "editTrip": "Edit trip",
     "filteredEmptyTitle": "No spots in this category",
     "filteredEmptyHint": "The selected category has no spots in this trip.",
@@ -325,6 +329,19 @@
       "saveSpotFailed": "Could not save spot.",
       "saveChangesFailed": "Could not save changes."
     }
+  },
+  "poi": {
+    "exploreToggle": "Explore",
+    "exploreToggleTitle": "Toggle nearby places",
+    "zoomInHint": "Zoom in to explore nearby places",
+    "loading": "Finding nearby places...",
+    "empty": "No featured places in this area",
+    "loadError": "Could not load nearby places",
+    "allCategories": "All",
+    "addToNearestCluster": "Add to nearest cluster",
+    "addToMainList": "Add to main list",
+    "adding": "Adding...",
+    "categoryFilterAria": "Filter nearby places by category"
   },
   "toasts": {
     "tripCreated": "Created new trip.",

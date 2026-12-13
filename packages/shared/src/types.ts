@@ -173,6 +173,20 @@ export interface GeoSearchResult {
   source: 'photon' | 'nominatim';
 }
 
+export const POI_MAX_BBOX_SPAN_DEG = 0.15;
+export const POI_DEFAULT_LIMIT = 60;
+export const POI_MIN_ZOOM = 14;
+
+export interface MapPoi {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  category: SpotCategory;
+  osmTag: string;
+  address?: string | null;
+}
+
 export interface ResolvedMapLink {
   lat: number;
   lng: number;

@@ -34,6 +34,7 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
   - Map `cluster-1` → index `0` (`#0D9488`), `cluster-2` → index `1` (`#EA580C`), `cluster-3` → index `2` (`#4F46E5`), wrapping modulo palette size.
   - `core` (corridor starting group) is special-cased: `CORE_COLOR = '#6D28D9'` and badge `'★'`, so it never clashes with `cluster-1`'s teal `'1'`.
   - For custom manual cluster keys (e.g. Da Lat seed `trung-tam`, `trai-mat`, `tuyen-lam`), resolve color & numeric badge from position in the trip's cluster list so they never collapse to gray `?`.
+- **Toggleable Map POI Explorer layer:** an "Explore nearby" toggle (`zoom >= 14`) renders cached `L.divIcon` POI markers at `zIndexOffset=100`; each popup offers "add to nearest cluster" and "add to main list" via `planner.createSpot`.
 - **UI, i18n & Encoding Conventions:**
   - **No hardcoded user-facing strings** in components, hooks, or libs: put all copy in `src/i18n/locales/vi.json` and `en.json` with identical key trees; use `useTranslation()` in React components and `i18n.t()` / `translateMessage()` in non-React helpers/toasts.
   - Every `MessageCode` in `@travel-planner/shared` must have a matching `messages.<CODE>` entry in both `vi.json` and `en.json` (enforced by `i18n.test.ts`).

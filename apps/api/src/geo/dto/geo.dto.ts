@@ -16,6 +16,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { MessageCode } from '@travel-planner/shared';
 
 export class ResolveLinkDto {
   @IsString()
@@ -54,6 +55,31 @@ export class SearchQueryDto {
   @IsInt()
   @Min(1)
   @Max(20)
+  @Type(() => Number)
+  limit?: number;
+}
+
+export class PoiQueryDto {
+  @IsLatitude({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  south!: number;
+
+  @IsLongitude({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  west!: number;
+
+  @IsLatitude({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  north!: number;
+
+  @IsLongitude({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  east!: number;
+
+  @IsOptional()
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1)
+  @Max(100)
   @Type(() => Number)
   limit?: number;
 }

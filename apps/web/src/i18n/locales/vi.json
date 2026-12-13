@@ -37,6 +37,8 @@
     "GEO_LOCATION_DENIED": "Bạn đã từ chối quyền truy cập vị trí.",
     "GEO_LOCATION_UNAVAILABLE": "Không lấy được vị trí hiện tại.",
     "GEO_LOCATION_TIMEOUT": "Hết thời gian chờ lấy vị trí.",
+    "GEO_POI_BBOX_INVALID": "Khu vực quá rộng. Hãy phóng to thêm để xem địa điểm xung quanh.",
+    "GEO_POI_UNAVAILABLE": "Dịch vụ địa điểm tạm thời không khả dụng.",
 
     "HTTP_BAD_REQUEST": "Dữ liệu gửi lên không hợp lệ.",
     "HTTP_UNAUTHORIZED": "Phiên đăng nhập đã hết hạn.",
@@ -197,6 +199,8 @@
     "exportCsv": "Export CSV",
     "expandClusters": "Mở rộng danh sách cụm",
     "collapseClusters": "Thu gọn danh sách cụm",
+    "collapsePanel": "Thu gọn bảng điều khiển",
+    "expandPanel": "Mở bảng điều khiển",
     "editTrip": "Sửa chuyến đi",
     "filteredEmptyTitle": "Không có điểm nào trong mục này",
     "filteredEmptyHint": "Danh mục đang chọn không có địa điểm nào trong chuyến đi này.",
@@ -325,6 +329,19 @@
       "saveSpotFailed": "Không thể lưu địa điểm.",
       "saveChangesFailed": "Không thể lưu thay đổi."
     }
+  },
+  "poi": {
+    "exploreToggle": "Khám phá",
+    "exploreToggleTitle": "Bật/tắt địa điểm xung quanh",
+    "zoomInHint": "Phóng to để xem địa điểm xung quanh",
+    "loading": "Đang tìm địa điểm xung quanh...",
+    "empty": "Chưa có địa điểm nổi bật trong khung hình này",
+    "loadError": "Tạm không tải được địa điểm xung quanh",
+    "allCategories": "Tất cả",
+    "addToNearestCluster": "Thêm vào cụm gần nhất",
+    "addToMainList": "Thêm vào danh sách chính",
+    "adding": "Đang thêm...",
+    "categoryFilterAria": "Lọc địa điểm xung quanh theo danh mục"
   },
   "toasts": {
     "tripCreated": "Đã tạo chuyến đi mới.",
