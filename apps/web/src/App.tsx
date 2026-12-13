@@ -132,6 +132,12 @@ export function App(): React.JSX.Element {
     setFocusClusterKey(null);
   }, []);
 
+  useEffect(() => {
+    setHighlightedClusterKey(null);
+    setFocusClusterKey(null);
+    setFocusSpot(null);
+  }, [planner.activeTripId]);
+
   const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
 
   if (status === 'loading') {

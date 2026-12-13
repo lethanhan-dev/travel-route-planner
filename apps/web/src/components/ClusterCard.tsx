@@ -80,7 +80,7 @@ export function ClusterCard({
     () => styleForClusterKey(cluster.key, planner.clusters),
     [cluster.key, planner.clusters],
   );
-  const spots = useMemo(() => planner.spotsOfCluster(cluster), [planner, cluster]);
+  const spots = useMemo(() => planner.orderedSpots(cluster), [planner, cluster]);
   const route = planner.routeOfCluster(cluster.key);
   const counter = visitedCounter(spots);
   const maps = useMemo(() => planner.googleMapsFor(cluster), [planner, cluster]);

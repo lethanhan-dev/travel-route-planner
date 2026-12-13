@@ -324,7 +324,7 @@ export function MobileLayout({
             onClick={handlers.onCreateSpot}
             aria-label={t('mobile.addSpotAria')}
             className={`absolute right-3 z-[1000] inline-flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-xl ring-4 ring-white/60 transition hover:bg-brand-700 active:scale-95 ${
-              resolvedCluster ? 'bottom-[13.5rem]' : 'bottom-4'
+              resolvedCluster ? 'bottom-[10.5rem]' : 'bottom-4'
             }`}
           >
             <Plus className="h-5 w-5" />
@@ -598,7 +598,7 @@ function ClusterSheet({
   const [menuAnchor, setMenuAnchor] = useState<SpotMenuAnchor | null>(null);
   const [menuSpot, setMenuSpot] = useState<Spot | null>(null);
   const style = styleForClusterKey(cluster.key, planner.clusters);
-  const spots = planner.spotsOfCluster(cluster);
+  const spots = planner.orderedSpots(cluster);
   const route = planner.routeOfCluster(cluster.key);
   const counter = visitedCounter(spots);
   const maps = planner.googleMapsFor(cluster);

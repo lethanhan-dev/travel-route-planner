@@ -658,7 +658,7 @@ export function MapView({
           ) : null}
         </div>
 
-        <div className="pointer-events-auto absolute bottom-[9.5rem] right-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur md:bottom-4">
+        <div className="pointer-events-auto absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur md:bottom-4 md:left-auto md:right-3">
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}

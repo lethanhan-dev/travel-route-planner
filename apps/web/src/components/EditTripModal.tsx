@@ -18,7 +18,6 @@ export interface EditTripModalProps {
   open: boolean;
   trip: Trip | null;
   client: ApiClient;
-  layout?: 'desktop' | 'mobile';
   onClose: () => void;
   onSave: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
 }
@@ -166,9 +165,7 @@ export function EditTripModal({
     try {
       const point: GeoPoint = await requestCurrentLocation();
       setBasePoint(point);
-      if (baseName.trim().length === 0) {
-        setBaseName(t('startingPoint.gpsName'));
-      }
+      setBaseName(t('startingPoint.gpsName'));
     } catch (caught) {
       setError(
         caught instanceof GeolocationError
@@ -178,7 +175,7 @@ export function EditTripModal({
     } finally {
       setLocating(false);
     }
-  }, [baseName, t]);
+  }, [t]);
 
   const pickBase = (result: GeoSearchResult): void => {
     setBasePoint({ lat: result.lat, lng: result.lng });
