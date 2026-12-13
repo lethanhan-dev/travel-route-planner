@@ -1,4 +1,5 @@
 import { haversineKm, roundTo } from './geo.js';
+import { MessageCode, messageRef, type MessageRef } from './messages.js';
 import type { GeoPoint, RoutePlan, RouteStep, Spot } from './types.js';
 
 /** Road-distance factor applied to great-circle distance for the ETA fallback. */
@@ -135,7 +136,7 @@ export function buildHaversineRoute(
 export interface GoogleMapsUrlResult {
   url: string;
   waypointCount: number;
-  warnings: string[];
+  warnings: MessageRef[];
 }
 
 /** Builds a Google Maps directions URL; flags oversized trips. */
@@ -151,10 +152,13 @@ export function buildGoogleMapsUrl(
     waypoints.push({ lat: spot.lat, lng: spot.lng });
   }
 
-  const warnings: string[] = [];
+  const warnings: MessageRef[] = [];
   if (waypoints.length > MAX_GOOGLE_WAYPOINTS) {
     warnings.push(
-      `Tuyến có ${waypoints.length} điểm dừng, vượt giới hạn ${MAX_GOOGLE_WAYPOINTS} điểm của Google Maps — hãy chia nhỏ hành trình.`,
+      messageRef(MessageCode.ROUTE_WAYPOINTS_LIMIT, {
+        count: waypoints.length,
+        max: MAX_GOOGLE_WAYPOINTS,
+      }),
     );
   }
 

@@ -1,3 +1,5 @@
+import type { MessageCode, MessageRef } from './messages.js';
+
 /**
  * Pure TypeScript contracts shared by `apps/api` and `apps/web`.
  * No runtime dependencies — types, enums and DTO-shaped interfaces only.
@@ -107,6 +109,10 @@ export interface UserProfile {
   email: string;
   displayName: string;
   createdAt: string;
+  /** True once the email address has been confirmed (Increment 3). */
+  emailVerified: boolean;
+  /** False for accounts created through Google OAuth only. */
+  hasPassword: boolean;
 }
 
 export interface AuthTokens {
@@ -155,7 +161,7 @@ export interface ComputeResult {
   clusters: Cluster[];
   route: RoutePlan;
   googleMapsUrl: string;
-  warnings: string[];
+  warnings: MessageRef[];
 }
 
 export interface GeoSearchResult {
@@ -183,7 +189,7 @@ export interface TripExport {
 export type MapLinkParserResult =
   | { kind: 'coordinates'; lat: number; lng: number; strategy: MapLinkStrategy }
   | { kind: 'shortlink'; url: string }
-  | { kind: 'unsupported'; reason: string };
+  | { kind: 'unsupported'; reason: MessageCode };
 
 export type MapLinkStrategy =
   | 'pin'

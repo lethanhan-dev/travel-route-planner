@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Spot } from '@travel-planner/shared';
+import { MessageCode, type Spot } from '@travel-planner/shared';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapSpot } from '../trips/trip.mapper.js';
@@ -94,7 +94,7 @@ export class SpotsService {
       select: { id: true },
     });
     if (!trip) {
-      throw new NotFoundException('Không tìm thấy chuyến đi');
+      throw new NotFoundException(MessageCode.TRIP_NOT_FOUND);
     }
   }
 
@@ -109,7 +109,7 @@ export class SpotsService {
       select: { id: true },
     });
     if (!spot) {
-      throw new NotFoundException('Không tìm thấy địa điểm');
+      throw new NotFoundException(MessageCode.SPOT_NOT_FOUND);
     }
   }
 }

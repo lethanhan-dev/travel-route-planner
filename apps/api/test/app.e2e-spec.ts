@@ -1,9 +1,13 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { MessageCode } from '@travel-planner/shared';
+import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { AuthRateLimitGuard } from '../src/auth/auth-rate-limit.guard.js';
+import { REFRESH_COOKIE_NAME } from '../src/auth/auth.cookies.js';
 import { HttpClient } from '../src/geo/http-client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { UTF8_BOM } from '../src/trips/trip-export.js';
@@ -11,6 +15,7 @@ import { UTF8_BOM } from '../src/trips/trip-export.js';
 describe('Travel Route Planner API (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
+  let rateLimitGuard: AuthRateLimitGuard;
   const fetchMock = vi.fn<typeof fetch>();
 
   const userA = {
@@ -26,6 +31,15 @@ describe('Travel Route Planner API (e2e)', () => {
   let tokenA = '';
   let tokenB = '';
 
+  /** Reads the `trp_refresh` value from a supertest response's Set-Cookie list. */
+  function refreshCookieOf(response: request.Response): string | undefined {
+    const cookies = response.get('Set-Cookie') ?? [];
+    const match = cookies
+      .map((cookie) => cookie.split(';')[0] ?? '')
+      .find((pair) => pair.startsWith(`${REFRESH_COOKIE_NAME}=`));
+    return match?.slice(REFRESH_COOKIE_NAME.length + 1);
+  }
+
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -35,6 +49,7 @@ describe('Travel Route Planner API (e2e)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication();
+    app.use(cookieParser());
     app.useGlobalPipes(
       new ValidationPipe({
         whitelist: true,
@@ -44,6 +59,9 @@ describe('Travel Route Planner API (e2e)', () => {
     );
     await app.init();
     prisma = app.get(PrismaService);
+    // The suite performs far more than 10 auth calls; the limiter has its own unit tests.
+    rateLimitGuard = app.get(AuthRateLimitGuard);
+    rateLimitGuard.disable();
 
     const resA = await request(app.getHttpServer())
       .post('/auth/register')
@@ -63,6 +81,7 @@ describe('Travel Route Planner API (e2e)', () => {
   });
 
   afterAll(async () => {
+    rateLimitGuard.enable();
     await prisma.user.deleteMany({
       where: { email: { in: [userA.email, userB.email] } },
     });
@@ -87,7 +106,235 @@ describe('Travel Route Planner API (e2e)', () => {
       .get('/auth/me')
       .set('Authorization', `Bearer ${tokenA}`)
       .expect(200);
-    expect(meRes.body).toMatchObject({ email: userA.email, displayName: userA.displayName });
+    expect(meRes.body).toMatchObject({
+      email: userA.email,
+      displayName: userA.displayName,
+      emailVerified: false,
+      hasPassword: true,
+    });
+  });
+
+  it('POST /auth/login rejects wrong credentials with a message code', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: 'definitely-wrong' })
+      .expect(401);
+    expect((res.body as { message: string }).message).toBe(
+      MessageCode.AUTH_WRONG_CREDENTIALS,
+    );
+
+    const unknown = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: `ghost-${Date.now()}@example.com`, password: 'password123' })
+      .expect(401);
+    expect((unknown.body as { message: string }).message).toBe(
+      MessageCode.AUTH_WRONG_CREDENTIALS,
+    );
+  });
+
+  it('POST /auth/register rejects duplicate emails with a message code', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ ...userA, displayName: 'Trùng email' })
+      .expect(409);
+    expect((res.body as { message: string }).message).toBe(
+      MessageCode.AUTH_DUPLICATE_EMAIL,
+    );
+  });
+
+  it('sets a session refresh cookie and rotates it on /auth/refresh', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: userA.password })
+      .expect(200);
+
+    const firstCookie = refreshCookieOf(loginRes);
+    expect(firstCookie).toBeTruthy();
+    const cookieHeader = loginRes.get('Set-Cookie') ?? [];
+    expect(cookieHeader.join(';')).toContain(`${REFRESH_COOKIE_NAME}=`);
+    expect(cookieHeader.join(';')).toContain('HttpOnly');
+    expect(cookieHeader.join(';')).toContain('Path=/');
+    // No rememberMe -> session cookie, so no Max-Age/Expires attribute.
+    expect(cookieHeader.join(';').toLowerCase()).not.toContain('max-age');
+
+    const rotated = await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE_NAME}=${firstCookie}`)
+      .expect(200);
+
+    const nextCookie = refreshCookieOf(rotated);
+    expect(nextCookie).toBeTruthy();
+    expect(nextCookie).not.toBe(firstCookie);
+    expect((rotated.body as { accessToken: string }).accessToken).toBeTruthy();
+
+    const meRes = await request(app.getHttpServer())
+      .get('/auth/me')
+      .set('Authorization', `Bearer ${(rotated.body as { accessToken: string }).accessToken}`)
+      .expect(200);
+    expect(meRes.body).toMatchObject({ email: userA.email });
+
+    // The consumed token can never be replayed.
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE_NAME}=${firstCookie}`)
+      .expect(401);
+  });
+
+  it('sets a persistent cookie when rememberMe is true', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: userA.password, rememberMe: true })
+      .expect(200);
+
+    const cookieHeader = (loginRes.get('Set-Cookie') ?? []).join(';');
+    expect(cookieHeader.toLowerCase()).toContain('max-age');
+  });
+
+  it('POST /auth/refresh rejects a missing cookie', async () => {
+    await request(app.getHttpServer()).post('/auth/refresh').expect(401);
+  });
+
+  it('POST /auth/logout revokes the cookie and clears it', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: userA.password })
+      .expect(200);
+    const cookie = refreshCookieOf(loginRes);
+
+    const logoutRes = await request(app.getHttpServer())
+      .post('/auth/logout')
+      .set('Cookie', `${REFRESH_COOKIE_NAME}=${cookie}`)
+      .expect(204);
+    const cleared = (logoutRes.get('Set-Cookie') ?? []).join(';');
+    expect(cleared).toContain(`${REFRESH_COOKIE_NAME}=;`);
+
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE_NAME}=${cookie}`)
+      .expect(401);
+  });
+
+  it('PATCH /auth/me updates the display name and validates its length', async () => {
+    const updated = await request(app.getHttpServer())
+      .patch('/auth/me')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ displayName: '  Nguyễn Văn A  ' })
+      .expect(200);
+    expect(updated.body).toMatchObject({ displayName: 'Nguyễn Văn A' });
+
+    await request(app.getHttpServer())
+      .patch('/auth/me')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ displayName: '' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch('/auth/me')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ displayName: 'x'.repeat(81) })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .patch('/auth/me')
+      .send({ displayName: 'Không có token' })
+      .expect(401);
+  });
+
+  it('POST /auth/change-password validates the current password and revokes other sessions', async () => {
+    const other = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userB.email, password: userB.password })
+      .expect(200);
+    const otherCookie = refreshCookieOf(other);
+
+    // Wrong current password is rejected and keeps the sessions alive.
+    await request(app.getHttpServer())
+      .post('/auth/change-password')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ currentPassword: 'wrong-password', newPassword: 'new-password-123' })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/auth/change-password')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ currentPassword: userB.password, newPassword: 'short' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/auth/change-password')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ currentPassword: userB.password, newPassword: 'new-password-123' })
+      .expect(204);
+
+    const loginWithNewPassword = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userB.email, password: 'new-password-123' })
+      .expect(200);
+    tokenB = (loginWithNewPassword.body as { accessToken: string }).accessToken;
+
+    // The session created before the change is now revoked.
+    await request(app.getHttpServer())
+      .post('/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE_NAME}=${otherCookie}`)
+      .expect(401);
+
+    // Restore the original password so later tests keep working.
+    await request(app.getHttpServer())
+      .post('/auth/change-password')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ currentPassword: 'new-password-123', newPassword: userB.password })
+      .expect(204);
+  });
+
+  it('POST /auth/logout-all revokes every session for the current user', async () => {
+    const first = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: userA.password })
+      .expect(200);
+    const second = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: userA.password })
+      .expect(200);
+
+    const accessToken = (first.body as { accessToken: string }).accessToken;
+    await request(app.getHttpServer())
+      .post('/auth/logout-all')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .expect(204);
+
+    for (const response of [first, second]) {
+      const cookie = refreshCookieOf(response);
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${cookie}`)
+        .expect(401);
+    }
+
+    // The suite's shared token still authenticates (stateless JWT) but its
+    // refresh cookie family is gone, so re-login restores a usable session.
+    const again = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: userA.email, password: userA.password })
+      .expect(200);
+    tokenA = (again.body as { accessToken: string }).accessToken;
+  });
+
+  it('rate limits /auth/login after 10 attempts from the same IP', async () => {
+    rateLimitGuard.enable();
+    try {
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await request(app.getHttpServer()).post('/auth/login').send({ email: 'x@example.com' });
+      }
+      const limited = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: userA.email, password: userA.password })
+        .expect(429);
+      expect((limited.body as { message: string }).message).toBe(
+        MessageCode.AUTH_RATE_LIMITED,
+      );
+    } finally {
+      rateLimitGuard.disable();
+    }
   });
 
   it('seeds Da Lat, isolates users with 404, computes clusters, and round-trips export/import', async () => {

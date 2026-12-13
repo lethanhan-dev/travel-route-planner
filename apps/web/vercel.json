@@ -4,6 +4,10 @@
   "buildCommand": "cd ../.. && pnpm --filter @travel-planner/shared build && pnpm --filter web build",
   "outputDirectory": "dist",
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://travel-route-planner-api-pru2.onrender.com/:path*"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

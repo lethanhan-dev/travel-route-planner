@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Loader2,
   MapPin,
@@ -99,6 +100,7 @@ export function SpotModal({
   onDelete,
   layout = 'desktop',
 }: SpotModalProps): React.JSX.Element | null {
+  const { t } = useTranslation();
   const [form, setForm] = useState<FormState>(() => toForm(spot));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -137,7 +139,7 @@ export function SpotModal({
       setResults([
         {
           name: `${direct.lat.toFixed(5)}, ${direct.lng.toFixed(5)}`,
-          displayName: 'Toạ độ dán trực tiếp',
+          displayName: t('omnibox.pastedCoords'),
           lat: direct.lat,
           lng: direct.lng,
           source: 'photon',
@@ -153,7 +155,7 @@ export function SpotModal({
           setResults([
             {
               name: `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
-              displayName: 'Toạ độ từ liên kết Google Maps',
+              displayName: t('spotModal.resolvedCoords'),
               lat: resolved.lat,
               lng: resolved.lng,
               source: 'photon',
@@ -187,13 +189,23 @@ export function SpotModal({
     }
 
     return undefined;
-  }, [query, open, client, base]);
+  }, [query, open, client, base, t]);
 
   const parsed = useMemo(() => parseMapLink(`${form.lat},${form.lng}`), [form.lat, form.lng]);
 
   const validCoordinates = parsed.kind === 'coordinates';
-  const title = mode === 'base' ? 'Đặt khách sạn Base' : mode === 'create' ? 'Thêm địa điểm' : 'Sửa địa điểm';
-  const submitLabel = mode === 'base' ? 'Lưu Base' : mode === 'create' ? 'Thêm điểm' : 'Lưu thay đổi';
+  const title =
+    mode === 'base'
+      ? t('spotModal.titleBase')
+      : mode === 'create'
+        ? t('spotModal.titleCreate')
+        : t('spotModal.titleEdit');
+  const submitLabel =
+    mode === 'base'
+      ? t('spotModal.submitBase')
+      : mode === 'create'
+        ? t('spotModal.submitCreate')
+        : t('spotModal.submitEdit');
 
   const applyResult = (result: GeoSearchResult): void => {
     setForm((current) => ({
@@ -209,11 +221,15 @@ export function SpotModal({
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (!validCoordinates) {
-      setError('Toạ độ không hợp lệ. Nhập theo dạng 11.9404, 108.4419.');
+      setError(t('spotModal.errors.invalidCoords'));
       return;
     }
     if (form.name.trim().length === 0) {
-      setError(mode === 'base' ? 'Vui lòng nhập tên khách sạn.' : 'Vui lòng nhập tên địa điểm.');
+      setError(
+        mode === 'base'
+          ? t('spotModal.errors.hotelNameRequired')
+          : t('spotModal.errors.spotNameRequired'),
+      );
       return;
     }
     const lat = Number(form.lat);
@@ -232,7 +248,7 @@ export function SpotModal({
           notes: form.notes,
         });
         if (!created) {
-          setError('Không thể lưu địa điểm.');
+          setError(t('spotModal.errors.saveSpotFailed'));
           return;
         }
       } else if (spot) {
@@ -244,7 +260,7 @@ export function SpotModal({
           notes: form.notes,
         });
         if (!updated) {
-          setError('Không thể lưu thay đổi.');
+          setError(t('spotModal.errors.saveChangesFailed'));
           return;
         }
       }
@@ -275,8 +291,8 @@ export function SpotModal({
       title={title}
       description={
         mode === 'base'
-          ? 'Base là điểm xuất phát của mọi tuyến đường và tâm của cụm theo hướng.'
-          : 'Tìm kiếm, dán liên kết Google Maps hoặc nhập toạ độ thủ công.'
+          ? t('spotModal.descBase')
+          : t('spotModal.descSpot')
       }
       onClose={onClose}
       widthClass={sheet ? 'max-w-lg' : 'max-w-lg'}
@@ -290,7 +306,7 @@ export function SpotModal({
               className="mr-auto inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              Xoá
+              {t('common.delete')}
             </button>
           ) : null}
           <button
@@ -298,7 +314,7 @@ export function SpotModal({
             onClick={onClose}
             className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:bg-slate-100"
           >
-            Huỷ
+            {t('common.cancel')}
           </button>
           <button
             type="submit"
@@ -319,7 +335,7 @@ export function SpotModal({
             type="text"
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
-            placeholder="Tìm quán, dán link Google Maps hoặc tọa độ..."
+            placeholder={t('omnibox.placeholder')}
             className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-9 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/15"
           />
           {searching || resolving ? (
@@ -349,7 +365,7 @@ export function SpotModal({
 
         <label className="block">
           <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-            {mode === 'base' ? 'Tên khách sạn' : 'Tên địa điểm'}
+            {mode === 'base' ? t('spotModal.hotelNameLabel') : t('spotModal.spotNameLabel')}
           </span>
           <input
             type="text"
@@ -357,14 +373,14 @@ export function SpotModal({
             maxLength={160}
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.currentTarget.value }))}
-            placeholder={mode === 'base' ? 'Khách sạn: Chợ Đà Lạt' : 'Quán cà phê Tùng'}
+            placeholder={mode === 'base' ? t('spotModal.hotelNamePlaceholder') : t('spotModal.spotNamePlaceholder')}
             className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
           />
         </label>
 
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Vĩ độ</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.latLabel')}</span>
             <input
               type="text"
               inputMode="decimal"
@@ -376,7 +392,7 @@ export function SpotModal({
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Kinh độ</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.lngLabel')}</span>
             <input
               type="text"
               inputMode="decimal"
@@ -391,7 +407,7 @@ export function SpotModal({
 
         {mode !== 'base' ? (
           <div>
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Danh mục</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.categoryLabel')}</span>
             <div className="flex flex-wrap gap-1.5">
               {SPOT_CATEGORY_OPTIONS.map((option) => {
                 const active = option.value === form.category;
@@ -406,7 +422,7 @@ export function SpotModal({
                         : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                     }`}
                   >
-                    {option.label}
+                    {t(option.labelKey)}
                   </button>
                 );
               })}
@@ -416,13 +432,13 @@ export function SpotModal({
 
         {mode !== 'base' ? (
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Ghi chú</span>
+            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.notesLabel')}</span>
             <textarea
               rows={2}
               maxLength={1000}
               value={form.notes}
               onChange={(event) => setForm((current) => ({ ...current, notes: event.currentTarget.value }))}
-              placeholder="Mẹo nhỏ, giờ mở cửa, món nên thử..."
+              placeholder={t('spotModal.notesPlaceholder')}
               className="w-full resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
             />
           </label>

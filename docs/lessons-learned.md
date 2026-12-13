@@ -31,6 +31,21 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Backend API & Shared (`apps/api`, `packages/shared`)
 
+### [2026-12-13] `prisma migrate dev` aborts in non-TTY shells; `--to-schema-datamodel` is gone in Prisma 7 (`apps/api/prisma`)
+- **Symptom:** `prisma migrate dev --create-only --name auth_upgrade` failed with a non-interactive-environment error, and `migrate diff --to-schema-datamodel` was rejected as an unknown flag.
+- **Root Cause:** `migrate dev` needs a TTY prompt, and Prisma 7 renamed the diff target to `--to-schema`.
+- **Prevention:** Run `pnpm exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script`, write the SQL into `prisma/migrations/<timestamp>_<name>/migration.sql`, then `pnpm exec prisma migrate deploy && pnpm --filter api prisma:generate`.
+
+### [2026-12-13] Refresh cookie must use `Path=/` for the Vercel `/api` rewrite (`apps/api/src/auth`, `apps/web`)
+- **Symptom:** `/auth/refresh` worked on `localhost:4001` but the cookie was never sent to `/api/auth/refresh` behind the rewrite.
+- **Root Cause:** A `Path=/auth` cookie only matches `/auth/*`, so the browser dropped it for the rewritten `/api/auth/*` path.
+- **Prevention:** Keep `path: '/'` in [auth.cookies.ts](../apps/api/src/auth/auth.cookies.ts) and keep the `/api/:path*` rewrite **before** the SPA fallback in [apps/web/vercel.json](../apps/web/vercel.json); the production build defaults to the same-origin `/api` prefix so the cookie stays first-party (`SameSite=Lax`).
+
+### [2026-12-13] A `401` is not always an expired session (`apps/web/src/lib/api.ts`)
+- **Symptom:** Typing a wrong current password in the account modal signed the user out everywhere locally.
+- **Root Cause:** `POST /auth/change-password` answers `401` for a wrong current password, and the shared `401` handler cleared the stored session.
+- **Prevention:** Mark such requests `preserveSession: true` so the single-flight refresh still runs for a genuinely expired access token but a final `401` never calls `onUnauthorized`.
+
 ### [2026-12-12] Build `@travel-planner/shared` before typechecking `apps/api` (`monorepo`)
 - **Symptom:** `pnpm --filter api typecheck` threw `TS2307: Cannot find module '@travel-planner/shared'`.
 - **Root Cause:** `apps/api` resolves `@travel-planner/shared` types from `packages/shared/dist/index.d.ts`.

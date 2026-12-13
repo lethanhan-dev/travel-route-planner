@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import L from 'leaflet';
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import { Building2, ExternalLink, MapPin, Pencil } from 'lucide-react';
 import type { Cluster, RoutePlan, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
+import { i18n } from '../i18n';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format';
@@ -143,9 +145,13 @@ export function MapView({
   focusClusterKey = null,
   className = '',
 }: MapViewProps): React.JSX.Element {
+  const { t } = useTranslation();
   const { base, activeTrip, clusters, settings, routeMode, pinsEnabled } = planner;
 
-  const baseIcon = useMemo(() => buildBaseIcon(activeTrip?.baseName ?? 'Base'), [activeTrip?.baseName]);
+  const baseIcon = useMemo(
+    () => buildBaseIcon(activeTrip?.baseName ?? t('common.base')),
+    [activeTrip?.baseName, t],
+  );
 
   const orderedByCluster = useMemo(() => {
     const map = new Map<string, Spot[]>();
@@ -256,10 +262,10 @@ export function MapView({
             >
               <div className="px-4 py-3">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-500">
-                  Base · Khách sạn
+                  {t('map.basePopupHeader')}
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-slate-900">
-                  {activeTrip?.baseName ?? 'Chưa đặt tên'}
+                  {activeTrip?.baseName ?? t('common.unnamed')}
                 </p>
                 <p className="mt-1 text-[11px] tabular-nums text-slate-500">
                   {base.lat.toFixed(5)}, {base.lng.toFixed(5)}
@@ -309,7 +315,7 @@ export function MapView({
                     style={{ background: withAlpha(OUTLIER_COLOR, 0.12) }}
                   >
                     <Building2 className="h-3 w-3" />
-                    Cách Base: {formatDistanceFromBase(spot, base)}
+                    {t('map.distanceFromBase', { distance: formatDistanceFromBase(spot, base) })}
                   </span>
                   <div className="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2">
                     <a
@@ -318,7 +324,7 @@ export function MapView({
                       rel="noreferrer noopener"
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 transition hover:text-emerald-700"
                     >
-                      Mở Google Maps
+                      {t('map.openGoogleMaps')}
                       <ExternalLink className="h-3 w-3" />
                     </a>
                     <button
@@ -327,7 +333,7 @@ export function MapView({
                       className="ml-auto inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-200"
                     >
                       <Pencil className="h-3 w-3" />
-                      Sửa
+                      {t('common.edit')}
                     </button>
                   </div>
                 </div>
@@ -341,13 +347,13 @@ export function MapView({
         <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
           <div className="w-[252px] rounded-xl bg-white/95 p-1 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
             <Segmented
-              ariaLabel="Chế độ tuyến đường"
+              ariaLabel={t('map.routeModeAria')}
               size="sm"
               value={routeMode}
               onChange={planner.setRouteMode}
               options={[
-                { value: 'osrm', label: 'Đường thực tế (OSRM)' },
-                { value: 'straight', label: 'Đường thẳng' },
+                { value: 'osrm', label: t('map.routeOsrm') },
+                { value: 'straight', label: t('map.routeStraight') },
               ]}
             />
           </div>
@@ -355,7 +361,7 @@ export function MapView({
             type="button"
             onClick={() => planner.setPinsEnabled(!pinsEnabled)}
             aria-pressed={pinsEnabled}
-            title="Bật rồi bấm lên bản đồ để thêm địa điểm mới"
+            title={t('map.pinTooltip')}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-semibold shadow-lg ring-1 transition ${
               pinsEnabled
                 ? 'bg-brand-600 text-white ring-brand-700/30'
@@ -363,11 +369,11 @@ export function MapView({
             }`}
           >
             <MapPin className="h-3.5 w-3.5" />
-            {pinsEnabled ? 'Đang ghim · Bấm bản đồ' : 'Click to Pin'}
+            {pinsEnabled ? t('map.pinningLabel') : t('map.clickToPin')}
           </button>
           {planner.routesLoading ? (
             <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
-              Đang tính tuyến…
+              {t('map.routingLoading')}
             </span>
           ) : null}
         </div>
@@ -406,10 +412,10 @@ function buildPolylinePositions(
   return points;
 }
 
-/** `2.4 km · 12 phút` caption reused by the sidebar and the mobile sheet. */
+/** `2.4 km · 12 min` caption reused by the sidebar and the mobile sheet. */
 export function routeCaption(route: RoutePlan | null): string {
   if (!route) {
-    return 'Chưa có tuyến';
+    return i18n.t('format.noRoute');
   }
   return `${formatKm(route.totalDistanceKm)} · ${formatDuration(route.totalDurationMin)}`;
 }

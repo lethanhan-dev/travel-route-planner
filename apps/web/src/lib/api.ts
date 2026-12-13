@@ -1,6 +1,7 @@
 import {
   ClusteringAlgorithm,
   ExportFormat,
+  MessageCode,
   type AuthResponse,
   type ClusterMetaEntry,
   type GeoSearchResult,
@@ -10,15 +11,20 @@ import {
   type Trip,
   type UserProfile,
 } from '@travel-planner/shared';
+import { i18n, translateMessage } from '../i18n';
 
-/** Fallback API origin used when `VITE_API_URL` is not provided. */
+/** Fallback API origin used when `VITE_API_URL` is not provided during development. */
 export const DEFAULT_API_URL = 'http://localhost:4001';
+
+/** Same-origin prefix used in production, proxied to the API by the Vercel rewrite. */
+export const PROXIED_API_PREFIX = '/api';
 
 function resolveBaseUrl(): string {
   const configured = import.meta.env.VITE_API_URL;
   const value = typeof configured === 'string' ? configured.trim() : '';
-  const base = value.length > 0 ? value : DEFAULT_API_URL;
-  return base.replace(/\/+$/, '');
+  const base = value.length > 0 ? value : import.meta.env.PROD ? PROXIED_API_PREFIX : DEFAULT_API_URL;
+  const trimmed = base.replace(/\/+$/, '');
+  return trimmed.length > 0 ? trimmed : PROXIED_API_PREFIX;
 }
 
 /** Resolved API origin, without a trailing slash. */
@@ -49,41 +55,41 @@ export class ApiError extends Error {
   }
 }
 
-/** Human readable Vietnamese message for a failed request. */
+/** Human readable localized message for a failed request. */
 export function describeApiError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.details.length > 0) {
-      return error.details.join(' · ');
+      return error.details.map((entry) => translateMessage(entry)).join(' · ');
     }
-    return error.message;
+    return translateMessage(error.message);
   }
   if (error instanceof DOMException && error.name === 'AbortError') {
-    return 'Yêu cầu đã bị huỷ.';
+    return translateMessage(MessageCode.REQUEST_ABORTED);
   }
   if (error instanceof Error) {
-    return error.message;
+    return translateMessage(error.message);
   }
-  return 'Đã xảy ra lỗi không xác định.';
+  return translateMessage(MessageCode.UNKNOWN_ERROR);
 }
 
 function defaultMessageForStatus(status: number): string {
   switch (status) {
     case 400:
-      return 'Dữ liệu gửi lên không hợp lệ.';
+      return MessageCode.HTTP_BAD_REQUEST;
     case 401:
-      return 'Phiên đăng nhập đã hết hạn.';
+      return MessageCode.HTTP_UNAUTHORIZED;
     case 403:
-      return 'Bạn không có quyền thực hiện thao tác này.';
+      return MessageCode.HTTP_FORBIDDEN;
     case 404:
-      return 'Không tìm thấy dữ liệu.';
+      return MessageCode.HTTP_NOT_FOUND;
     case 409:
-      return 'Dữ liệu đã tồn tại.';
+      return MessageCode.HTTP_CONFLICT;
     case 429:
-      return 'Bạn thao tác quá nhanh, vui lòng thử lại.';
+      return MessageCode.HTTP_TOO_MANY_REQUESTS;
     default:
       return status >= 500
-        ? 'Máy chủ đang gặp sự cố, vui lòng thử lại.'
-        : `Yêu cầu thất bại (${status}).`;
+        ? MessageCode.HTTP_SERVER_ERROR
+        : i18n.t('common.requestFailed', { status });
   }
 }
 
@@ -139,10 +145,16 @@ export function buildQuery(params: Record<string, string | number | undefined>):
 export interface AuthCredentials {
   email: string;
   password: string;
+  rememberMe?: boolean;
 }
 
 export interface RegisterPayload extends AuthCredentials {
   displayName: string;
+}
+
+export interface ChangePasswordPayload {
+  currentPassword?: string;
+  newPassword: string;
 }
 
 export interface CreateTripPayload {
@@ -197,6 +209,8 @@ export interface ApiClientDeps {
   baseUrl?: string;
   getToken?: () => string | null;
   onUnauthorized?: () => void;
+  /** Receives every refreshed session so the caller can persist the new token. */
+  onAuthRefreshed?: (response: AuthResponse) => void;
   fetchImpl?: typeof fetch;
 }
 
@@ -208,6 +222,12 @@ export interface RequestOptions {
   anonymous?: boolean;
   /** Return the raw `Response` instead of parsed JSON. */
   raw?: boolean;
+  /**
+   * A `401` from this endpoint can mean invalid input rather than an expired
+   * session (`/auth/change-password` with a wrong current password), so the
+   * stored session must survive it.
+   */
+  preserveSession?: boolean;
 }
 
 export interface ApiClient {
@@ -215,7 +235,12 @@ export interface ApiClient {
   request: <T>(path: string, options?: RequestOptions) => Promise<T>;
   register: (payload: RegisterPayload) => Promise<AuthResponse>;
   login: (payload: AuthCredentials) => Promise<AuthResponse>;
+  refresh: () => Promise<AuthResponse>;
+  logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
   me: () => Promise<UserProfile>;
+  updateProfile: (displayName: string) => Promise<UserProfile>;
+  changePassword: (payload: ChangePasswordPayload) => Promise<void>;
   listTrips: () => Promise<Trip[]>;
   createTrip: (payload: CreateTripPayload) => Promise<Trip>;
   getTrip: (tripId: string) => Promise<Trip>;
@@ -254,7 +279,9 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
   const baseUrl = (deps.baseUrl ?? API_BASE_URL).replace(/\/+$/, '');
   const getToken = deps.getToken ?? (() => null);
   const onUnauthorized = deps.onUnauthorized;
+  const onAuthRefreshed = deps.onAuthRefreshed;
   const fetchImpl = deps.fetchImpl ?? ((input, init) => fetch(input, init));
+  let refreshInFlight: Promise<AuthResponse> | null = null;
 
   async function toApiError(response: Response): Promise<ApiError> {
     const raw = await response.text().catch(() => '');
@@ -272,8 +299,7 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
     return new ApiError(response.status, parsed.message, parsed.details);
   }
 
-  async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    const { method = 'GET', body, signal, anonymous = false, raw = false } = options;
+  function buildHeaders(body: unknown, anonymous: boolean): Record<string, string> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -284,24 +310,24 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
         headers.Authorization = `Bearer ${token}`;
       }
     }
+    return headers;
+  }
 
-    const init: RequestInit = { method, headers };
-    if (body !== undefined) {
-      init.body = JSON.stringify(body);
+  async function send(path: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchImpl(`${baseUrl}${path}`, {
+        ...init,
+        credentials: 'include',
+      });
+    } catch (error: unknown) {
+      if (error instanceof TypeError) {
+        throw new ApiError(0, MessageCode.NETWORK_OFFLINE);
+      }
+      throw error;
     }
-    if (signal) {
-      init.signal = signal;
-    }
+  }
 
-    const response = await fetchImpl(`${baseUrl}${path}`, init);
-
-    if (response.status === 401 && !anonymous) {
-      onUnauthorized?.();
-      throw await toApiError(response);
-    }
-    if (!response.ok) {
-      throw await toApiError(response);
-    }
+  async function parseResponse<T>(response: Response, raw: boolean): Promise<T> {
     if (raw) {
       return response as unknown as T;
     }
@@ -315,12 +341,94 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
     return JSON.parse(text) as T;
   }
 
+  /** Single-flight refresh: concurrent 401s share one `/auth/refresh` call. */
+  function refresh(): Promise<AuthResponse> {
+    if (refreshInFlight) {
+      return refreshInFlight;
+    }
+    const inFlight = (async (): Promise<AuthResponse> => {
+      const response = await send('/auth/refresh', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) {
+        throw await toApiError(response);
+      }
+      const session = await parseResponse<AuthResponse>(response, false);
+      onAuthRefreshed?.(session);
+      return session;
+    })();
+    refreshInFlight = inFlight;
+    const clear = (): void => {
+      refreshInFlight = null;
+    };
+    inFlight.then(clear, clear);
+    return inFlight;
+  }
+
+  async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+    const { method = 'GET', body, signal, anonymous = false, raw = false, preserveSession = false } =
+      options;
+    const init: RequestInit = { method, headers: buildHeaders(body, anonymous) };
+    if (body !== undefined) {
+      init.body = JSON.stringify(body);
+    }
+    if (signal) {
+      init.signal = signal;
+    }
+
+    let response = await send(path, init);
+
+    if (response.status === 401 && !anonymous) {
+      if (path === '/auth/refresh') {
+        // The refresh endpoint is the last resort: surfacing its 401 keeps the
+        // caller (a boot-time recovery) from looping.
+        throw await toApiError(response);
+      }
+      try {
+        await refresh();
+      } catch {
+        if (!preserveSession) {
+          onUnauthorized?.();
+        }
+        throw await toApiError(response);
+      }
+      response = await send(path, {
+        ...init,
+        headers: buildHeaders(body, anonymous),
+      });
+      if (response.status === 401) {
+        if (!preserveSession) {
+          onUnauthorized?.();
+        }
+        throw await toApiError(response);
+      }
+    }
+    if (!response.ok) {
+      throw await toApiError(response);
+    }
+    return parseResponse<T>(response, raw);
+  }
+
   return {
     baseUrl,
     request,
-    register: (payload) => request<AuthResponse>('/auth/register', { method: 'POST', body: payload, anonymous: true }),
-    login: (payload) => request<AuthResponse>('/auth/login', { method: 'POST', body: payload, anonymous: true }),
+    register: (payload) =>
+      request<AuthResponse>('/auth/register', { method: 'POST', body: payload, anonymous: true }),
+    login: (payload) =>
+      request<AuthResponse>('/auth/login', { method: 'POST', body: payload, anonymous: true }),
+    refresh,
+    logout: () => request<void>('/auth/logout', { method: 'POST', anonymous: true }),
+    logoutAll: () => request<void>('/auth/logout-all', { method: 'POST' }),
     me: () => request<UserProfile>('/auth/me'),
+    updateProfile: (displayName) =>
+      request<UserProfile>('/auth/me', { method: 'PATCH', body: { displayName } }),
+    changePassword: (payload) =>
+      request<void>('/auth/change-password', {
+        method: 'POST',
+        body: payload,
+        preserveSession: true,
+      }),
     listTrips: () => request<Trip[]>('/trips'),
     createTrip: (payload) => request<Trip>('/trips', { method: 'POST', body: payload }),
     getTrip: (tripId) => request<Trip>(`/trips/${encodeURIComponent(tripId)}`),

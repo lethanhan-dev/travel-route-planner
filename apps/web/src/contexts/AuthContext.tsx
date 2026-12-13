@@ -7,8 +7,10 @@ import {
   describeApiError,
   type ApiClient,
   type AuthCredentials,
+  type ChangePasswordPayload,
   type RegisterPayload,
 } from '../lib/api';
+import { i18n, LOCALE_STORAGE_KEY } from '../i18n';
 
 export type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
 
@@ -21,9 +23,15 @@ export interface AuthContextValue {
   pending: boolean;
   login: (credentials: AuthCredentials) => Promise<boolean>;
   register: (payload: RegisterPayload) => Promise<boolean>;
-  logout: () => void;
+  logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
+  updateProfile: (displayName: string) => Promise<boolean>;
+  changePassword: (payload: ChangePasswordPayload) => Promise<boolean>;
   clearError: () => void;
 }
+
+/** Every key written by this app shares this prefix, so a sign-out can purge the cache. */
+const STORAGE_PREFIX = 'travel-route-planner';
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -48,10 +56,27 @@ function persistToken(token: string | null): void {
   }
 }
 
+/** Removes the access token plus any cached trip data left by the previous account. */
+function clearStoredAuth(): void {
+  try {
+    window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    const stale: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key && key.startsWith(`${STORAGE_PREFIX}.`) && key !== LOCALE_STORAGE_KEY) {
+        stale.push(key);
+      }
+    }
+    stale.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    /* nothing else to do when storage is blocked */
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [token, setToken] = useState<string | null>(() => readStoredToken());
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [status, setStatus] = useState<AuthStatus>(() => (readStoredToken() ? 'loading' : 'anonymous'));
+  const [status, setStatus] = useState<AuthStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -70,49 +95,8 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     setToken(null);
     setUser(null);
     setStatus('anonymous');
-    setError('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+    setError(i18n.t('auth.sessionExpired'));
   }, []);
-
-  const client = useMemo(
-    () =>
-      createApiClient({
-        getToken: () => tokenRef.current,
-        onUnauthorized: handleUnauthorized,
-      }),
-    [handleUnauthorized],
-  );
-
-  useEffect(() => {
-    const stored = readStoredToken();
-    if (!stored) {
-      setStatus('anonymous');
-      return;
-    }
-    let cancelled = false;
-    setStatus('loading');
-
-    client
-      .me()
-      .then((profile) => {
-        if (cancelled) {
-          return;
-        }
-        setUser(profile);
-        setStatus('authenticated');
-      })
-      .catch(() => {
-        if (cancelled) {
-          return;
-        }
-        applyToken(null);
-        setUser(null);
-        setStatus('anonymous');
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [client, applyToken]);
 
   const consumeAuthResponse = useCallback(
     (response: AuthResponse): void => {
@@ -123,6 +107,63 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     },
     [applyToken],
   );
+
+  const client = useMemo(
+    () =>
+      createApiClient({
+        getToken: () => tokenRef.current,
+        onUnauthorized: handleUnauthorized,
+        onAuthRefreshed: consumeAuthResponse,
+      }),
+    [handleUnauthorized, consumeAuthResponse],
+  );
+
+  /* ------------------------------------------------------------------ boot */
+  // `/auth/me` runs first because a stored access token may still be valid; the
+  // API client transparently falls back to a silent `/auth/refresh` (httpOnly
+  // cookie) on 401, and a bare refresh covers the "no token at all" case.
+  useEffect(() => {
+    let cancelled = false;
+
+    const restore = async (): Promise<void> => {
+      if (readStoredToken()) {
+        try {
+          const profile = await client.me();
+          if (cancelled) {
+            return;
+          }
+          setUser(profile);
+          setStatus('authenticated');
+          return;
+        } catch {
+          /* fall through to the refresh-cookie attempt */
+        }
+      }
+      if (cancelled) {
+        return;
+      }
+      try {
+        const session = await client.refresh();
+        if (cancelled) {
+          return;
+        }
+        consumeAuthResponse(session);
+      } catch {
+        if (cancelled) {
+          return;
+        }
+        applyToken(null);
+        setUser(null);
+        setStatus('anonymous');
+      }
+    };
+
+    void restore();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [client, applyToken, consumeAuthResponse]);
 
   const login = useCallback(
     async (credentials: AuthCredentials): Promise<boolean> => {
@@ -145,6 +186,10 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     async (payload: RegisterPayload): Promise<boolean> => {
       setPending(true);
       setError(null);
+      // Drop any leftover session/cache from a previous account before creating a new one.
+      clearStoredAuth();
+      applyToken(null);
+      setUser(null);
       try {
         consumeAuthResponse(await client.register(payload));
         return true;
@@ -155,21 +200,103 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         setPending(false);
       }
     },
-    [client, consumeAuthResponse],
+    [client, consumeAuthResponse, applyToken],
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async (): Promise<void> => {
+    try {
+      await client.logout();
+    } catch {
+      /* the local session is cleared even when the server call fails */
+    }
+    clearStoredAuth();
     applyToken(null);
     setUser(null);
     setStatus('anonymous');
     setError(null);
-  }, [applyToken]);
+  }, [client, applyToken]);
+
+  const logoutAll = useCallback(async (): Promise<void> => {
+    try {
+      await client.logoutAll();
+    } catch (caught) {
+      setError(describeApiError(caught));
+      throw caught;
+    }
+    clearStoredAuth();
+    applyToken(null);
+    setUser(null);
+    setStatus('anonymous');
+    setError(null);
+  }, [client, applyToken]);
+
+  const updateProfile = useCallback(
+    async (displayName: string): Promise<boolean> => {
+      setPending(true);
+      setError(null);
+      try {
+        setUser(await client.updateProfile(displayName));
+        return true;
+      } catch (caught) {
+        setError(describeApiError(caught));
+        return false;
+      } finally {
+        setPending(false);
+      }
+    },
+    [client],
+  );
+
+  const changePassword = useCallback(
+    async (payload: ChangePasswordPayload): Promise<boolean> => {
+      setPending(true);
+      setError(null);
+      try {
+        await client.changePassword(payload);
+        return true;
+      } catch (caught) {
+        setError(describeApiError(caught));
+        return false;
+      } finally {
+        setPending(false);
+      }
+    },
+    [client],
+  );
 
   const clearError = useCallback(() => setError(null), []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ client, status, user, token, error, pending, login, register, logout, clearError }),
-    [client, status, user, token, error, pending, login, register, logout, clearError],
+    () => ({
+      client,
+      status,
+      user,
+      token,
+      error,
+      pending,
+      login,
+      register,
+      logout,
+      logoutAll,
+      updateProfile,
+      changePassword,
+      clearError,
+    }),
+    [
+      client,
+      status,
+      user,
+      token,
+      error,
+      pending,
+      login,
+      register,
+      logout,
+      logoutAll,
+      updateProfile,
+      changePassword,
+      clearError,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -178,7 +305,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth phải được dùng bên trong <AuthProvider>');
+    throw new Error('useAuth must be used inside <AuthProvider>');
   }
   return context;
 }

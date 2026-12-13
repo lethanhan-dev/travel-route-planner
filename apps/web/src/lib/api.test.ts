@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ExportFormat } from '@travel-planner/shared';
+import { ExportFormat, MessageCode, type AuthResponse } from '@travel-planner/shared';
 import {
   ApiError,
   buildQuery,
@@ -8,6 +8,7 @@ import {
   parseErrorPayload,
   type RequestOptions,
 } from './api';
+import { translateMessage } from '../i18n';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -75,27 +76,36 @@ describe('parseErrorPayload', () => {
     expect(parsed.details).toEqual(['email phải là email', 'password quá ngắn']);
   });
 
-  it('falls back to the status message when the body is unusable', () => {
-    expect(parseErrorPayload(null, 500).message).toBe('Máy chủ đang gặp sự cố, vui lòng thử lại.');
-    expect(parseErrorPayload('not-json', 404).message).toBe('Không tìm thấy dữ liệu.');
-    expect(parseErrorPayload({}, 409).message).toBe('Dữ liệu đã tồn tại.');
+  it('falls back to the status MessageCode when the body is unusable', () => {
+    expect(parseErrorPayload(null, 500).message).toBe(MessageCode.HTTP_SERVER_ERROR);
+    expect(parseErrorPayload('not-json', 404).message).toBe(MessageCode.HTTP_NOT_FOUND);
+    expect(parseErrorPayload({}, 409).message).toBe(MessageCode.HTTP_CONFLICT);
   });
 });
 
 describe('describeApiError', () => {
-  it('prefers the joined validation details', () => {
-    const error = new ApiError(400, 'Bad request', ['tên bắt buộc', 'vĩ độ sai']);
-    expect(describeApiError(error)).toBe('tên bắt buộc · vĩ độ sai');
+  it('prefers the joined validation details and translates MessageCodes', () => {
+    const error = new ApiError(400, MessageCode.HTTP_BAD_REQUEST, [
+      MessageCode.VALIDATION_EMAIL_INVALID,
+      MessageCode.VALIDATION_PASSWORD_LENGTH,
+    ]);
+    expect(describeApiError(error)).toBe(
+      `${translateMessage(MessageCode.VALIDATION_EMAIL_INVALID)} · ${translateMessage(MessageCode.VALIDATION_PASSWORD_LENGTH)}`,
+    );
   });
 
   it('falls back to the error message when there are no details', () => {
-    expect(describeApiError(new ApiError(404, 'Không tìm thấy'))).toBe('Không tìm thấy');
+    expect(describeApiError(new ApiError(404, MessageCode.TRIP_NOT_FOUND))).toBe(
+      translateMessage(MessageCode.TRIP_NOT_FOUND),
+    );
   });
 
   it('describes aborts and unknown values', () => {
-    expect(describeApiError(new DOMException('aborted', 'AbortError'))).toBe('Yêu cầu đã bị huỷ.');
-    expect(describeApiError(new Error('mất mạng'))).toBe('mất mạng');
-    expect(describeApiError(42)).toBe('Đã xảy ra lỗi không xác định.');
+    expect(describeApiError(new DOMException('aborted', 'AbortError'))).toBe(
+      translateMessage(MessageCode.REQUEST_ABORTED),
+    );
+    expect(describeApiError(new Error('raw error'))).toBe('raw error');
+    expect(describeApiError(42)).toBe(translateMessage(MessageCode.UNKNOWN_ERROR));
   });
 });
 
@@ -238,5 +248,211 @@ describe('createApiClient', () => {
     await client.resolveLink('https://maps.app.goo.gl/abc');
     expect(calls[0]?.url).toBe('http://api.test/geo/resolve-link');
     expect(calls[0]?.init.body).toBe(JSON.stringify({ url: 'https://maps.app.goo.gl/abc' }));
+  });
+
+  it('sends cookies on every request', async () => {
+    const { client, calls } = makeClient(() => jsonResponse({ id: 'u1' }), 'jwt-token');
+
+    await client.me();
+    await client.login({ email: 'a@b.c', password: '12345678' });
+    await client.logout();
+
+    expect(calls).toHaveLength(3);
+    calls.forEach((call) => {
+      expect(call.init.credentials).toBe('include');
+    });
+  });
+});
+
+const PROFILE = {
+  id: 'u1',
+  email: 'a@b.c',
+  displayName: 'An',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  emailVerified: false,
+  hasPassword: true,
+};
+
+const SESSION: AuthResponse = {
+  accessToken: 'fresh-token',
+  expiresIn: 900,
+  user: PROFILE,
+};
+
+interface AuthHarness {
+  client: ReturnType<typeof createApiClient>;
+  calls: Array<{ url: string; init: RequestInit }>;
+  onUnauthorized: ReturnType<typeof vi.fn>;
+  onAuthRefreshed: ReturnType<typeof vi.fn>;
+  setToken: (token: string | null) => void;
+}
+
+function makeAuthClient(
+  handler: (url: string, init: RequestInit, attempt: number) => Response | Promise<Response>,
+): AuthHarness {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const onUnauthorized = vi.fn();
+  const onAuthRefreshed = vi.fn();
+  let token: string | null = 'expired-token';
+
+  const client = createApiClient({
+    baseUrl: 'http://api.test',
+    getToken: () => token,
+    onUnauthorized,
+    onAuthRefreshed,
+    fetchImpl: ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const safeInit = init ?? {};
+      calls.push({ url, init: safeInit });
+      return Promise.resolve(handler(url, safeInit, calls.length));
+    }) as typeof fetch,
+  });
+
+  return {
+    client,
+    calls,
+    onUnauthorized,
+    onAuthRefreshed,
+    setToken: (next) => {
+      token = next;
+    },
+  };
+}
+
+describe('createApiClient token refresh', () => {
+  it('refreshes once on 401 and retries the original request with the new token', async () => {
+    const harness = makeAuthClient((url, _init, attempt) => {
+      if (url.endsWith('/auth/refresh')) {
+        harness.setToken(SESSION.accessToken);
+        return jsonResponse(SESSION);
+      }
+      if (attempt === 1) {
+        return jsonResponse({ message: 'Hết phiên' }, 401);
+      }
+      return jsonResponse([{ id: 't1' }]);
+    });
+
+    const trips = await harness.client.listTrips();
+
+    expect(trips).toEqual([{ id: 't1' }]);
+    expect(harness.calls.map((call) => new URL(call.url).pathname)).toEqual([
+      '/trips',
+      '/auth/refresh',
+      '/trips',
+    ]);
+    expect(harness.onAuthRefreshed).toHaveBeenCalledTimes(1);
+    expect(harness.onAuthRefreshed).toHaveBeenCalledWith(SESSION);
+    expect(harness.onUnauthorized).not.toHaveBeenCalled();
+    expect(
+      ((harness.calls[2]?.init.headers ?? {}) as Record<string, string>).Authorization,
+    ).toBe('Bearer fresh-token');
+  });
+
+  it('shares a single refresh across concurrent 401s', async () => {
+    const harness = makeAuthClient((url, _init, attempt) => {
+      if (url.endsWith('/auth/refresh')) {
+        harness.setToken(SESSION.accessToken);
+        return jsonResponse(SESSION);
+      }
+      if (attempt <= 2) {
+        return jsonResponse({ message: 'Hết phiên' }, 401);
+      }
+      return jsonResponse([]);
+    });
+
+    await Promise.all([harness.client.listTrips(), harness.client.listTrips()]);
+
+    const refreshCalls = harness.calls.filter((call) => call.url.endsWith('/auth/refresh'));
+    expect(refreshCalls).toHaveLength(1);
+    expect(harness.onAuthRefreshed).toHaveBeenCalledTimes(1);
+    expect(harness.calls).toHaveLength(5);
+  });
+
+  it('clears auth when the refresh itself fails', async () => {
+    const harness = makeAuthClient((url) =>
+      url.endsWith('/auth/refresh')
+        ? jsonResponse({ message: 'Hết phiên' }, 401)
+        : jsonResponse({ message: 'Hết phiên' }, 401),
+    );
+
+    await expect(harness.client.listTrips()).rejects.toMatchObject({ status: 401 });
+    expect(harness.onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(harness.onAuthRefreshed).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh anonymous requests', async () => {
+    const harness = makeAuthClient(() => jsonResponse({ message: 'Sai mật khẩu' }, 401));
+
+    await expect(harness.client.login({ email: 'a@b.c', password: 'wrong-pass' })).rejects.toThrow(
+      ApiError,
+    );
+
+    expect(harness.calls.map((call) => new URL(call.url).pathname)).toEqual(['/auth/login']);
+    expect(harness.onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when change-password answers 401 for a wrong current password', async () => {
+    const harness = makeAuthClient((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse(SESSION);
+      }
+      return jsonResponse({ message: 'Mật khẩu hiện tại không chính xác.' }, 401);
+    });
+
+    await expect(
+      harness.client.changePassword({ currentPassword: 'wrong', newPassword: 'new-secret' }),
+    ).rejects.toMatchObject({ status: 401, message: 'Mật khẩu hiện tại không chính xác.' });
+
+    expect(harness.calls.map((call) => new URL(call.url).pathname)).toEqual([
+      '/auth/change-password',
+      '/auth/refresh',
+      '/auth/change-password',
+    ]);
+    expect(harness.onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when change-password answers 401 and refresh also fails', async () => {
+    const harness = makeAuthClient((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse({ message: MessageCode.AUTH_INVALID_SESSION }, 401);
+      }
+      return jsonResponse({ message: MessageCode.AUTH_INVALID_CURRENT_PASSWORD }, 401);
+    });
+
+    await expect(
+      harness.client.changePassword({ currentPassword: 'wrong', newPassword: 'new-secret' }),
+    ).rejects.toMatchObject({ status: 401, message: MessageCode.AUTH_INVALID_CURRENT_PASSWORD });
+
+    expect(harness.onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh when /auth/refresh answers 401 itself', async () => {
+    const harness = makeAuthClient(() => jsonResponse({ message: 'Hết phiên' }, 401));
+
+    await expect(harness.client.refresh()).rejects.toMatchObject({ status: 401 });
+    expect(harness.calls.map((call) => new URL(call.url).pathname)).toEqual(['/auth/refresh']);
+    expect(harness.onAuthRefreshed).not.toHaveBeenCalled();
+  });
+
+  it('exposes profile, logout and password helpers', async () => {
+    const harness = makeAuthClient((url) => {
+      if (url.endsWith('/auth/me')) {
+        return jsonResponse(PROFILE);
+      }
+      return new Response(null, { status: 204 });
+    });
+
+    await expect(harness.client.updateProfile('An')).resolves.toEqual(PROFILE);
+    await expect(
+      harness.client.changePassword({ currentPassword: 'old-secret', newPassword: 'new-secret' }),
+    ).resolves.toBeUndefined();
+    await expect(harness.client.logoutAll()).resolves.toBeUndefined();
+
+    expect(harness.calls[0]?.init.method).toBe('PATCH');
+    expect(harness.calls[0]?.init.body).toBe(JSON.stringify({ displayName: 'An' }));
+    expect(harness.calls[1]?.init.body).toBe(
+      JSON.stringify({ currentPassword: 'old-secret', newPassword: 'new-secret' }),
+    );
+    expect(harness.calls[2]?.url).toBe('http://api.test/auth/logout-all');
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Building2,
   ChevronDown,
@@ -9,19 +10,21 @@ import {
   Map as MapIcon,
   Pencil,
   Plus,
+  Settings2,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { ClusteringAlgorithm, ExportFormat } from '@travel-planner/shared';
-import type { Cluster } from '@travel-planner/shared';
+import type { Cluster, MessageRef } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatDuration, formatKm, initialsOf, visitedCounter } from '../lib/format';
 import { styleForClusterKey } from '../lib/clusterColors';
+import { AccountModal } from './AccountModal';
 import { ClusterCard } from './ClusterCard';
 import { Omnibox } from './Omnibox';
-import { EmptyState, Segmented, Slider, Spinner } from './common';
+import { EmptyState, LanguageSwitcher, Segmented, Slider, Spinner } from './common';
 import type { PlannerHandlers } from './planHandlers';
 
 type MobileTab = 'map' | 'list';
@@ -45,9 +48,11 @@ export function MobileLayout({
   onSelectCluster,
   map,
 }: MobileLayoutProps): React.JSX.Element {
+  const { t } = useTranslation();
   const { user, logout } = useAuth();
   const { activeTrip, trips, clusters, spots, settings, categoryFilter } = planner;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(true);
 
   const counts = countByCategory(spots);
@@ -77,16 +82,17 @@ export function MobileLayout({
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[12.5px] font-bold leading-tight text-slate-900">
-            {activeTrip?.title ?? 'Travel Route Planner'}
+            {activeTrip?.title ?? t('common.appName')}
           </p>
           <p className="truncate text-[10px] leading-tight text-slate-400">
-            {spots.length} điểm · {clusters.length} cụm
+            {t('format.spotsAndClusters', { spots: spots.length, clusters: clusters.length })}
           </p>
         </div>
+        <LanguageSwitcher />
         <button
           type="button"
           onClick={() => setMenuOpen((current) => !current)}
-          aria-label="Menu chuyến đi"
+          aria-label={t('mobile.tripMenuAria')}
           aria-expanded={menuOpen}
           className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-1.5"
         >
@@ -99,7 +105,7 @@ export function MobileLayout({
           <>
             <button
               type="button"
-              aria-label="Đóng menu"
+              aria-label={t('common.closeMenu')}
               onClick={() => setMenuOpen(false)}
               className="fixed inset-0 z-[1040] cursor-default"
             />
@@ -107,7 +113,7 @@ export function MobileLayout({
               {trips.length > 0 ? (
                 <>
                   <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    Chuyến đi
+                    {t('mobile.tripsHeading')}
                   </p>
                   {trips.map((trip) => (
                     <button
@@ -123,7 +129,7 @@ export function MobileLayout({
                     >
                       <span className="min-w-0 flex-1 truncate">{trip.title}</span>
                       <span className="shrink-0 text-[10px] text-slate-400">
-                        {trip.spots.length} điểm
+                        {t('format.spotCount', { count: trip.spots.length })}
                       </span>
                     </button>
                   ))}
@@ -139,7 +145,7 @@ export function MobileLayout({
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-brand-700 transition hover:bg-brand-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                Nạp mẫu Đà Lạt
+                {t('sidebar.seedDalat')}
               </button>
               <button
                 type="button"
@@ -150,7 +156,7 @@ export function MobileLayout({
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
                 <Upload className="h-3.5 w-3.5" />
-                Import JSON
+                {t('sidebar.importJson')}
               </button>
               <button
                 type="button"
@@ -162,7 +168,7 @@ export function MobileLayout({
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export JSON
+                {t('sidebar.exportJson')}
               </button>
               <button
                 type="button"
@@ -174,35 +180,48 @@ export function MobileLayout({
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export CSV
+                {t('sidebar.exportCsv')}
               </button>
               <div className="my-1 border-t border-slate-100" />
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  logout();
+                  setAccountOpen(true);
+                }}
+                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                {t('sidebar.accountAndPassword')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void logout();
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Đăng xuất
+                {t('sidebar.logout')}
               </button>
             </div>
           </>
         ) : null}
       </header>
 
+      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
+
       {/* ------------------------------------------------------------ tabs */}
       <div className="border-b border-slate-200 bg-white px-3 py-1.5">
         <Segmented
-          ariaLabel="Chế độ xem"
+          ariaLabel={t('mobile.viewModeAria')}
           size="sm"
           value={activeTab}
           onChange={onTabChange}
           options={[
-            { value: 'map', label: 'Bản đồ', icon: <MapIcon className="h-3.5 w-3.5" /> },
-            { value: 'list', label: 'Danh sách', icon: <List className="h-3.5 w-3.5" /> },
+            { value: 'map', label: t('mobile.mapTab'), icon: <MapIcon className="h-3.5 w-3.5" /> },
+            { value: 'list', label: t('mobile.listTab'), icon: <List className="h-3.5 w-3.5" /> },
           ]}
         />
       </div>
@@ -214,7 +233,7 @@ export function MobileLayout({
           <button
             type="button"
             onClick={handlers.onCreateSpot}
-            aria-label="Thêm địa điểm"
+            aria-label={t('mobile.addSpotAria')}
             className="absolute bottom-4 right-4 z-[1000] inline-flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-xl ring-4 ring-white/60 transition hover:bg-brand-700 active:scale-95"
           >
             <Plus className="h-5 w-5" />
@@ -234,7 +253,7 @@ export function MobileLayout({
             <div className="pointer-events-none absolute inset-x-3 bottom-4 z-[1000]">
               <div className="pointer-events-auto rounded-2xl bg-white/95 px-3 py-2.5 text-center shadow-xl ring-1 ring-slate-900/10">
                 <p className="text-[11px] font-medium text-slate-500">
-                  Thêm địa điểm để bắt đầu nhóm cụm và xếp tuyến.
+                  {t('mobile.emptyMapHint')}
                 </p>
               </div>
             </div>
@@ -248,9 +267,9 @@ export function MobileLayout({
               <Building2 className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="text-[9.5px] font-semibold uppercase tracking-wider text-violet-500">Base</p>
+              <p className="text-[9.5px] font-semibold uppercase tracking-wider text-violet-500">{t('common.base')}</p>
               <p className="truncate text-[12px] font-semibold leading-tight text-slate-800">
-                {activeTrip?.baseName ?? (planner.hasBase ? 'Khách sạn' : 'Chưa đặt Base')}
+                {activeTrip?.baseName ?? (planner.hasBase ? t('common.hotel') : t('common.noBaseSet'))}
               </p>
             </div>
             <button
@@ -260,13 +279,13 @@ export function MobileLayout({
               className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-violet-700 shadow-sm disabled:opacity-50"
             >
               <Pencil className="h-3 w-3" />
-              Đổi
+              {t('common.change')}
             </button>
           </div>
 
           <div className="mb-2 space-y-2 rounded-xl border border-slate-200 bg-white px-2.5 py-2">
             <Slider
-              label="Bán kính cụm"
+              label={t('settings.clusterRadius')}
               min={0.5}
               max={10}
               step={0.5}
@@ -276,7 +295,7 @@ export function MobileLayout({
             />
             {settings.algorithm === ClusteringAlgorithm.CORRIDOR ? (
               <Slider
-                label="Góc quạt"
+                label={t('settings.sectorAngle')}
                 min={5}
                 max={180}
                 step={5}
@@ -288,13 +307,13 @@ export function MobileLayout({
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1">
                 <Segmented
-                  ariaLabel="Thuật toán phân cụm"
+                  ariaLabel={t('settings.algorithmAria')}
                   size="sm"
                   value={settings.algorithm}
                   onChange={(algorithm) => planner.setSettings({ algorithm })}
                   options={[
-                    { value: ClusteringAlgorithm.DBSCAN, label: 'DBSCAN' },
-                    { value: ClusteringAlgorithm.CORRIDOR, label: 'Theo hướng' },
+                    { value: ClusteringAlgorithm.DBSCAN, label: t('settings.dbscan') },
+                    { value: ClusteringAlgorithm.CORRIDOR, label: t('settings.corridor') },
                   ]}
                 />
               </div>
@@ -308,7 +327,7 @@ export function MobileLayout({
                     : 'bg-slate-100 text-slate-500'
                 }`}
               >
-                OSRM
+                {t('mobile.osrmToggle')}
               </button>
             </div>
           </div>
@@ -337,7 +356,7 @@ export function MobileLayout({
                     active ? 'bg-ink-900 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200'
                   }`}
                 >
-                  {filter.label}
+                  {t(filter.labelKey)}
                   <span className={`ml-1 tabular-nums ${active ? 'text-white/60' : 'text-slate-400'}`}>
                     {count}
                   </span>
@@ -348,13 +367,13 @@ export function MobileLayout({
 
           {planner.loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
-              <Spinner /> Đang tải chuyến đi…
+              <Spinner /> {t('sidebar.loadingTrips')}
             </div>
           ) : clusters.length === 0 ? (
             <EmptyState
               icon={<MapIcon className="h-8 w-8" />}
-              title="Chưa có cụm nào"
-              hint="Thêm địa điểm hoặc nạp chuyến mẫu Đà Lạt để bắt đầu."
+              title={t('sidebar.emptyTitle')}
+              hint={t('mobile.emptyListHint')}
             />
           ) : (
             <div className="space-y-1.5 pb-4">
@@ -386,7 +405,7 @@ interface ClusterSheetProps {
   open: boolean;
   onToggle: () => void;
   onSelectCluster: (clusterKey: string) => void;
-  onOpenMaps: (url: string, warnings: readonly string[]) => void;
+  onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onEditSpot: (spot: import('@travel-planner/shared').Spot) => void;
 }
 
@@ -399,6 +418,7 @@ function ClusterSheet({
   onOpenMaps,
   onEditSpot,
 }: ClusterSheetProps): React.JSX.Element {
+  const { t } = useTranslation();
   const style = styleForClusterKey(cluster.key, planner.clusters);
   const spots = planner.spotsOfCluster(cluster);
   const route = planner.routeOfCluster(cluster.key);
@@ -449,11 +469,16 @@ function ClusterSheet({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-bold leading-snug text-slate-900">
-              Cụm {style.badge} · {cluster.name} ({spots.length} điểm) ·{' '}
-              {formatKm(route?.totalDistanceKm ?? null)}
+              {t('mobile.sheetTitle', {
+                badge: style.badge,
+                name: cluster.name,
+                count: spots.length,
+                distance: formatKm(route?.totalDistanceKm ?? null),
+              })}
             </span>
             <span className="block truncate text-[11px] leading-snug text-slate-500">
-              {formatDuration(route?.totalDurationMin ?? null)} · {counter.done}/{counter.total} đã xong
+              {formatDuration(route?.totalDurationMin ?? null)} ·{' '}
+              {t('format.visitedShort', { done: counter.done, total: counter.total })}
             </span>
           </span>
           {open ? (
@@ -475,7 +500,7 @@ function ClusterSheet({
                     type="checkbox"
                     checked={spot.visited === true}
                     onChange={() => void planner.toggleVisited(spot)}
-                    aria-label={`Đánh dấu đã tham quan ${spot.name}`}
+                    aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
                     className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300 accent-brand-600"
                   />
                   <button
@@ -500,7 +525,7 @@ function ClusterSheet({
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] font-semibold text-white shadow-sm transition hover:brightness-110"
             style={{ background: style.color }}
           >
-            Mở Google Maps
+            {t('cluster.openGoogleMaps')}
           </button>
         </div>
       </div>

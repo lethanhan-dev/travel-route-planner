@@ -3,10 +3,13 @@ import {
   buildGoogleMapsUrl,
   clusterSpots,
   ClusteringAlgorithm,
+  MessageCode,
+  messageRef,
   orderRouteNearestNeighbor,
   type ClusterMetaEntry,
   type ComputeResult,
   type GeoPoint,
+  type MessageRef,
   type Spot,
 } from '@travel-planner/shared';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
@@ -68,9 +71,9 @@ export class ClustersService {
       meta,
     );
 
-    const warnings: string[] = [];
+    const warnings: MessageRef[] = [];
     if (spots.length === 0) {
-      warnings.push('Chuyến đi chưa có điểm dừng nào.');
+      warnings.push(messageRef(MessageCode.CLUSTER_EMPTY_TRIP));
     }
 
     const google = buildGoogleMapsUrl(
@@ -110,7 +113,7 @@ export class ClustersService {
       include: { spots: true, clusterMeta: true },
     });
     if (!trip) {
-      throw new NotFoundException('Không tìm thấy chuyến đi');
+      throw new NotFoundException(MessageCode.TRIP_NOT_FOUND);
     }
     return trip;
   }

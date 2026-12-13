@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Building2,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   Map as MapIcon,
   Pencil,
   Plus,
+  Settings2,
   Sparkles,
   Trash2,
   Upload,
@@ -16,10 +18,11 @@ import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatKm, initialsOf } from '../lib/format';
+import { AccountModal } from './AccountModal';
 import { ClusterCard } from './ClusterCard';
 import { ClusterSettings } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
-import { EmptyState, Spinner } from './common';
+import { EmptyState, LanguageSwitcher, Spinner } from './common';
 import type { PlannerHandlers } from './planHandlers';
 
 export interface TripSidebarProps {
@@ -28,9 +31,11 @@ export interface TripSidebarProps {
 }
 
 export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.Element {
+  const { t } = useTranslation();
   const { user, logout } = useAuth();
   const { activeTrip, trips, settings, categoryFilter, clusters, spots } = planner;
   const [userMenu, setUserMenu] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [tripMenu, setTripMenu] = useState(false);
   const [creatingTrip, setCreatingTrip] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -77,17 +82,18 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-bold leading-tight text-slate-900">
-            Travel Route Planner
+            {t('common.appName')}
           </p>
           <p className="truncate text-[10.5px] leading-tight text-slate-400">
-            Nhóm điểm · Xếp tuyến · Đi thôi
+            {t('sidebar.subtitle')}
           </p>
         </div>
+        <LanguageSwitcher />
         <div ref={menuRef} className="relative">
           <button
             type="button"
             onClick={() => setUserMenu((current) => !current)}
-            aria-label="Menu người dùng"
+            aria-label={t('sidebar.userMenuAria')}
             aria-expanded={userMenu}
             className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-1.5 transition hover:bg-slate-200"
           >
@@ -100,7 +106,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
             <div className="absolute right-0 top-full z-[1000] mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
               <div className="border-b border-slate-100 px-3 py-2">
                 <p className="truncate text-xs font-semibold text-slate-800">
-                  {user?.displayName ?? 'Người dùng'}
+                  {user?.displayName ?? t('sidebar.defaultUser')}
                 </p>
                 <p className="truncate text-[11px] text-slate-400">{user?.email ?? ''}</p>
               </div>
@@ -108,12 +114,23 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                 type="button"
                 onClick={() => {
                   setUserMenu(false);
-                  logout();
+                  setAccountOpen(true);
+                }}
+                className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                {t('sidebar.accountAndPassword')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserMenu(false);
+                  void logout();
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Đăng xuất
+                {t('sidebar.logout')}
               </button>
             </div>
           ) : null}
@@ -132,10 +149,10 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[12.5px] font-semibold text-slate-800">
-                  {activeTrip?.title ?? 'Chưa có chuyến đi'}
+                  {activeTrip?.title ?? t('sidebar.noTrips')}
                 </span>
                 <span className="block truncate text-[10px] text-slate-400">
-                  {spots.length} điểm · {clusters.length} cụm
+                  {t('format.spotsAndClusters', { spots: spots.length, clusters: clusters.length })}
                 </span>
               </span>
               <ChevronDown
@@ -158,7 +175,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                   >
                     <span className="min-w-0 flex-1 truncate">{trip.title}</span>
                     <span className="shrink-0 text-[10px] text-slate-400">
-                      {trip.spots.length} điểm
+                      {t('format.spotCount', { count: trip.spots.length })}
                     </span>
                   </button>
                 ))}
@@ -169,7 +186,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                       autoFocus
                       value={newTitle}
                       maxLength={120}
-                      placeholder="Tên chuyến đi mới"
+                      placeholder={t('sidebar.newTripPlaceholder')}
                       onChange={(event) => setNewTitle(event.currentTarget.value)}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') {
@@ -188,7 +205,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                       onClick={submitTrip}
                       className="rounded-lg bg-brand-600 px-2 py-1 text-[11px] font-semibold text-white"
                     >
-                      Tạo
+                      {t('common.create')}
                     </button>
                   </div>
                 ) : (
@@ -198,7 +215,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                     className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Chuyến đi mới
+                    {t('sidebar.newTrip')}
                   </button>
                 )}
                 {activeTrip ? (
@@ -211,7 +228,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                     className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Xoá chuyến đi này
+                    {t('sidebar.deleteTrip')}
                   </button>
                 ) : null}
               </div>
@@ -221,11 +238,11 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
             type="button"
             onClick={() => void planner.seedDalat()}
             disabled={planner.saving}
-            title="Tạo chuyến đi mẫu Đà Lạt với 8 địa điểm"
+            title={t('sidebar.seedDalatTitle')}
             className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-brand-50 px-2 py-1.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100 disabled:opacity-60"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Nạp mẫu Đà Lạt
+            {t('sidebar.seedDalat')}
           </button>
         </div>
 
@@ -235,10 +252,10 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[9.5px] font-semibold uppercase tracking-wider text-violet-500">
-              Base
+              {t('common.base')}
             </p>
             <p className="truncate text-[12px] font-semibold leading-tight text-slate-800">
-              {activeTrip?.baseName ?? (planner.hasBase ? 'Khách sạn' : 'Chưa đặt Base')}
+              {activeTrip?.baseName ?? (planner.hasBase ? t('common.hotel') : t('common.noBaseSet'))}
             </p>
           </div>
           <button
@@ -248,7 +265,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
             className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-violet-700 shadow-sm transition hover:bg-violet-100 disabled:opacity-50"
           >
             <Pencil className="h-3 w-3" />
-            Đổi
+            {t('common.change')}
           </button>
         </div>
 
@@ -277,7 +294,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                     : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                 }`}
               >
-                {filter.label}
+                {t(filter.labelKey)}
                 <span className={`ml-1 tabular-nums ${active ? 'text-white/60' : 'text-slate-400'}`}>
                   {count}
                 </span>
@@ -293,21 +310,21 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar">
         <div className="mb-1.5 flex items-center justify-between px-0.5">
           <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
-            Cụm địa điểm
+            {t('sidebar.clustersHeading')}
           </p>
           <p className="text-[10.5px] font-medium tabular-nums text-slate-400">
-            {clusters.length} cụm · {formatKm(totalKm)}
+            {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
           </p>
         </div>
         {planner.loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
-            <Spinner /> Đang tải chuyến đi…
+            <Spinner /> {t('sidebar.loadingTrips')}
           </div>
         ) : clusters.length === 0 ? (
           <EmptyState
             icon={<MapIcon className="h-8 w-8" />}
-            title="Chưa có cụm nào"
-            hint="Thêm địa điểm hoặc nạp chuyến mẫu Đà Lạt để bắt đầu nhóm điểm."
+            title={t('sidebar.emptyTitle')}
+            hint={t('sidebar.emptyHint')}
           />
         ) : (
           <div className="space-y-1.5">
@@ -334,7 +351,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900"
         >
           <Upload className="h-3 w-3" />
-          Import JSON
+          {t('sidebar.importJson')}
         </button>
         <button
           type="button"
@@ -343,7 +360,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900 disabled:opacity-50"
         >
           <Download className="h-3 w-3" />
-          Export JSON
+          {t('sidebar.exportJson')}
         </button>
         <button
           type="button"
@@ -352,9 +369,11 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900 disabled:opacity-50"
         >
           <Download className="h-3 w-3" />
-          Export CSV
+          {t('sidebar.exportCsv')}
         </button>
       </footer>
+
+      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </aside>
   );
 }

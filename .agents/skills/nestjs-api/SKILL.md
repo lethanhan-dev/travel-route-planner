@@ -28,9 +28,12 @@ apps/api/src/<feature>/
 - **Thin Controller, Rich Service:** Controllers handle routing, guards, status codes, and DTO binding only; services own all business rules, Prisma calls, and external HTTP calls.
 - **Validation:** Decorate every `@Body()`, `@Query()`, and `@Param()` DTO with `class-validator` + `class-transformer`. Rely on global `ValidationPipe({ whitelist: true, transform: true })`.
 - **Auth & Ownership (`src/auth/`):**
-  - Hash passwords with `bcryptjs`; sign Bearer JWTs (`7d` for v1) with `@nestjs/jwt`.
+  - Hash passwords with `bcryptjs`; sign short-lived Bearer JWTs (`JWT_EXPIRES_IN=15m`) with `@nestjs/jwt`.
+  - Refresh tokens are opaque 32-byte random values stored SHA-256-hashed in `refresh_tokens` and sent as the `httpOnly` `trp_refresh` cookie (`Path=/`, `SameSite=Lax`). Every `/auth/refresh` rotates the row; replayed tokens are rejected.
+  - Rate-limit `/auth/login`, `/auth/register`, and `/auth/refresh` with `AuthRateLimitGuard` (10 requests / 15 min per IP + route).
   - Use custom `JwtAuthGuard` (`CanActivate`) + `@CurrentUser()` parameter decorator (no `passport` boilerplate).
-  - Public routes: `GET /health`, `POST /auth/register`, `POST /auth/login`.
+  - Public routes: `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`.
+  - Authenticated auth routes: `GET /auth/me`, `PATCH /auth/me`, `POST /auth/change-password`, `POST /auth/logout-all`.
   - All `/trips/*`, `/spots/*`, `/clusters/*`, and `/geo/*` routes require `JwtAuthGuard`.
   - On cross-user access (`trip.userId !== currentUser.id`), throw `NotFoundException` (`404`) so resource existence is never leaked.
 - **SSRF Protection (`POST /geo/resolve-link`):**
@@ -40,7 +43,7 @@ apps/api/src/<feature>/
 - **External Geo Proxies (`src/geo/`):**
   - `GET /geo/search`: Photon API (Vietnam bbox + optional base bias) with Nominatim fallback (`countrycodes=vn`, proper `User-Agent`) and in-memory TTL cache.
   - `POST /geo/route`: OSRM public API with `5s` timeout (`AbortSignal.timeout(5000)`), in-memory cache, and graceful fallback to Haversine polyline/ETA on error/timeout.
-- **Error Handling:** Throw explicit NestJS HTTP exceptions (`BadRequestException`, `UnauthorizedException`, `ConflictException`, `NotFoundException`) — never raw `Error` or leaked stack traces.
+- **Error Handling & Message Codes:** Throw explicit NestJS HTTP exceptions (`BadRequestException`, `UnauthorizedException`, `ConflictException`, `NotFoundException`) with `MessageCode` enum values from `@travel-planner/shared` (never hardcoded Vietnamese prose or raw `Error` / leaked stack traces). DTO `class-validator` decorators must also pass `{ message: MessageCode.VALIDATION_* }` so the frontend translates them via `react-i18next`.
 
 ## 4. Execution Order & Verification
 1. Update `@travel-planner/shared` types/helpers if needed.

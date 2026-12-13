@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { MessageCode } from '@travel-planner/shared';
 
 /** Google Maps hosts that are allowed as map-link inputs. */
 export const ALLOWED_MAP_HOSTS = [
@@ -40,19 +41,19 @@ export function assertSafeMapUrl(raw: string): URL {
   try {
     parsed = new URL(raw);
   } catch {
-    throw new BadRequestException('URL không hợp lệ');
+    throw new BadRequestException(MessageCode.GEO_INVALID_URL);
   }
 
   if (parsed.protocol !== 'https:') {
-    throw new BadRequestException('Chỉ chấp nhận liên kết https');
+    throw new BadRequestException(MessageCode.GEO_HTTPS_ONLY);
   }
 
   const hostname = parsed.hostname.toLowerCase();
   if (isPrivateHostname(hostname)) {
-    throw new BadRequestException('Không chấp nhận địa chỉ nội bộ');
+    throw new BadRequestException(MessageCode.GEO_PRIVATE_HOST);
   }
   if (!ALLOWED_MAP_HOSTS.includes(hostname as (typeof ALLOWED_MAP_HOSTS)[number])) {
-    throw new BadRequestException('Tên miền không nằm trong danh sách cho phép');
+    throw new BadRequestException(MessageCode.GEO_HOST_NOT_ALLOWED);
   }
 
   return parsed;

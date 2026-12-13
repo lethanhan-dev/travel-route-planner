@@ -13,7 +13,7 @@ services:
       - key: PORT
         value: "4001"
       - key: JWT_EXPIRES_IN
-        value: 7d
+        value: 15m
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_URL

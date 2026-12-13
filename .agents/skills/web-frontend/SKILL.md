@@ -10,10 +10,14 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
 - **Out of Scope:** NestJS backend (`apps/api/**`) and pure geo algorithms (`packages/shared/**` — consume them via `@travel-planner/shared`).
 
 ## 2. Stack & Directory Layout (`apps/web/src/`)
-- **Stack:** Vite + `@vitejs/plugin-react` + React 19 + strict TypeScript (no `any`, no `@ts-ignore`) + Tailwind CSS v4 (`@tailwindcss/vite`) + `react-leaflet@5` + `leaflet` + `lucide-react` + `oxlint` + `vitest`.
+- **Stack:** Vite + `@vitejs/plugin-react` + React 19 + strict TypeScript (no `any`, no `@ts-ignore`) + Tailwind CSS v4 (`@tailwindcss/vite`) + `react-leaflet@5` + `leaflet` + `lucide-react` + `i18next` + `react-i18next` + `oxlint` + `vitest`.
 - **Layout:**
-  - `lib/`: pure typed modules (`api.ts`, `clusterColors.ts`, `categories.ts`, `format.ts`, `download.ts`) with colocated `*.test.ts`.
-  - `contexts/AuthContext.tsx`: JWT persisted in `localStorage`, auto-hydrated via `GET /auth/me`, auto-cleared on `401`.
+  - `i18n/`: `index.ts` (`i18next` init, `AppLocale`, `setAppLocale`, `getAppLocale`, `translateMessage`), `i18next.d.ts` (typed resources), `locales/vi.json`, `locales/en.json`, `i18n.test.ts` (key parity + full `MessageCode` coverage). Default locale `'vi'`, persisted under `travel-route-planner.locale`, synced to `<html lang>`.
+  - `lib/`: pure typed modules (`api.ts`, `password-strength.ts`, `clusterColors.ts`, `categories.ts`, `format.ts`, `download.ts`) with colocated `*.test.ts`.
+  - `lib/api.ts`: every fetch sends `credentials: 'include'`; a `401` triggers one single-flight `POST /auth/refresh` and one retry before calling `onUnauthorized`. Requests flagged `preserveSession` (change-password) keep the session on `401` even if refresh fails. `describeApiError` translates `MessageCode` values via `translateMessage`.
+  - `contexts/AuthContext.tsx`: access token persisted in `localStorage`, hydrated via `GET /auth/me` and a silent `POST /auth/refresh` fallback on boot; all `travel-route-planner.*` keys except `travel-route-planner.locale` are purged on logout/register.
+  - `components/AccountModal.tsx`: display-name edit, change password, and "Đăng xuất tất cả thiết bị"; opened from the user menu in `TripSidebar.tsx` / `MobileLayout.tsx`.
+  - Production builds default to the same-origin `/api` prefix rewritten by `apps/web/vercel.json` so the `trp_refresh` cookie stays first-party.
   - `hooks/useTripPlanner.ts`: active trip state, instant client-side clustering via `@travel-planner/shared` (`clusterSpots`), debounced `PUT /trips/:id/settings` & per-cluster `POST /geo/route` with `AbortController`, local `buildHaversineRoute` for straight-line mode, optimistic `visited` toggle.
   - `components/`: `MapView.tsx`, `TripSidebar.tsx` (`>= 768px`), `MobileLayout.tsx` (`< 768px`), `ClusterCard.tsx`, `Omnibox.tsx`, `SpotModal.tsx`, `AuthView.tsx`, `common.tsx`.
 
@@ -29,9 +33,11 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
 - **Cluster colors (`lib/clusterColors.ts`):**
   - Map `cluster-1` → index `0` (`#0D9488`), `cluster-2` → index `1` (`#EA580C`), `cluster-3` → index `2` (`#4F46E5`), wrapping modulo palette size.
   - For custom manual cluster keys (e.g. Da Lat seed `trung-tam`, `trai-mat`, `tuyen-lam`), resolve color & numeric badge from position in the trip's cluster list so they never collapse to gray `?`.
-- **UI & Encoding Conventions:**
-  - Keep all Vietnamese UI strings clean UTF-8 (verify zero mojibake).
-  - Desktop & Mobile List cluster headers show distance + duration; **Mobile Map bottom sheet** heading shows `Cụm X · Tên (N điểm) · X.X km` (duration only on sub-line `XX phút · X/Y đã xong`).
+- **UI, i18n & Encoding Conventions:**
+  - **No hardcoded user-facing strings** in components, hooks, or libs: put all copy in `src/i18n/locales/vi.json` and `en.json` with identical key trees; use `useTranslation()` in React components and `i18n.t()` / `translateMessage()` in non-React helpers/toasts.
+  - Every `MessageCode` in `@travel-planner/shared` must have a matching `messages.<CODE>` entry in both `vi.json` and `en.json` (enforced by `i18n.test.ts`).
+  - Keep `vi.json` clean UTF-8 (verify zero mojibake); expose the `VI | EN` `LanguageSwitcher` in `AuthView`, `TripSidebar`, and `MobileLayout`.
+  - Desktop & Mobile List cluster headers show distance + duration; **Mobile Map bottom sheet** heading shows cluster badge, name, count, and distance (duration only on sub-line with visited count).
   - Spot popup `Sửa` button uses `Pencil` icon; both Desktop and Mobile List expose the `⋮` spot menu (edit / delete / move cluster).
   - Only show `⌘K` / `Ctrl+K` shortcut hints when `hotkey` is enabled (desktop), not on cramped mobile inputs.
 

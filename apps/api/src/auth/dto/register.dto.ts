@@ -1,15 +1,20 @@
-import { IsEmail, IsString, Length, MaxLength } from 'class-validator';
+import { MessageCode } from '@travel-planner/shared';
+import { IsBoolean, IsEmail, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 
 export class RegisterDto {
-  @IsEmail({}, { message: 'email phải là địa chỉ email hợp lệ' })
-  @MaxLength(254)
+  @IsEmail({}, { message: MessageCode.VALIDATION_EMAIL_INVALID })
+  @MaxLength(254, { message: MessageCode.VALIDATION_EMAIL_INVALID })
   email!: string;
 
-  @IsString()
-  @Length(8, 72, { message: 'mật khẩu phải có từ 8 đến 72 ký tự' })
+  @IsString({ message: MessageCode.VALIDATION_PASSWORD_REQUIRED })
+  @Length(8, 72, { message: MessageCode.VALIDATION_PASSWORD_LENGTH })
   password!: string;
 
-  @IsString()
-  @Length(1, 80)
+  @IsString({ message: MessageCode.VALIDATION_DISPLAY_NAME_REQUIRED })
+  @Length(1, 80, { message: MessageCode.VALIDATION_DISPLAY_NAME_LENGTH })
   displayName!: string;
+
+  @IsOptional()
+  @IsBoolean({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  rememberMe?: boolean;
 }

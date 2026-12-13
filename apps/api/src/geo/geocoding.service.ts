@@ -1,5 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { roundTo, type GeoSearchResult } from '@travel-planner/shared';
+import { MessageCode, roundTo, type GeoSearchResult } from '@travel-planner/shared';
 import { HttpClient } from './http-client.js';
 import { TtlCache } from './ttl-cache.js';
 
@@ -78,7 +78,7 @@ export class GeocodingService {
       return [] as GeoSearchResult[];
     });
     if (nominatim.length === 0 && photonFailed && nominatimFailed) {
-      throw new ServiceUnavailableException('Không thể tra cứu địa điểm lúc này');
+      throw new ServiceUnavailableException(MessageCode.GEO_SEARCH_UNAVAILABLE);
     }
 
     this.cache.set(cacheKey, nominatim);

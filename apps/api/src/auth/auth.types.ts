@@ -11,16 +11,33 @@ export interface JwtPayload {
   email: string;
 }
 
-export function toUserProfile(user: {
+/** Minimal `users` row shape required to build a public profile. */
+export interface UserRecord {
   id: string;
   email: string;
   displayName: string;
+  passwordHash: string | null;
+  emailVerifiedAt: Date | null;
   createdAt: Date;
-}): UserProfile {
+}
+
+/** Access token plus the opaque refresh token that never leaves the API. */
+export interface AuthSession {
+  accessToken: string;
+  expiresIn: number;
+  user: UserProfile;
+  refreshToken: string;
+  refreshExpiresAt: Date;
+  rememberMe: boolean;
+}
+
+export function toUserProfile(user: UserRecord): UserProfile {
   return {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
     createdAt: user.createdAt.toISOString(),
+    emailVerified: user.emailVerifiedAt !== null,
+    hasPassword: user.passwordHash !== null,
   };
 }

@@ -10,17 +10,18 @@ import {
   matchesCategoryFilter,
   SPOT_CATEGORY_OPTIONS,
 } from './categories';
+import { setAppLocale } from '../i18n';
 
 const spot = (category: SpotCategory): { category: SpotCategory } => ({ category });
 
 describe('category filters', () => {
-  it('exposes the Vietnamese pills in mockup order', () => {
-    expect(CATEGORY_FILTERS.map((filter) => filter.label)).toEqual([
-      'Tất cả',
-      'Check-in',
-      'Ăn uống',
-      'Cafe',
-      'Lưu trú',
+  it('exposes the filter pills in mockup order with i18n label keys', () => {
+    expect(CATEGORY_FILTERS.map((filter) => filter.labelKey)).toEqual([
+      'categories.filters.all',
+      'categories.filters.checkin',
+      'categories.filters.food',
+      'categories.filters.cafe',
+      'categories.filters.stay',
     ]);
     expect(CATEGORY_FILTERS[0]?.id).toBe(ALL_CATEGORY_FILTER_ID);
   });
@@ -79,11 +80,18 @@ describe('category filters', () => {
     expect(matchesCategoryFilter(spot(SpotCategory.OTHER), 'does-not-exist')).toBe(true);
   });
 
-  it('labels categories in Vietnamese', () => {
+  it('labels categories according to the active locale', () => {
+    setAppLocale('vi');
     expect(categoryLabel(SpotCategory.FOOD)).toBe('Ăn uống');
     expect(categoryLabel(SpotCategory.NATURE)).toBe('Thiên nhiên');
     expect(categoryLabel(null)).toBe('Khác');
     expect(categoryLabel('unknown-category')).toBe('unknown-category');
+
+    setAppLocale('en');
+    expect(categoryLabel(SpotCategory.FOOD)).toBe('Food');
+    expect(categoryLabel(SpotCategory.NATURE)).toBe('Nature');
+    expect(categoryLabel(null)).toBe('Other');
+    setAppLocale('vi');
   });
 
   it('offers a selectable option for every category', () => {
