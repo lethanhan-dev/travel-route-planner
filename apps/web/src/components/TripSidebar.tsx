@@ -7,13 +7,16 @@ import {
   LogOut,
   Map as MapIcon,
   MapPin,
+  Maximize2,
+  Minimize2,
+  Pencil,
   Plus,
   Settings2,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ExportFormat, MessageCode, type GeoPoint } from '@travel-planner/shared';
+import { ClusteringAlgorithm, ExportFormat, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
@@ -22,17 +25,23 @@ import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { AccountModal } from './AccountModal';
 import { ClusterCard } from './ClusterCard';
-import { ClusterSettings } from './ClusterSettings';
+import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
-import { EmptyState, LanguageSwitcher, Spinner } from './common';
+import { ConfirmModal, EmptyState, LanguageSwitcher, Spinner } from './common';
 import type { PlannerHandlers } from './planHandlers';
 
 export interface TripSidebarProps {
   planner: TripPlanner;
   handlers: PlannerHandlers;
+  /** Cluster currently expanded/focused — other cards are dimmed. */
+  highlightedClusterKey?: string | null;
 }
 
-export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.Element {
+export function TripSidebar({
+  planner,
+  handlers,
+  highlightedClusterKey = null,
+}: TripSidebarProps): React.JSX.Element {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const { activeTrip, trips, settings, categoryFilter, clusters, spots } = planner;
@@ -40,8 +49,30 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
   const [accountOpen, setAccountOpen] = useState(false);
   const [tripMenu, setTripMenu] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [baseOpen, setBaseOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [clustersExpanded, setClustersExpanded] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const tripMenuRef = useRef<HTMLDivElement>(null);
+  const baseTouchedRef = useRef(false);
+  const lastTripIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (planner.hasBase && !baseTouchedRef.current) {
+      setBaseOpen(false);
+    }
+  }, [planner.hasBase]);
+
+  useEffect(() => {
+    if (lastTripIdRef.current === planner.activeTripId) {
+      return;
+    }
+    lastTripIdRef.current = planner.activeTripId;
+    setBaseOpen(!planner.hasBase);
+    setSettingsOpen(false);
+    setClustersExpanded(false);
+  }, [planner.activeTripId, planner.hasBase]);
 
   useEffect(() => {
     if (!userMenu) {
@@ -74,6 +105,17 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
     (sum, cluster) => sum + (planner.routeOfCluster(cluster.key)?.totalDistanceKm ?? 0),
     0,
   );
+  const corridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+  const sectorLabel =
+    sectorPresetOf(settings.sectorDeg) === 'narrow'
+      ? t('settings.sectorNarrow')
+      : sectorPresetOf(settings.sectorDeg) === 'balanced'
+        ? t('settings.sectorBalanced')
+        : t('settings.sectorWide');
+  const settingsSummary = corridor
+    ? `${t('settings.corridor')} · ${settings.coreRadiusKm.toFixed(1)} km · ${sectorLabel}`
+    : `${t('settings.dbscan')} · ${settings.epsKm.toFixed(1)} km`;
+  const filteredEmpty = clusters.length === 0 && spots.length > 0 && categoryFilter !== 'all';
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -156,7 +198,11 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
       </header>
 
       {/* ---------------------------------------------------- trip + base */}
-      <div className="space-y-2 border-b border-slate-100 px-4 py-3">
+      <div
+        className={`space-y-2 border-b border-slate-100 px-4 py-3 ${
+          clustersExpanded ? 'hidden' : ''
+        }`}
+      >
         <div className="flex items-center gap-1.5">
           <div ref={tripMenuRef} className="relative min-w-0 flex-1">
             <button
@@ -210,17 +256,30 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                   {t('sidebar.newTrip')}
                 </button>
                 {activeTrip ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void planner.deleteTrip(activeTrip.id);
-                      setTripMenu(false);
-                    }}
-                    className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    {t('sidebar.deleteTrip')}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTripMenu(false);
+                        handlers.onEditTrip(activeTrip);
+                      }}
+                      className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      {t('sidebar.editTrip')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTripMenu(false);
+                        setDeleteOpen(true);
+                      }}
+                      className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {t('sidebar.deleteTrip')}
+                    </button>
+                  </>
                 ) : null}
               </div>
             ) : null}
@@ -238,41 +297,56 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
         </div>
 
         <div className="rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
-          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              baseTouchedRef.current = true;
+              setBaseOpen((current) => !current);
+            }}
+            aria-expanded={baseOpen}
+            className="flex w-full items-center gap-2 text-left"
+          >
             <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
               <MapPin className="h-3.5 w-3.5" />
             </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-[9.5px] font-semibold uppercase tracking-wider text-brand-600">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-brand-600">
                 {t('startingPoint.label')}
-              </p>
-              <p className="truncate text-[12px] font-semibold leading-tight text-slate-800">
+              </span>
+              <span className="block truncate text-[12px] font-semibold leading-tight text-slate-800">
                 {activeTrip?.baseName ?? (planner.hasBase ? t('common.hotel') : t('startingPoint.empty'))}
-              </p>
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-brand-600/70 transition ${
+                baseOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+          {baseOpen ? (
+            <div className="mt-2 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void useCurrentLocation()}
+                disabled={!planner.activeTripId || locating || planner.saving}
+                title={t('startingPoint.useGpsTitle')}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 disabled:opacity-50"
+              >
+                {locating ? <Spinner className="h-3 w-3" /> : <Crosshair className="h-3 w-3" />}
+                {t('startingPoint.useGps')}
+              </button>
+              <button
+                type="button"
+                onClick={handlers.onEditBase}
+                disabled={!planner.activeTripId}
+                title={t('startingPoint.chooseTitle')}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 disabled:opacity-50"
+              >
+                <MapPin className="h-3 w-3" />
+                {t('startingPoint.choose')}
+              </button>
             </div>
-          </div>
-          <div className="mt-2 flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void useCurrentLocation()}
-              disabled={!planner.activeTripId || locating || planner.saving}
-              title={t('startingPoint.useGpsTitle')}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 disabled:opacity-50"
-            >
-              {locating ? <Spinner className="h-3 w-3" /> : <Crosshair className="h-3 w-3" />}
-              {t('startingPoint.useGps')}
-            </button>
-            <button
-              type="button"
-              onClick={handlers.onEditBase}
-              disabled={!planner.activeTripId}
-              title={t('startingPoint.chooseTitle')}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 disabled:opacity-50"
-            >
-              <MapPin className="h-3 w-3" />
-              {t('startingPoint.choose')}
-            </button>
-          </div>
+          ) : null}
         </div>
 
         <Omnibox
@@ -296,7 +370,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
                   active
                     ? 'bg-ink-900 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                    : `bg-slate-100 text-slate-500 hover:bg-slate-200 ${count === 0 ? 'opacity-60' : ''}`
                 }`}
               >
                 {t(filter.labelKey)}
@@ -308,34 +382,108 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           })}
         </div>
 
-        <ClusterSettings
-          settings={settings}
-          onChange={planner.setSettings}
-          hasManualClusters={planner.hasManualClusters}
-          onClearManualClusters={() => void planner.clearManualClusters()}
-        />
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen((current) => !current)}
+            aria-expanded={settingsOpen}
+            className="flex w-full items-center gap-2 text-left"
+          >
+            <Settings2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
+                {t('settings.heading')}
+              </span>
+              <span className="block truncate text-[11.5px] font-semibold leading-tight text-slate-700">
+                {settingsSummary}
+              </span>
+            </span>
+            {planner.hasManualClusters ? (
+              <span
+                title={t('settings.manualPinsBanner')}
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
+              />
+            ) : null}
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition ${
+                settingsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+          {settingsOpen ? (
+            <div className="mt-2">
+              <ClusterSettings
+                settings={settings}
+                onChange={planner.setSettings}
+                hasManualClusters={planner.hasManualClusters}
+                onClearManualClusters={() => void planner.clearManualClusters()}
+                compact
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* --------------------------------------------------------- clusters */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar">
-        <div className="mb-1.5 flex items-center justify-between px-0.5">
+      <div
+        className={`thin-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-2.5 ${
+          clustersExpanded ? 'min-h-[220px]' : ''
+        }`}
+      >
+        <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
           <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
             {t('sidebar.clustersHeading')}
           </p>
-          <p className="text-[10.5px] font-medium tabular-nums text-slate-400">
-            {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-[10.5px] font-medium tabular-nums text-slate-400">
+              {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
+            </p>
+            <button
+              type="button"
+              onClick={() => setClustersExpanded((current) => !current)}
+              aria-label={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
+              title={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
+              className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            >
+              {clustersExpanded ? (
+                <Minimize2 className="h-3 w-3" />
+              ) : (
+                <Maximize2 className="h-3 w-3" />
+              )}
+            </button>
+          </div>
         </div>
         {planner.loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
             <Spinner /> {t('sidebar.loadingTrips')}
           </div>
+        ) : filteredEmpty ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+              <MapPin className="h-4 w-4" />
+            </span>
+            <p className="text-[12.5px] font-semibold text-slate-700">
+              {t('sidebar.filteredEmptyTitle')}
+            </p>
+            <p className="text-[11px] leading-snug text-slate-400">
+              {t('sidebar.filteredEmptyHint')}
+            </p>
+            <button
+              type="button"
+              onClick={() => planner.setCategoryFilter('all')}
+              className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
+            >
+              {t('sidebar.showAll')}
+            </button>
+          </div>
         ) : clusters.length === 0 ? (
-          <EmptyState
-            icon={<MapIcon className="h-8 w-8" />}
-            title={t('sidebar.emptyTitle')}
-            hint={t('sidebar.emptyHint')}
-          />
+          <div className="min-h-[220px]">
+            <EmptyState
+              icon={<MapIcon className="h-8 w-8" />}
+              title={t('sidebar.emptyTitle')}
+              hint={t('sidebar.emptyHint')}
+            />
+          </div>
         ) : (
           <div className="space-y-1.5">
             {clusters.map((cluster, index) => (
@@ -344,6 +492,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                 planner={planner}
                 cluster={cluster}
                 defaultOpen={index === 0}
+                highlightedClusterKey={highlightedClusterKey}
                 onEditSpot={handlers.onEditSpot}
                 onOpenMaps={handlers.onOpenMaps}
                 onFocusCluster={handlers.onFocusCluster}
@@ -383,6 +532,25 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           {t('sidebar.exportCsv')}
         </button>
       </footer>
+
+      <ConfirmModal
+        open={deleteOpen && activeTrip !== null}
+        title={t('sidebar.deleteTripTitle')}
+        message={t('sidebar.deleteTripMessage', {
+          title: activeTrip?.title ?? '',
+          spots: activeTrip?.spots.length ?? 0,
+        })}
+        confirmLabel={t('sidebar.deleteTripConfirm')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        onConfirm={() => {
+          if (activeTrip) {
+            void planner.deleteTrip(activeTrip.id);
+          }
+          setDeleteOpen(false);
+        }}
+        onClose={() => setDeleteOpen(false)}
+      />
 
       <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </aside>

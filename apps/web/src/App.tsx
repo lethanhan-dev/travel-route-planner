@@ -11,6 +11,7 @@ import { MobileLayout } from './components/MobileLayout';
 import { TripSidebar } from './components/TripSidebar';
 import { SpotModal, type SpotModalMode } from './components/SpotModal';
 import { CreateTripModal } from './components/CreateTripModal';
+import { EditTripModal } from './components/EditTripModal';
 import { ToastBanner, Spinner } from './components/common';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
@@ -56,7 +57,9 @@ export function App(): React.JSX.Element {
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
   const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
+  const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
   const [focusSpot, setFocusSpot] = useState<MapFocusSpot | null>(null);
+  const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const focusSeqRef = useRef(0);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
@@ -86,8 +89,6 @@ export function App(): React.JSX.Element {
     () => ({
       onEditSpot: (spot) => setModal({ open: true, mode: 'edit', spot, point: null, name: null }),
       onCreateSpot: () => setModal({ open: true, mode: 'create', spot: null, point: null, name: null }),
-      onCreateSpotAt: (lat, lng) =>
-        setModal({ open: true, mode: 'create', spot: null, point: { lat, lng }, name: null }),
       onCreateSpotFromPick: (pick: OmniboxPick) =>
         setModal({
           open: true,
@@ -107,11 +108,13 @@ export function App(): React.JSX.Element {
         setFocusSpot(null);
         setSelectedClusterKey(clusterKey);
         setFocusClusterKey(clusterKey);
+        setHighlightedClusterKey(clusterKey);
       },
       onFocusSpot: (spotId) => {
         const owner = planner.clusters.find((candidate) => candidate.spotIds.includes(spotId));
         if (owner) {
           setSelectedClusterKey(owner.key);
+          setHighlightedClusterKey(owner.key);
         }
         setFocusClusterKey(null);
         handleFocusSpot(spotId);
@@ -119,9 +122,17 @@ export function App(): React.JSX.Element {
         setMobileTab('map');
       },
       onOpenCreateTrip: () => setCreateTripOpen(true),
+      onEditTrip: (trip) => setEditingTripId(trip.id),
     }),
     [planner, handleFocusSpot],
   );
+
+  const clearClusterFocus = useCallback(() => {
+    setHighlightedClusterKey(null);
+    setFocusClusterKey(null);
+  }, []);
+
+  const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
 
   if (status === 'loading') {
     return (
@@ -141,9 +152,10 @@ export function App(): React.JSX.Element {
     <MapView
       planner={planner}
       onEditSpot={handlers.onEditSpot}
-      onRequestCreateAt={handlers.onCreateSpotAt}
       onSelectCluster={(clusterKey) => setSelectedClusterKey(clusterKey)}
+      onClearFocusCluster={clearClusterFocus}
       focusClusterKey={focusClusterKey}
+      highlightedClusterKey={highlightedClusterKey}
       focusSpot={focusSpot}
     />
   );
@@ -152,7 +164,11 @@ export function App(): React.JSX.Element {
     <div className="h-full bg-slate-100">
       {isDesktop ? (
         <div className="flex h-full">
-          <TripSidebar planner={planner} handlers={handlers} />
+          <TripSidebar
+            planner={planner}
+            handlers={handlers}
+            highlightedClusterKey={highlightedClusterKey}
+          />
           <main className="relative min-w-0 flex-1">{map}</main>
         </div>
       ) : (
@@ -165,6 +181,7 @@ export function App(): React.JSX.Element {
           onSelectCluster={setSelectedClusterKey}
           sheetOpen={mobileSheetOpen}
           onSheetOpenChange={setMobileSheetOpen}
+          highlightedClusterKey={highlightedClusterKey}
           map={map}
         />
       )}
@@ -207,6 +224,14 @@ export function App(): React.JSX.Element {
           planner.selectTrip(trip.id);
         }}
         layout={isDesktop ? 'desktop' : 'mobile'}
+      />
+
+      <EditTripModal
+        open={editingTrip !== null}
+        trip={editingTrip}
+        client={planner.client}
+        onClose={() => setEditingTripId(null)}
+        onSave={planner.updateTrip}
       />
     </div>
   );

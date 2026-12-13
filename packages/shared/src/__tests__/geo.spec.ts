@@ -3,8 +3,14 @@ import {
   angularDiffDeg,
   bearingDeg,
   centroidOf,
+  circularMeanBearingDeg,
+  destinationPoint,
   haversineKm,
   isValidGeoPoint,
+  MAX_LAT,
+  MAX_LNG,
+  MIN_LAT,
+  MIN_LNG,
   normalizeDeg,
 } from '../geo.js';
 
@@ -56,5 +62,37 @@ describe('geo', () => {
       lat: 11,
       lng: 22,
     });
+  });
+
+  it('round-trips a destination point back to the original bearing and distance', () => {
+    const origin = { lat: 11.9404, lng: 108.4419 };
+    const target = destinationPoint(origin, 90, 3);
+    expect(target.lat).toBeCloseTo(origin.lat, 4);
+    expect(bearingDeg(origin, target)).toBeCloseTo(90, 2);
+    expect(haversineKm(origin, target)).toBeCloseTo(3, 2);
+  });
+
+  it('rounds destination coordinates to 6 decimals', () => {
+    const target = destinationPoint({ lat: 11.9404, lng: 108.4419 }, 33.3, 1.7);
+    expect(target.lat).toBe(Number(target.lat.toFixed(6)));
+    expect(target.lng).toBe(Number(target.lng.toFixed(6)));
+  });
+
+  it('keeps destination points inside the valid coordinate ranges', () => {
+    const target = destinationPoint({ lat: 89.9, lng: 179.9 }, 45, 200);
+    expect(target.lat).toBeLessThanOrEqual(MAX_LAT);
+    expect(target.lat).toBeGreaterThanOrEqual(MIN_LAT);
+    expect(target.lng).toBeLessThanOrEqual(MAX_LNG);
+    expect(target.lng).toBeGreaterThanOrEqual(MIN_LNG);
+  });
+
+  it('averages bearings circularly instead of arithmetically', () => {
+    expect(circularMeanBearingDeg([350, 10])).toBeCloseTo(0, 5);
+    expect(circularMeanBearingDeg([80, 100])).toBeCloseTo(90, 5);
+  });
+
+  it('returns 0 for empty or fully opposed bearings', () => {
+    expect(circularMeanBearingDeg([])).toBe(0);
+    expect(circularMeanBearingDeg([0, 180])).toBe(0);
   });
 });

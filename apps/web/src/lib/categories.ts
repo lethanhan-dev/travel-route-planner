@@ -6,7 +6,9 @@ export type CategoryFilterLabelKey =
   | 'categories.filters.checkin'
   | 'categories.filters.food'
   | 'categories.filters.cafe'
-  | 'categories.filters.stay';
+  | 'categories.filters.stay'
+  | 'categories.filters.shopping'
+  | 'categories.filters.other';
 
 export type CategoryLabelKey =
   | 'categories.labels.landmark'
@@ -33,6 +35,8 @@ export const CATEGORY_FILTERS: readonly CategoryFilterOption[] = [
   { id: 'food', labelKey: 'categories.filters.food', categories: [SpotCategory.FOOD] },
   { id: 'cafe', labelKey: 'categories.filters.cafe', categories: [SpotCategory.CAFE] },
   { id: 'stay', labelKey: 'categories.filters.stay', categories: [SpotCategory.LODGING] },
+  { id: 'shopping', labelKey: 'categories.filters.shopping', categories: [SpotCategory.SHOPPING] },
+  { id: 'other', labelKey: 'categories.filters.other', categories: [SpotCategory.OTHER] },
 ];
 
 export const ALL_CATEGORY_FILTER_ID = 'all';

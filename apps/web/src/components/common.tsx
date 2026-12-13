@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import type { Toast, ToastKind } from '../hooks/useTripPlanner';
@@ -30,6 +31,19 @@ export function Modal({
   widthClass = 'max-w-md',
 }: ModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) {
     return null;
   }
@@ -71,6 +85,66 @@ export function Modal({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/* ----------------------------------------------------------- ConfirmModal */
+
+export interface ConfirmModalProps {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+/** Small yes/no dialog used before destructive actions such as deleting a trip. */
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  destructive = false,
+  busy = false,
+  onConfirm,
+  onClose,
+}: ConfirmModalProps): React.JSX.Element | null {
+  const { t } = useTranslation();
+  return (
+    <Modal
+      open={open}
+      title={title}
+      onClose={onClose}
+      widthClass="max-w-sm"
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50"
+          >
+            {cancelLabel ?? t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className={`rounded-xl px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-60 ${
+              destructive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-brand-600 hover:bg-brand-700'
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p className="text-sm leading-relaxed text-slate-600">{message}</p>
+    </Modal>
   );
 }
 

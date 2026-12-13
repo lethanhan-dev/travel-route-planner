@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import L from 'leaflet';
 import {
   Circle,
   MapContainer,
   Marker,
+  Polygon,
   Polyline,
   Popup,
   TileLayer,
@@ -12,8 +13,29 @@ import {
   useMap,
   useMapEvents,
 } from 'react-leaflet';
-import { Building2, ExternalLink, Eye, EyeOff, MapPin, Pencil } from 'lucide-react';
-import { ClusteringAlgorithm, type Cluster, type RoutePlan, type Spot } from '@travel-planner/shared';
+import {
+  Building2,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Maximize2,
+  Minus,
+  Pencil,
+  Plus,
+} from 'lucide-react';
+import {
+  ClusteringAlgorithm,
+  CORE_CLUSTER_KEY,
+  OUTLIER_CLUSTER_KEY,
+  bearingDeg,
+  circularMeanBearingDeg,
+  destinationPoint,
+  haversineKm,
+  type Cluster,
+  type GeoPoint,
+  type RoutePlan,
+  type Spot,
+} from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { i18n } from '../i18n';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
@@ -31,6 +53,10 @@ const DEFAULT_ZOOM = 13;
 const BASE_PIN_SIZE = 32;
 
 const STRAIGHT_DASH = '9 8';
+
+/** Corner radius overlay stays visible for this long after a settings change. */
+const CORRIDOR_OVERLAY_MS = 2800;
+const SECTOR_ARC_STEPS = 16;
 
 function googleMapsSpotUrl(spot: Spot): string {
   return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
@@ -69,21 +95,31 @@ function buildSpotIcon(order: number, color: string, visited: boolean): L.DivIco
 
 /* ------------------------------------------------------------ map plumbing */
 
-function MapClickHandler({
-  enabled,
-  onPick,
-}: {
-  enabled: boolean;
-  onPick: (lat: number, lng: number) => void;
-}): null {
+/** Clicking empty canvas clears the focused/highlighted cluster. */
+function MapCanvasClickHandler({ onClearFocus }: { onClearFocus?: () => void }): null {
   useMapEvents({
     click(event) {
-      if (!enabled) {
+      if (!onClearFocus) {
         return;
       }
-      onPick(event.latlng.lat, event.latlng.lng);
+      const target = event.originalEvent.target as HTMLElement | null;
+      if (target?.closest('.leaflet-marker-icon, .leaflet-popup, .map-pin')) {
+        return;
+      }
+      onClearFocus();
     },
   });
+  return null;
+}
+
+/** Exposes the Leaflet map instance to the floating controls outside `MapContainer`. */
+function MapHandle({ onReady }: { onReady: (map: L.Map) => void }): null {
+  const map = useMap();
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  useEffect(() => {
+    onReadyRef.current(map);
+  }, [map]);
   return null;
 }
 
@@ -171,9 +207,11 @@ export interface MapFocusSpot {
 export interface MapViewProps {
   planner: TripPlanner;
   onEditSpot: (spot: Spot) => void;
-  onRequestCreateAt: (lat: number, lng: number) => void;
-  onSelectCluster?: (clusterKey: string) => void;
+  onSelectCluster?: (clusterKey: string | null) => void;
+  /** Clears the highlighted/dimmed cluster when the canvas or "fit all" is used. */
+  onClearFocusCluster?: () => void;
   focusClusterKey?: string | null;
+  highlightedClusterKey?: string | null;
   /** Spot the sidebar asked to reveal on the map. */
   focusSpot?: MapFocusSpot | null;
   className?: string;
@@ -182,18 +220,80 @@ export interface MapViewProps {
 export function MapView({
   planner,
   onEditSpot,
-  onRequestCreateAt,
   onSelectCluster,
+  onClearFocusCluster,
   focusClusterKey = null,
+  highlightedClusterKey = null,
   focusSpot = null,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { base, activeTrip, clusters, settings, routeMode, pinsEnabled } = planner;
+  const { base, activeTrip, clusters, settings, routeMode } = planner;
   const [showBase, setShowBase] = useState(true);
   const markerRefs = useRef(new Map<string, L.Marker | null>());
+  const mapRef = useRef<L.Map | null>(null);
 
   const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+
+  /* ------------------------------------------------- transient corridor overlay */
+  const [corridorOverlayVisible, setCorridorOverlayVisible] = useState(false);
+  const overlayTimerRef = useRef<number | null>(null);
+  const overlayStateRef = useRef({
+    tripId: null as string | null,
+    algorithm: settings.algorithm,
+    coreRadiusKm: settings.coreRadiusKm,
+    sectorDeg: settings.sectorDeg,
+  });
+
+  useEffect(() => {
+    const previous = overlayStateRef.current;
+    const tripId = activeTrip?.id ?? null;
+    const sameTrip = previous.tripId !== null && previous.tripId === tripId;
+    const radiusChanged = sameTrip && previous.coreRadiusKm !== settings.coreRadiusKm;
+    const sectorChanged = sameTrip && previous.sectorDeg !== settings.sectorDeg;
+    const algorithmChanged = previous.algorithm !== settings.algorithm;
+    const enteringCorridor =
+      algorithmChanged && settings.algorithm === ClusteringAlgorithm.CORRIDOR && sameTrip;
+
+    overlayStateRef.current = {
+      tripId,
+      algorithm: settings.algorithm,
+      coreRadiusKm: settings.coreRadiusKm,
+      sectorDeg: settings.sectorDeg,
+    };
+
+    const shouldShow =
+      settings.algorithm === ClusteringAlgorithm.CORRIDOR &&
+      (radiusChanged || sectorChanged || enteringCorridor);
+
+    if (overlayTimerRef.current !== null) {
+      window.clearTimeout(overlayTimerRef.current);
+      overlayTimerRef.current = null;
+    }
+
+    if (!shouldShow) {
+      setCorridorOverlayVisible(false);
+      return;
+    }
+
+    setCorridorOverlayVisible(true);
+    overlayTimerRef.current = window.setTimeout(() => {
+      overlayTimerRef.current = null;
+      setCorridorOverlayVisible(false);
+    }, CORRIDOR_OVERLAY_MS);
+  }, [activeTrip?.id, settings.algorithm, settings.coreRadiusKm, settings.sectorDeg]);
+
+  useEffect(
+    () => () => {
+      if (overlayTimerRef.current !== null) {
+        window.clearTimeout(overlayTimerRef.current);
+        overlayTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const overlayActive = isCorridor && base !== null && corridorOverlayVisible;
 
   const baseIcon = useMemo(() => buildBaseIcon(), []);
 
@@ -270,6 +370,76 @@ export function MapView({
     [clusters, planner],
   );
 
+  /** Annular sector wedges describing each outer corridor bucket. */
+  const corridorWedges = useMemo(() => {
+    if (!overlayActive || !base) {
+      return [];
+    }
+    const anchor: GeoPoint = base;
+    return clusters
+      .filter(
+        (cluster) =>
+          cluster.key !== CORE_CLUSTER_KEY &&
+          cluster.key !== OUTLIER_CLUSTER_KEY &&
+          cluster.spotIds.length > 0,
+      )
+      .map((cluster) => {
+        const points = cluster.spotIds
+          .map((spotId) => planner.spotById.get(spotId))
+          .filter((spot): spot is Spot => spot !== undefined);
+        if (points.length === 0) {
+          return null;
+        }
+        const bearings = points.map((spot) => bearingDeg(anchor, { lat: spot.lat, lng: spot.lng }));
+        const distances = points.map((spot) =>
+          haversineKm(anchor, { lat: spot.lat, lng: spot.lng }),
+        );
+        const meanBearing = circularMeanBearingDeg(bearings);
+        const outerRadiusKm = Math.max(
+          Math.max(...distances) * 1.12,
+          settings.coreRadiusKm + 2,
+        );
+        const startBearing = meanBearing - settings.sectorDeg / 2;
+        const endBearing = meanBearing + settings.sectorDeg / 2;
+        const positions: L.LatLngTuple[] = [];
+        for (let step = 0; step <= SECTOR_ARC_STEPS; step += 1) {
+          const bearing = startBearing + ((endBearing - startBearing) * step) / SECTOR_ARC_STEPS;
+          const point = destinationPoint(anchor, bearing, outerRadiusKm);
+          positions.push([point.lat, point.lng]);
+        }
+        for (let step = SECTOR_ARC_STEPS; step >= 0; step -= 1) {
+          const bearing = startBearing + ((endBearing - startBearing) * step) / SECTOR_ARC_STEPS;
+          const point = destinationPoint(anchor, bearing, settings.coreRadiusKm);
+          positions.push([point.lat, point.lng]);
+        }
+        return {
+          key: cluster.key,
+          positions,
+          style: styleForClusterKey(cluster.key, clusters),
+        };
+      })
+      .filter((wedge): wedge is NonNullable<typeof wedge> => wedge !== null);
+  }, [overlayActive, base, clusters, planner, settings.coreRadiusKm, settings.sectorDeg]);
+
+  const dimmed = useCallback(
+    (clusterKey: string): boolean =>
+      highlightedClusterKey !== null && highlightedClusterKey !== clusterKey,
+    [highlightedClusterKey],
+  );
+
+  const fitAll = useCallback(() => {
+    const map = mapRef.current;
+    if (map && fitPoints.length > 0) {
+      if (fitPoints.length === 1) {
+        map.flyTo(fitPoints[0] as L.LatLngTuple, 14, { duration: 0.45 });
+      } else {
+        map.flyToBounds(L.latLngBounds(fitPoints).pad(0.18), { duration: 0.45 });
+      }
+    }
+    onSelectCluster?.(null);
+    onClearFocusCluster?.();
+  }, [fitPoints, onSelectCluster, onClearFocusCluster]);
+
   return (
     <div className={`relative h-full w-full ${className}`}>
       <MapContainer
@@ -277,12 +447,18 @@ export function MapView({
         zoom={DEFAULT_ZOOM}
         scrollWheelZoom
         zoomControl={false}
-        className={pinsEnabled ? 'cursor-crosshair' : undefined}
       >
         <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} maxZoom={19} />
-        <MapClickHandler
-          enabled={pinsEnabled}
-          onPick={(lat, lng) => onRequestCreateAt(Number(lat.toFixed(6)), Number(lng.toFixed(6)))}
+        <MapHandle
+          onReady={(instance) => {
+            mapRef.current = instance;
+          }}
+        />
+        <MapCanvasClickHandler
+          onClearFocus={() => {
+            onSelectCluster?.(null);
+            onClearFocusCluster?.();
+          }}
         />
         <MapViewport
           fitKey={fitKey}
@@ -295,7 +471,7 @@ export function MapView({
           getMarker={(spotId) => markerRefs.current.get(spotId) ?? null}
         />
 
-        {isCorridor && base ? (
+        {overlayActive && base ? (
           <Circle
             center={[base.lat, base.lng]}
             radius={settings.coreRadiusKm * 1000}
@@ -311,6 +487,22 @@ export function MapView({
           />
         ) : null}
 
+        {corridorWedges.map((wedge) => (
+          <Polygon
+            key={`wedge-${wedge.key}`}
+            positions={wedge.positions}
+            interactive={false}
+            pathOptions={{
+              color: wedge.style.color,
+              weight: 1.25,
+              opacity: dimmed(wedge.key) ? 0.18 : 0.75,
+              dashArray: '4 6',
+              fillColor: wedge.style.color,
+              fillOpacity: dimmed(wedge.key) ? 0.03 : 0.1,
+            }}
+          />
+        ))}
+
         {polylines.map(({ cluster, style, route, positions }) => (
           <Polyline
             key={`route-${cluster.key}`}
@@ -318,7 +510,7 @@ export function MapView({
             pathOptions={{
               color: style.color,
               weight: route?.source === 'osrm' ? 5 : 4,
-              opacity: route?.source === 'osrm' ? 0.92 : 0.72,
+              opacity: dimmed(cluster.key) ? 0.24 : route?.source === 'osrm' ? 0.92 : 0.72,
               dashArray: route?.source === 'osrm' ? undefined : STRAIGHT_DASH,
               lineCap: 'round',
               lineJoin: 'round',
@@ -362,12 +554,14 @@ export function MapView({
         {clusters.flatMap((cluster) => {
           const style = styleForClusterKey(cluster.key, clusters);
           const ordered = orderedByCluster.get(cluster.key) ?? [];
+          const faded = dimmed(cluster.key);
           return ordered.map((spot, index) => (
             <Marker
               key={`spot-${spot.id}`}
               position={[spot.lat, spot.lng]}
               icon={spotIcons.get(spot.id) ?? buildSpotIcon(index + 1, style.color, spot.visited === true)}
-              zIndexOffset={300 + index}
+              zIndexOffset={faded ? 0 : 300 + index}
+              opacity={faded ? 0.4 : 1}
               ref={(instance) => {
                 markerRefs.current.set(spot.id, instance);
               }}
@@ -445,20 +639,6 @@ export function MapView({
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => planner.setPinsEnabled(!pinsEnabled)}
-              aria-pressed={pinsEnabled}
-              title={t('map.pinTooltip')}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-semibold shadow-lg ring-1 transition ${
-                pinsEnabled
-                  ? 'bg-brand-600 text-white ring-brand-700/30'
-                  : 'bg-white/95 text-slate-600 ring-slate-900/10 hover:text-slate-900'
-              }`}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              {pinsEnabled ? t('map.pinningLabel') : t('map.clickToPin')}
-            </button>
             {base ? (
               <button
                 type="button"
@@ -476,6 +656,38 @@ export function MapView({
               {t('map.routingLoading')}
             </span>
           ) : null}
+        </div>
+
+        <div className="pointer-events-auto absolute bottom-[9.5rem] right-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur md:bottom-4">
+          <button
+            type="button"
+            onClick={() => mapRef.current?.zoomIn()}
+            title={t('map.zoomIn')}
+            aria-label={t('map.zoomIn')}
+            className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          <span className="h-px bg-slate-200" />
+          <button
+            type="button"
+            onClick={() => mapRef.current?.zoomOut()}
+            title={t('map.zoomOut')}
+            aria-label={t('map.zoomOut')}
+            className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+          <span className="h-px bg-slate-200" />
+          <button
+            type="button"
+            onClick={fitAll}
+            title={t('map.fitAll')}
+            aria-label={t('map.fitAll')}
+            className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            <Maximize2 className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </div>

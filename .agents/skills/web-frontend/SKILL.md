@@ -40,7 +40,7 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
   - Keep `vi.json` clean UTF-8 (verify zero mojibake); expose the `VI | EN` `LanguageSwitcher` in `AuthView`, `TripSidebar`, and `MobileLayout`.
   - Desktop & Mobile List cluster headers show distance + duration; **Mobile Map bottom sheet** heading shows cluster badge, name, count, and distance (duration only on sub-line with visited count).
   - Spot popup `Sửa` button uses `Pencil` icon; both Desktop and Mobile List expose the `⋮` spot menu (edit / delete / move cluster).
-  - Only show `⌘K` / `Ctrl+K` shortcut hints when `hotkey` is enabled (desktop), not on cramped mobile inputs.
+  - Clicking empty map canvas clears the highlighted cluster (never opens `SpotModal`); the map's bottom-right stack holds zoom `+` / `−` and Fit-all.
 
 ## 4. Verification Checklist
 1. `pnpm --filter web typecheck`

@@ -132,7 +132,9 @@
       "checkin": "Check-in",
       "food": "Food",
       "cafe": "Cafe",
-      "stay": "Stay"
+      "stay": "Stay",
+      "shopping": "Shopping",
+      "other": "Other"
     },
     "labels": {
       "landmark": "Check-in",
@@ -157,6 +159,7 @@
   },
   "settings": {
     "algorithmAria": "Clustering algorithm",
+    "heading": "Clustering",
     "dbscan": "Nearby",
     "corridor": "Same direction",
     "clusterRadius": "Group radius",
@@ -191,7 +194,16 @@
     "emptyHint": "Add spots or load the Da Lat sample trip to start clustering.",
     "importJson": "Import JSON",
     "exportJson": "Export JSON",
-    "exportCsv": "Export CSV"
+    "exportCsv": "Export CSV",
+    "expandClusters": "Expand cluster list",
+    "collapseClusters": "Restore controls",
+    "editTrip": "Edit trip",
+    "filteredEmptyTitle": "No spots in this category",
+    "filteredEmptyHint": "The selected category has no spots in this trip.",
+    "showAll": "Show all",
+    "deleteTripTitle": "Delete trip?",
+    "deleteTripMessage": "The trip “{{title}}” with {{spots}} spots will be permanently deleted.",
+    "deleteTripConfirm": "Delete trip"
   },
   "mobile": {
     "tripMenuAria": "Trip menu",
@@ -202,7 +214,7 @@
     "addSpotAria": "Add spot",
     "emptyMapHint": "Add spots to start clustering and ordering routes.",
     "emptyListHint": "Add spots or load the Da Lat sample trip to begin.",
-    "osrmToggle": "OSRM",
+    "osrmToggle": "Road route",
     "sheetTitle": "Cluster {{badge}} · {{name}} ({{count}} spots) · {{distance}}"
   },
   "cluster": {
@@ -253,25 +265,35 @@
     "addPasted": "Parse & add all",
     "removeSpot": "Remove {{name}}"
   },
+  "editTrip": {
+    "title": "Edit trip",
+    "description": "Update the trip title, description and starting point.",
+    "titleLabel": "Trip title",
+    "titleRequired": "Please enter a trip title.",
+    "descriptionLabel": "Description",
+    "descriptionPlaceholder": "A short note about this trip (optional)"
+  },
   "map": {
     "basePopupHeader": "Starting point",
     "distanceFromBase": "From starting point: {{distance}}",
     "openGoogleMaps": "Open Google Maps",
     "routeModeAria": "Route mode",
-    "routeOsrm": "Road route (OSRM)",
+    "routeOsrm": "Road route",
     "routeStraight": "Straight line",
-    "pinTooltip": "Enable then click on the map to add a new spot",
-    "pinningLabel": "Pinning · Click map",
-    "clickToPin": "Click to Pin",
     "routingLoading": "Calculating routes…",
     "showBase": "Show starting point",
-    "hideBase": "Hide starting point"
+    "hideBase": "Hide starting point",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fitAll": "Fit all"
   },
   "omnibox": {
     "placeholder": "Search places, paste Google Maps link or coordinates...",
     "pastedCoords": "Pasted coordinates",
     "resolvedLinkName": "Spot from Google Maps link",
-    "addSpotTitle": "Add spot"
+    "addSpotTitle": "Add spot",
+    "clear": "Clear search",
+    "noResults": "No matching places found."
   },
   "spotModal": {
     "titleBase": "Set starting point",
@@ -314,6 +336,7 @@
     "spotMoved": "Moved spot to another cluster.",
     "spotUnpinned": "Cleared manual cluster pin.",
     "baseUpdated": "Updated starting point.",
+    "tripUpdated": "Trip updated.",
     "exported": "Exported {{format}}.",
     "invalidJson": "Invalid JSON file.",
     "imported": "Imported trip from JSON file.",

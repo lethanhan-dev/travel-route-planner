@@ -16,7 +16,7 @@ const SECTOR_PRESET_DEG: Record<SectorPreset, number> = {
 };
 
 /** Collapses any persisted `sectorDeg` onto one of the three presets. */
-function sectorPresetOf(sectorDeg: number): SectorPreset {
+export function sectorPresetOf(sectorDeg: number): SectorPreset {
   if (sectorDeg <= 40) {
     return 'narrow';
   }

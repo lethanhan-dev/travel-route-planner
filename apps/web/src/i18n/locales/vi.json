@@ -132,7 +132,9 @@
       "checkin": "Check-in",
       "food": "Ăn uống",
       "cafe": "Cafe",
-      "stay": "Lưu trú"
+      "stay": "Lưu trú",
+      "shopping": "Mua sắm",
+      "other": "Khác"
     },
     "labels": {
       "landmark": "Check-in",
@@ -157,6 +159,7 @@
   },
   "settings": {
     "algorithmAria": "Thuật toán phân cụm",
+    "heading": "Cách gom cụm",
     "dbscan": "Gom gần nhau",
     "corridor": "Cùng cung đường",
     "clusterRadius": "Khoảng cách gom nhóm",
@@ -191,7 +194,16 @@
     "emptyHint": "Thêm địa điểm hoặc nạp chuyến mẫu Đà Lạt để bắt đầu nhóm điểm.",
     "importJson": "Import JSON",
     "exportJson": "Export JSON",
-    "exportCsv": "Export CSV"
+    "exportCsv": "Export CSV",
+    "expandClusters": "Mở rộng danh sách cụm",
+    "collapseClusters": "Thu gọn danh sách cụm",
+    "editTrip": "Sửa chuyến đi",
+    "filteredEmptyTitle": "Không có điểm nào trong mục này",
+    "filteredEmptyHint": "Danh mục đang chọn không có địa điểm nào trong chuyến đi này.",
+    "showAll": "Xem tất cả",
+    "deleteTripTitle": "Xoá chuyến đi?",
+    "deleteTripMessage": "Chuyến đi “{{title}}” có {{spots}} địa điểm sẽ bị xoá vĩnh viễn.",
+    "deleteTripConfirm": "Xoá chuyến đi"
   },
   "mobile": {
     "tripMenuAria": "Menu chuyến đi",
@@ -202,7 +214,7 @@
     "addSpotAria": "Thêm địa điểm",
     "emptyMapHint": "Thêm địa điểm để bắt đầu nhóm cụm và xếp tuyến.",
     "emptyListHint": "Thêm địa điểm hoặc nạp chuyến mẫu Đà Lạt để bắt đầu.",
-    "osrmToggle": "OSRM",
+    "osrmToggle": "Đường thực tế",
     "sheetTitle": "Cụm {{badge}} · {{name}} ({{count}} điểm) · {{distance}}"
   },
   "cluster": {
@@ -253,25 +265,35 @@
     "addPasted": "Phân tích & thêm tất cả",
     "removeSpot": "Xoá {{name}}"
   },
+  "editTrip": {
+    "title": "Sửa chuyến đi",
+    "description": "Cập nhật tên, mô tả và điểm xuất phát của chuyến đi.",
+    "titleLabel": "Tên chuyến đi",
+    "titleRequired": "Vui lòng nhập tên chuyến đi.",
+    "descriptionLabel": "Mô tả",
+    "descriptionPlaceholder": "Ghi chú ngắn về chuyến đi (tuỳ chọn)"
+  },
   "map": {
     "basePopupHeader": "Điểm xuất phát",
     "distanceFromBase": "Cách điểm xuất phát: {{distance}}",
     "openGoogleMaps": "Mở Google Maps",
     "routeModeAria": "Chế độ tuyến đường",
-    "routeOsrm": "Đường thực tế (OSRM)",
+    "routeOsrm": "Đường thực tế",
     "routeStraight": "Đường thẳng",
-    "pinTooltip": "Bật rồi bấm lên bản đồ để thêm địa điểm mới",
-    "pinningLabel": "Đang ghim · Bấm bản đồ",
-    "clickToPin": "Click to Pin",
     "routingLoading": "Đang tính tuyến…",
     "showBase": "Hiện điểm xuất phát",
-    "hideBase": "Ẩn điểm xuất phát"
+    "hideBase": "Ẩn điểm xuất phát",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ",
+    "fitAll": "Xem toàn bộ"
   },
   "omnibox": {
     "placeholder": "Tìm quán, dán link Google Maps hoặc tọa độ...",
     "pastedCoords": "Toạ độ dán trực tiếp",
     "resolvedLinkName": "Điểm từ liên kết Google Maps",
-    "addSpotTitle": "Thêm địa điểm"
+    "addSpotTitle": "Thêm địa điểm",
+    "clear": "Xoá nội dung tìm kiếm",
+    "noResults": "Không tìm thấy địa điểm phù hợp."
   },
   "spotModal": {
     "titleBase": "Chọn điểm xuất phát",
@@ -314,6 +336,7 @@
     "spotMoved": "Đã chuyển địa điểm sang cụm mới.",
     "spotUnpinned": "Đã bỏ ghim cụm thủ công.",
     "baseUpdated": "Đã cập nhật điểm xuất phát.",
+    "tripUpdated": "Đã cập nhật chuyến đi.",
     "exported": "Đã xuất {{format}}.",
     "invalidJson": "Tệp JSON không hợp lệ.",
     "imported": "Đã nhập chuyến đi từ tệp JSON.",

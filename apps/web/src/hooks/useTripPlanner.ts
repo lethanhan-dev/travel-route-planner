@@ -22,7 +22,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { i18n } from '../i18n';
-import { describeApiError, type ApiClient, type CreateTripPayload, type SpotPayload } from '../lib/api';
+import { describeApiError, type ApiClient, type CreateTripPayload, type SpotPayload, type UpdateTripPayload } from '../lib/api';
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
 import { filterSpotsByCategory } from '../lib/categories';
 
@@ -76,7 +76,6 @@ export interface PlannerSnapshot {
   toast: Toast | null;
   hasBase: boolean;
   base: GeoPoint | null;
-  pinsEnabled: boolean;
   hasManualClusters: boolean;
 }
 
@@ -85,12 +84,12 @@ export interface PlannerActions {
   reload: () => Promise<void>;
   selectTrip: (tripId: string) => void;
   createTrip: (payload: CreateTripPayload) => Promise<Trip>;
+  updateTrip: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: () => Promise<void>;
   setSettings: (patch: Partial<PlannerSettings>) => void;
   setRouteMode: (mode: RouteMode) => void;
   setCategoryFilter: (id: string) => void;
-  setPinsEnabled: (enabled: boolean) => void;
   dismissToast: () => void;
   notify: (message: string, kind?: ToastKind) => void;
   createSpot: (draft: SpotDraft) => Promise<Spot | null>;
@@ -186,7 +185,6 @@ export function useTripPlanner(): TripPlanner {
   const [settings, setSettingsState] = useState<PlannerSettings>(() => settingsFromTrip(null));
   const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [pinsEnabled, setPinsEnabled] = useState(false);
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesLoading, setRoutesLoading] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -678,6 +676,24 @@ export function useTripPlanner(): TripPlanner {
     [activeTripId, client, notify],
   );
 
+  /** Saves trip metadata; rethrows so the modal can render inline API errors. */
+  const updateTrip = useCallback(
+    async (tripId: string, payload: UpdateTripPayload) => {
+      setSaving(true);
+      try {
+        const updated = await client.updateTrip(tripId, payload);
+        setTrips((current) => upsertTrip(current, updated));
+        notify(i18n.t('toasts.tripUpdated'), 'success');
+        return updated;
+      } catch (caught) {
+        throw new Error(describeApiError(caught));
+      } finally {
+        setSaving(false);
+      }
+    },
+    [client, notify],
+  );
+
   const hasManualClusters = useMemo(
     () => spots.some((spot) => (spot.manualClusterId ?? '').trim().length > 0),
     [spots],
@@ -818,18 +834,17 @@ export function useTripPlanner(): TripPlanner {
     toast,
     hasBase: base !== null,
     base,
-    pinsEnabled,
     hasManualClusters,
     client,
     reload: () => loadTrips(activeTripId),
     selectTrip,
     createTrip,
+    updateTrip,
     deleteTrip,
     seedDalat,
     setSettings,
     setRouteMode,
     setCategoryFilter,
-    setPinsEnabled,
     dismissToast,
     notify,
     createSpot,

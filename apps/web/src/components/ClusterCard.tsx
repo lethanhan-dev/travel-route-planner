@@ -24,6 +24,8 @@ export interface ClusterCardProps {
   cluster: Cluster;
   variant?: ClusterVariant;
   defaultOpen?: boolean;
+  /** When set, every other cluster card is dimmed. */
+  highlightedClusterKey?: string | null;
   onEditSpot: (spot: Spot) => void;
   onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onFocusCluster?: (clusterKey: string) => void;
@@ -61,6 +63,7 @@ export function ClusterCard({
   cluster,
   variant = 'desktop',
   defaultOpen = false,
+  highlightedClusterKey = null,
   onEditSpot,
   onOpenMaps,
   onFocusCluster,
@@ -84,6 +87,7 @@ export function ClusterCard({
   const distance = formatKm(route?.totalDistanceKm ?? null);
   const duration = formatDuration(route?.totalDurationMin ?? null);
   const compact = variant === 'mobile';
+  const dimmed = highlightedClusterKey !== null && highlightedClusterKey !== cluster.key;
 
   const commitRename = (): void => {
     const trimmed = draftName.trim();
@@ -102,7 +106,9 @@ export function ClusterCard({
 
   return (
     <section
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-opacity ${
+        dimmed ? 'opacity-45' : ''
+      }`}
       style={{ borderLeftColor: style.color, borderLeftWidth: 3 }}
     >
       <header className="flex items-center gap-2 px-2.5 py-2">
