@@ -23,6 +23,7 @@ description: Use when editing apps/api/prisma/schema.prisma, creating or reviewi
   - `Spot`: `@@index([tripId])`
   - `ClusterMeta`: `@@unique([tripId, clusterKey])`
 - **Timestamps:** Use `DateTime @db.Timestamptz(3)` for `createdAt` / `updatedAt`.
+- **Auth tables:** `RefreshToken` (`refresh_tokens`) and `AuthToken` (`auth_tokens`) cascade from `User`. `tokenHash` is `@unique` because every lookup is by SHA-256 hash, and `@@index([userId])` / `@@index([userId, type])` support the revoke-all queries.
 - **Strict ownership in queries:** Always filter `Trip` by `{ id: tripId, userId }`, and verify parent `Trip` ownership before reading/writing `Spot` or `ClusterMeta`.
 - **Avoid N+1:** Use `include` / `select` or single `findMany` + in-memory grouping; wrap multi-step writes (e.g. Da Lat seed, JSON import) in `this.prisma.$transaction(...)`.
 
@@ -30,6 +31,8 @@ description: Use when editing apps/api/prisma/schema.prisma, creating or reviewi
 - Forward-only migrations; never edit an applied migration.
 - Inspect `prisma migrate dev --create-only` SQL before applying to verify defaults, FKs, and indexes.
 - Never add `NOT NULL` columns without a default on a populated table.
+- **Non-interactive shells:** `prisma migrate dev` aborts without a TTY. Generate the SQL with `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` (the flag is `--to-schema`, not `--to-schema-datamodel`), write it to `prisma/migrations/<timestamp>_<name>/migration.sql`, then `prisma migrate deploy`.
+- **Row level security:** append `ALTER TABLE "public"."<table>" ENABLE ROW LEVEL SECURITY;` for every new auth table. NestJS connects as the owner and bypasses RLS, while Supabase PostgREST anon access stays blocked (there are no permissive policies).
 
 ## 5. Verification Checklist
 1. `pnpm --filter api prisma:generate` succeeds.

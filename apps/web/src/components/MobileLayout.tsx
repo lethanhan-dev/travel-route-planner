@@ -9,6 +9,7 @@ import {
   Map as MapIcon,
   Pencil,
   Plus,
+  Settings2,
   Sparkles,
   Upload,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatDuration, formatKm, initialsOf, visitedCounter } from '../lib/format';
 import { styleForClusterKey } from '../lib/clusterColors';
+import { AccountModal } from './AccountModal';
 import { ClusterCard } from './ClusterCard';
 import { Omnibox } from './Omnibox';
 import { EmptyState, Segmented, Slider, Spinner } from './common';
@@ -48,6 +50,7 @@ export function MobileLayout({
   const { user, logout } = useAuth();
   const { activeTrip, trips, clusters, spots, settings, categoryFilter } = planner;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(true);
 
   const counts = countByCategory(spots);
@@ -181,7 +184,18 @@ export function MobileLayout({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  logout();
+                  setAccountOpen(true);
+                }}
+                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                Tài khoản &amp; mật khẩu
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void logout();
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
@@ -192,6 +206,8 @@ export function MobileLayout({
           </>
         ) : null}
       </header>
+
+      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
 
       {/* ------------------------------------------------------------ tabs */}
       <div className="border-b border-slate-200 bg-white px-3 py-1.5">

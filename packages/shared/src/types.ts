@@ -107,6 +107,10 @@ export interface UserProfile {
   email: string;
   displayName: string;
   createdAt: string;
+  /** True once the email address has been confirmed (Increment 3). */
+  emailVerified: boolean;
+  /** False for accounts created through Google OAuth only. */
+  hasPassword: boolean;
 }
 
 export interface AuthTokens {

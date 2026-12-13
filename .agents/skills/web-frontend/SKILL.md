@@ -12,8 +12,11 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
 ## 2. Stack & Directory Layout (`apps/web/src/`)
 - **Stack:** Vite + `@vitejs/plugin-react` + React 19 + strict TypeScript (no `any`, no `@ts-ignore`) + Tailwind CSS v4 (`@tailwindcss/vite`) + `react-leaflet@5` + `leaflet` + `lucide-react` + `oxlint` + `vitest`.
 - **Layout:**
-  - `lib/`: pure typed modules (`api.ts`, `clusterColors.ts`, `categories.ts`, `format.ts`, `download.ts`) with colocated `*.test.ts`.
-  - `contexts/AuthContext.tsx`: JWT persisted in `localStorage`, auto-hydrated via `GET /auth/me`, auto-cleared on `401`.
+  - `lib/`: pure typed modules (`api.ts`, `password-strength.ts`, `clusterColors.ts`, `categories.ts`, `format.ts`, `download.ts`) with colocated `*.test.ts`.
+  - `lib/api.ts`: every fetch sends `credentials: 'include'`; a `401` triggers one single-flight `POST /auth/refresh` and one retry before calling `onUnauthorized`. Requests flagged `preserveSession` (change-password) keep the session on `401`.
+  - `contexts/AuthContext.tsx`: access token persisted in `localStorage`, hydrated via `GET /auth/me` and a silent `POST /auth/refresh` fallback on boot; all `travel-route-planner.*` keys are purged on logout/register.
+  - `components/AccountModal.tsx`: display-name edit, change password, and "Đăng xuất tất cả thiết bị"; opened from the user menu in `TripSidebar.tsx` / `MobileLayout.tsx`.
+  - Production builds default to the same-origin `/api` prefix rewritten by `apps/web/vercel.json` so the `trp_refresh` cookie stays first-party.
   - `hooks/useTripPlanner.ts`: active trip state, instant client-side clustering via `@travel-planner/shared` (`clusterSpots`), debounced `PUT /trips/:id/settings` & per-cluster `POST /geo/route` with `AbortController`, local `buildHaversineRoute` for straight-line mode, optimistic `visited` toggle.
   - `components/`: `MapView.tsx`, `TripSidebar.tsx` (`>= 768px`), `MobileLayout.tsx` (`< 768px`), `ClusterCard.tsx`, `Omnibox.tsx`, `SpotModal.tsx`, `AuthView.tsx`, `common.tsx`.
 

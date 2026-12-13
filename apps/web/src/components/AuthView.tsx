@@ -1,40 +1,86 @@
-import { useState } from 'react';
-import { Eye, EyeOff, Loader2, Lock, Mail, MapPinned, User } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { Eye, EyeOff, Loader2, Lock, Mail, MapPinned, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_STRENGTH_COLORS,
+  evaluatePasswordStrength,
+} from '../lib/password-strength';
 
 type AuthMode = 'login' | 'register';
+
+const REMEMBER_ME_LABEL = 'Ghi nhớ đăng nhập 30 ngày';
 
 export function AuthView(): React.JSX.Element {
   const { login, register, error, pending, clearError } = useAuth();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const switchMode = (next: AuthMode): void => {
-    setMode(next);
+  const strength = evaluatePasswordStrength(password);
+
+  /**
+   * Wipes every field so autofilled or cached credentials from the previous mode
+   * can never leak into the other form (browsers happily refill hidden inputs).
+   */
+  const resetFields = useCallback((): void => {
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    setDisplayName('');
+    setShowPassword(false);
+    setRememberMe(false);
     setLocalError(null);
+  }, []);
+
+  const switchMode = (next: AuthMode): void => {
+    if (next === mode) {
+      return;
+    }
+    resetFields();
+    setMode(next);
     clearError();
   };
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     setLocalError(null);
-    if (mode === 'register' && displayName.trim().length === 0) {
+
+    if (mode === 'login') {
+      // Deliberately no client-side length check: the server returns the clearer
+      // "wrong email or password" message for any bad credential pair.
+      await login({ email: email.trim(), password, rememberMe });
+      return;
+    }
+
+    if (displayName.trim().length === 0) {
       setLocalError('Vui lòng nhập tên hiển thị.');
       return;
     }
-    if (password.length < 8) {
-      setLocalError('Mật khẩu phải có ít nhất 8 ký tự.');
+    if (password.length < PASSWORD_MIN_LENGTH) {
+      setLocalError(`Mật khẩu phải có ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`);
       return;
     }
-    if (mode === 'login') {
-      await login({ email: email.trim(), password });
+    if (password.length > PASSWORD_MAX_LENGTH) {
+      setLocalError(`Mật khẩu không được vượt quá ${PASSWORD_MAX_LENGTH} ký tự.`);
       return;
     }
-    await register({ email: email.trim(), password, displayName: displayName.trim() });
+    if (password !== confirmPassword) {
+      setLocalError('Mật khẩu nhập lại không khớp.');
+      return;
+    }
+    await register({
+      email: email.trim(),
+      password,
+      displayName: displayName.trim(),
+      rememberMe,
+    });
   };
 
   const message = localError ?? error;
@@ -74,7 +120,12 @@ export function AuthView(): React.JSX.Element {
             </button>
           </div>
 
-          <form className="space-y-3" onSubmit={(event) => void onSubmit(event)}>
+          <form
+            key={mode}
+            className="space-y-3"
+            autoComplete={mode === 'register' ? 'off' : 'on'}
+            onSubmit={(event) => void onSubmit(event)}
+          >
             {mode === 'register' ? (
               <Field icon={<User className="h-4 w-4" />} label="Tên hiển thị">
                 <input
@@ -107,10 +158,9 @@ export function AuthView(): React.JSX.Element {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   required
-                  minLength={8}
                   value={password}
                   onChange={(event) => setPassword(event.currentTarget.value)}
-                  placeholder="Tối thiểu 8 ký tự"
+                  placeholder={mode === 'login' ? 'Mật khẩu của bạn' : 'Tối thiểu 8 ký tự'}
                   className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
                 />
                 <button
@@ -124,8 +174,42 @@ export function AuthView(): React.JSX.Element {
               </div>
             </Field>
 
+            {mode === 'register' ? (
+              <>
+                <PasswordStrengthBar
+                  level={strength.level}
+                  label={strength.label}
+                  percent={strength.percent}
+                />
+                <Field icon={<ShieldCheck className="h-4 w-4" />} label="Nhập lại mật khẩu">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.currentTarget.value)}
+                    placeholder="Nhập lại mật khẩu"
+                    className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                </Field>
+              </>
+            ) : null}
+
+            <label className="flex cursor-pointer select-none items-center gap-2 rounded-lg px-0.5 py-0.5">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(event) => setRememberMe(event.currentTarget.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-brand-600"
+              />
+              <span className="text-[11px] font-medium text-slate-500">{REMEMBER_ME_LABEL}</span>
+            </label>
+
             {message ? (
-              <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600">
+              <p
+                role="alert"
+                className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"
+              >
                 {message}
               </p>
             ) : null}
@@ -144,6 +228,36 @@ export function AuthView(): React.JSX.Element {
         <p className="mt-5 text-center text-[11px] text-white/50">
           Dữ liệu được lưu trên máy chủ Travel Route Planner của bạn.
         </p>
+      </div>
+    </div>
+  );
+}
+
+function PasswordStrengthBar({
+  level,
+  label,
+  percent,
+}: {
+  level: 1 | 2 | 3 | 4;
+  label: string;
+  percent: number;
+}): React.JSX.Element {
+  return (
+    <div className="space-y-1 px-0.5">
+      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide">
+        <span className="text-slate-400">Độ mạnh mật khẩu</span>
+        <span className="text-slate-500">{label}</span>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+        <div
+          className={`h-full rounded-full transition-all duration-200 ${PASSWORD_STRENGTH_COLORS[level]}`}
+          style={{ width: `${percent}%` }}
+          role="progressbar"
+          aria-label="Độ mạnh mật khẩu"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        />
       </div>
     </div>
   );

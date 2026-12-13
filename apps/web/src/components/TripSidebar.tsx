@@ -7,6 +7,7 @@ import {
   Map as MapIcon,
   Pencil,
   Plus,
+  Settings2,
   Sparkles,
   Trash2,
   Upload,
@@ -16,6 +17,7 @@ import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatKm, initialsOf } from '../lib/format';
+import { AccountModal } from './AccountModal';
 import { ClusterCard } from './ClusterCard';
 import { ClusterSettings } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
@@ -31,6 +33,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
   const { user, logout } = useAuth();
   const { activeTrip, trips, settings, categoryFilter, clusters, spots } = planner;
   const [userMenu, setUserMenu] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [tripMenu, setTripMenu] = useState(false);
   const [creatingTrip, setCreatingTrip] = useState(false);
   const [newTitle, setNewTitle] = useState('');
@@ -108,7 +111,18 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                 type="button"
                 onClick={() => {
                   setUserMenu(false);
-                  logout();
+                  setAccountOpen(true);
+                }}
+                className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                Tài khoản &amp; mật khẩu
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserMenu(false);
+                  void logout();
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
@@ -355,6 +369,8 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           Export CSV
         </button>
       </footer>
+
+      <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </aside>
   );
 }
