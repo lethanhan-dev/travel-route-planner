@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ExportFormat, type AuthResponse } from '@travel-planner/shared';
+import { ExportFormat, MessageCode, type AuthResponse } from '@travel-planner/shared';
 import {
   ApiError,
   buildQuery,
@@ -8,6 +8,7 @@ import {
   parseErrorPayload,
   type RequestOptions,
 } from './api';
+import { translateMessage } from '../i18n';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -75,27 +76,36 @@ describe('parseErrorPayload', () => {
     expect(parsed.details).toEqual(['email phải là email', 'password quá ngắn']);
   });
 
-  it('falls back to the status message when the body is unusable', () => {
-    expect(parseErrorPayload(null, 500).message).toBe('Máy chủ đang gặp sự cố, vui lòng thử lại.');
-    expect(parseErrorPayload('not-json', 404).message).toBe('Không tìm thấy dữ liệu.');
-    expect(parseErrorPayload({}, 409).message).toBe('Dữ liệu đã tồn tại.');
+  it('falls back to the status MessageCode when the body is unusable', () => {
+    expect(parseErrorPayload(null, 500).message).toBe(MessageCode.HTTP_SERVER_ERROR);
+    expect(parseErrorPayload('not-json', 404).message).toBe(MessageCode.HTTP_NOT_FOUND);
+    expect(parseErrorPayload({}, 409).message).toBe(MessageCode.HTTP_CONFLICT);
   });
 });
 
 describe('describeApiError', () => {
-  it('prefers the joined validation details', () => {
-    const error = new ApiError(400, 'Bad request', ['tên bắt buộc', 'vĩ độ sai']);
-    expect(describeApiError(error)).toBe('tên bắt buộc · vĩ độ sai');
+  it('prefers the joined validation details and translates MessageCodes', () => {
+    const error = new ApiError(400, MessageCode.HTTP_BAD_REQUEST, [
+      MessageCode.VALIDATION_EMAIL_INVALID,
+      MessageCode.VALIDATION_PASSWORD_LENGTH,
+    ]);
+    expect(describeApiError(error)).toBe(
+      `${translateMessage(MessageCode.VALIDATION_EMAIL_INVALID)} · ${translateMessage(MessageCode.VALIDATION_PASSWORD_LENGTH)}`,
+    );
   });
 
   it('falls back to the error message when there are no details', () => {
-    expect(describeApiError(new ApiError(404, 'Không tìm thấy'))).toBe('Không tìm thấy');
+    expect(describeApiError(new ApiError(404, MessageCode.TRIP_NOT_FOUND))).toBe(
+      translateMessage(MessageCode.TRIP_NOT_FOUND),
+    );
   });
 
   it('describes aborts and unknown values', () => {
-    expect(describeApiError(new DOMException('aborted', 'AbortError'))).toBe('Yêu cầu đã bị huỷ.');
-    expect(describeApiError(new Error('mất mạng'))).toBe('mất mạng');
-    expect(describeApiError(42)).toBe('Đã xảy ra lỗi không xác định.');
+    expect(describeApiError(new DOMException('aborted', 'AbortError'))).toBe(
+      translateMessage(MessageCode.REQUEST_ABORTED),
+    );
+    expect(describeApiError(new Error('raw error'))).toBe('raw error');
+    expect(describeApiError(42)).toBe(translateMessage(MessageCode.UNKNOWN_ERROR));
   });
 });
 
@@ -398,6 +408,21 @@ describe('createApiClient token refresh', () => {
       '/auth/refresh',
       '/auth/change-password',
     ]);
+    expect(harness.onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when change-password answers 401 and refresh also fails', async () => {
+    const harness = makeAuthClient((url) => {
+      if (url.endsWith('/auth/refresh')) {
+        return jsonResponse({ message: MessageCode.AUTH_INVALID_SESSION }, 401);
+      }
+      return jsonResponse({ message: MessageCode.AUTH_INVALID_CURRENT_PASSWORD }, 401);
+    });
+
+    await expect(
+      harness.client.changePassword({ currentPassword: 'wrong', newPassword: 'new-secret' }),
+    ).rejects.toMatchObject({ status: 401, message: MessageCode.AUTH_INVALID_CURRENT_PASSWORD });
+
     expect(harness.onUnauthorized).not.toHaveBeenCalled();
   });
 

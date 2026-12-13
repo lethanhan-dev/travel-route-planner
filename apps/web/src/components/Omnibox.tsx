@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Loader2, MapPin, Plus, Search } from 'lucide-react';
 import { parseMapLink, type GeoPoint, type GeoSearchResult } from '@travel-planner/shared';
 import { describeApiError, type ApiClient } from '../lib/api';
@@ -46,10 +47,12 @@ export function Omnibox({
   onPick,
   onCreate,
   onError,
-  placeholder = 'Tìm quán, dán link Google Maps hoặc tọa độ...',
+  placeholder,
   hotkey = false,
   className = '',
 }: OmniboxProps): React.JSX.Element {
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder ?? t('omnibox.placeholder');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeoSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -96,7 +99,7 @@ export function Omnibox({
       setResults([
         {
           name: `${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}`,
-          displayName: 'Toạ độ dán trực tiếp',
+          displayName: t('omnibox.pastedCoords'),
           lat: parsed.lat,
           lng: parsed.lng,
           source: 'photon',
@@ -118,7 +121,7 @@ export function Omnibox({
           }
           setResults([
             {
-              name: `Điểm từ liên kết Google Maps`,
+              name: t('omnibox.resolvedLinkName'),
               displayName: `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
               lat: resolved.lat,
               lng: resolved.lng,
@@ -173,7 +176,7 @@ export function Omnibox({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [query, client, base, report]);
+  }, [query, client, base, report, t]);
 
   const choose = (result: GeoSearchResult): void => {
     onPick({ name: result.name, lat: result.lat, lng: result.lng });
@@ -207,8 +210,8 @@ export function Omnibox({
                 choose(first);
               }
             }}
-            placeholder={placeholder}
-            aria-label={placeholder}
+            placeholder={resolvedPlaceholder}
+            aria-label={resolvedPlaceholder}
             className={`w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2 pl-9 ${
               hotkey ? 'pr-14' : 'pr-9'
             } text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/15`}
@@ -227,8 +230,8 @@ export function Omnibox({
           <button
             type="button"
             onClick={onCreate}
-            title="Thêm địa điểm"
-            aria-label="Thêm địa điểm"
+            title={t('omnibox.addSpotTitle')}
+            aria-label={t('omnibox.addSpotTitle')}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm transition hover:bg-brand-700"
           >
             <Plus className="h-4 w-4" />

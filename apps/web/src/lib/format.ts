@@ -1,6 +1,7 @@
 import { haversineKm, type GeoPoint, type RoutePlan, type Spot } from '@travel-planner/shared';
+import { i18n } from '../i18n';
 
-/** `2.4` → `2,4 km` style distance, one decimal place by default. */
+/** `2.4` → `2.4 km` style distance, one decimal place by default. */
 export function formatKm(value: number | null | undefined, digits = 1): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return '--';
@@ -8,23 +9,25 @@ export function formatKm(value: number | null | undefined, digits = 1): string {
   return `${value.toFixed(digits)} km`;
 }
 
-/** Duration in minutes formatted as `45 phút` or `1 giờ 05 phút`. */
+/** Duration in minutes formatted according to the active locale. */
 export function formatDuration(minutes: number | null | undefined): string {
   if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) {
     return '--';
   }
   const total = Math.round(minutes);
   if (total < 60) {
-    return `${total} phút`;
+    return i18n.t('format.minutes', { count: total });
   }
   const hours = Math.floor(total / 60);
   const rest = total % 60;
-  return rest === 0 ? `${hours} giờ` : `${hours} giờ ${String(rest).padStart(2, '0')} phút`;
+  return rest === 0
+    ? i18n.t('format.hours', { hours })
+    : i18n.t('format.hoursMinutes', { hours, minutes: String(rest).padStart(2, '0') });
 }
 
 export function formatDistanceFromBase(spot: Pick<Spot, 'lat' | 'lng'>, base: GeoPoint | null): string {
   if (!base) {
-    return 'Chưa có Base';
+    return i18n.t('common.noBase');
   }
   return formatKm(haversineKm(base, { lat: spot.lat, lng: spot.lng }));
 }
@@ -54,7 +57,7 @@ export function summarizeRoute(route: RoutePlan | null | undefined): RouteSummar
 export function visitedCounter(spots: readonly Spot[]): { done: number; total: number; label: string } {
   const total = spots.length;
   const done = spots.filter((spot) => spot.visited === true).length;
-  return { done, total, label: `${done}/${total} điểm đã tham quan` };
+  return { done, total, label: i18n.t('format.visitedCounter', { done, total }) };
 }
 
 export function percentDone(spots: readonly Spot[]): number {

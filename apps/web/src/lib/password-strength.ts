@@ -1,19 +1,25 @@
 export type PasswordStrengthLevel = 1 | 2 | 3 | 4;
 
+export type PasswordStrengthLabelKey =
+  | 'auth.strength.1'
+  | 'auth.strength.2'
+  | 'auth.strength.3'
+  | 'auth.strength.4';
+
 export interface PasswordStrength {
   level: PasswordStrengthLevel;
-  label: string;
+  labelKey: PasswordStrengthLabelKey;
   /** Percentage width for the strength bar (25/50/75/100). */
   percent: number;
   /** True once the password satisfies the backend 8-character minimum. */
   acceptable: boolean;
 }
 
-const LABELS: Record<PasswordStrengthLevel, string> = {
-  1: 'Yếu',
-  2: 'Trung bình',
-  3: 'Khá',
-  4: 'Mạnh',
+const LABEL_KEYS: Record<PasswordStrengthLevel, PasswordStrengthLabelKey> = {
+  1: 'auth.strength.1',
+  2: 'auth.strength.2',
+  3: 'auth.strength.3',
+  4: 'auth.strength.4',
 };
 
 export const PASSWORD_MIN_LENGTH = 8;
@@ -28,7 +34,7 @@ export const PASSWORD_MAX_LENGTH = 72;
 export function evaluatePasswordStrength(password: string): PasswordStrength {
   const length = password.length;
   if (length === 0) {
-    return { level: 1, label: LABELS[1], percent: 0, acceptable: false };
+    return { level: 1, labelKey: LABEL_KEYS[1], percent: 0, acceptable: false };
   }
 
   let variety = 0;
@@ -75,7 +81,7 @@ export function evaluatePasswordStrength(password: string): PasswordStrength {
 
   return {
     level,
-    label: LABELS[level],
+    labelKey: LABEL_KEYS[level],
     percent: level * 25,
     acceptable: length >= PASSWORD_MIN_LENGTH && length <= PASSWORD_MAX_LENGTH,
   };

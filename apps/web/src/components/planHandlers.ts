@@ -1,4 +1,5 @@
-import type { Spot } from '@travel-planner/shared';
+import type { MessageRef, Spot } from '@travel-planner/shared';
+import { translateMessage } from '../i18n';
 import type { OmniboxPick } from './Omnibox';
 
 /** Callbacks the shell (`App`) owns and hands to the desktop / mobile layouts. */
@@ -10,12 +11,12 @@ export interface PlannerHandlers {
   /** Called when the omnibox resolves a search result or pasted link. */
   onCreateSpotFromPick: (pick: OmniboxPick) => void;
   onEditBase: () => void;
-  onOpenMaps: (url: string, warnings: readonly string[]) => void;
+  onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onFocusCluster: (clusterKey: string) => void;
 }
 
 /** Opens a Google Maps URL, surfacing waypoint warnings through the toast. */
-export function openGoogleMapsUrl(url: string, warnings: readonly string[]): string | null {
+export function openGoogleMapsUrl(url: string, warnings: readonly MessageRef[]): string | null {
   window.open(url, '_blank', 'noopener,noreferrer');
-  return warnings.length > 0 ? warnings.join(' ') : null;
+  return warnings.length > 0 ? warnings.map((warning) => translateMessage(warning)).join(' ') : null;
 }

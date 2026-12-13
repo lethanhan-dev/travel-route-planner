@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   buildHaversineRoute,
   haversineKm,
+  MessageCode,
   roundTo,
   type GeoPoint,
   type RoutePlan,
@@ -155,7 +156,7 @@ export class RoutingService {
 /** Puts the base first (when present) and preserves the caller's order otherwise. */
 export function orderStops(stops: readonly RouteStopDto[]): RouteStopDto[] {
   if (stops.length === 0) {
-    throw new BadRequestException('Cần ít nhất một điểm dừng');
+    throw new BadRequestException(MessageCode.ROUTE_EMPTY_STOPS);
   }
   return [...stops];
 }

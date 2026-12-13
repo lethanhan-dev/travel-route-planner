@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectShortlink, parseMapLink } from '../mapLinkParser.js';
+import { MessageCode } from '../messages.js';
 
 describe('mapLinkParser', () => {
   it('prefers the exact pin coordinates', () => {
@@ -50,7 +51,13 @@ describe('mapLinkParser', () => {
   });
 
   it('reports an empty input as unsupported', () => {
-    expect(parseMapLink('   ')).toMatchObject({ kind: 'unsupported' });
-    expect(parseMapLink('https://example.com/nowhere')).toMatchObject({ kind: 'unsupported' });
+    expect(parseMapLink('   ')).toMatchObject({
+      kind: 'unsupported',
+      reason: MessageCode.GEO_INVALID_URL,
+    });
+    expect(parseMapLink('https://example.com/nowhere')).toMatchObject({
+      kind: 'unsupported',
+      reason: MessageCode.GEO_COORDS_NOT_FOUND,
+    });
   });
 });

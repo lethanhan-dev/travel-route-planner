@@ -1,58 +1,76 @@
 import { SpotCategory, type Spot } from '@travel-planner/shared';
+import { i18n } from '../i18n';
+
+export type CategoryFilterLabelKey =
+  | 'categories.filters.all'
+  | 'categories.filters.checkin'
+  | 'categories.filters.food'
+  | 'categories.filters.cafe'
+  | 'categories.filters.stay';
+
+export type CategoryLabelKey =
+  | 'categories.labels.landmark'
+  | 'categories.labels.food'
+  | 'categories.labels.cafe'
+  | 'categories.labels.nature'
+  | 'categories.labels.lodging'
+  | 'categories.labels.shopping'
+  | 'categories.labels.other';
 
 export interface CategoryFilterOption {
   /** Stable identifier used for the active filter state. */
   id: string;
-  /** Vietnamese label shown in the pill. */
-  label: string;
+  /** i18n key for the pill label. */
+  labelKey: CategoryFilterLabelKey;
   /** Categories matched by this filter (`null` matches everything). */
   categories: readonly SpotCategory[] | null;
 }
 
-/** Filter pills, in mockup order. `Tất cả` first. */
+/** Filter pills, in mockup order. `All` first. */
 export const CATEGORY_FILTERS: readonly CategoryFilterOption[] = [
-  { id: 'all', label: 'Tất cả', categories: null },
-  { id: 'checkin', label: 'Check-in', categories: [SpotCategory.LANDMARK, SpotCategory.NATURE] },
-  { id: 'food', label: 'Ăn uống', categories: [SpotCategory.FOOD] },
-  { id: 'cafe', label: 'Cafe', categories: [SpotCategory.CAFE] },
-  { id: 'stay', label: 'Lưu trú', categories: [SpotCategory.LODGING] },
+  { id: 'all', labelKey: 'categories.filters.all', categories: null },
+  { id: 'checkin', labelKey: 'categories.filters.checkin', categories: [SpotCategory.LANDMARK, SpotCategory.NATURE] },
+  { id: 'food', labelKey: 'categories.filters.food', categories: [SpotCategory.FOOD] },
+  { id: 'cafe', labelKey: 'categories.filters.cafe', categories: [SpotCategory.CAFE] },
+  { id: 'stay', labelKey: 'categories.filters.stay', categories: [SpotCategory.LODGING] },
 ];
 
 export const ALL_CATEGORY_FILTER_ID = 'all';
 
-/** Vietnamese label for a stored spot category. */
-export const CATEGORY_LABELS: Record<string, string> = {
-  landmark: 'Check-in',
-  food: 'Ăn uống',
-  cafe: 'Cafe',
-  nature: 'Thiên nhiên',
-  lodging: 'Lưu trú',
-  shopping: 'Mua sắm',
-  other: 'Khác',
+/** i18n label keys for stored spot categories. */
+export const CATEGORY_LABEL_KEYS: Record<string, CategoryLabelKey> = {
+  landmark: 'categories.labels.landmark',
+  food: 'categories.labels.food',
+  cafe: 'categories.labels.cafe',
+  nature: 'categories.labels.nature',
+  lodging: 'categories.labels.lodging',
+  shopping: 'categories.labels.shopping',
+  other: 'categories.labels.other',
 };
 
 /** Selectable categories inside the spot modal, ordered for quick picking. */
-export const SPOT_CATEGORY_OPTIONS: readonly { value: SpotCategory; label: string }[] = [
-  { value: SpotCategory.LANDMARK, label: 'Check-in' },
-  { value: SpotCategory.FOOD, label: 'Ăn uống' },
-  { value: SpotCategory.CAFE, label: 'Cafe' },
-  { value: SpotCategory.NATURE, label: 'Thiên nhiên' },
-  { value: SpotCategory.LODGING, label: 'Lưu trú' },
-  { value: SpotCategory.SHOPPING, label: 'Mua sắm' },
-  { value: SpotCategory.OTHER, label: 'Khác' },
+export const SPOT_CATEGORY_OPTIONS: readonly { value: SpotCategory; labelKey: CategoryLabelKey }[] = [
+  { value: SpotCategory.LANDMARK, labelKey: 'categories.labels.landmark' },
+  { value: SpotCategory.FOOD, labelKey: 'categories.labels.food' },
+  { value: SpotCategory.CAFE, labelKey: 'categories.labels.cafe' },
+  { value: SpotCategory.NATURE, labelKey: 'categories.labels.nature' },
+  { value: SpotCategory.LODGING, labelKey: 'categories.labels.lodging' },
+  { value: SpotCategory.SHOPPING, labelKey: 'categories.labels.shopping' },
+  { value: SpotCategory.OTHER, labelKey: 'categories.labels.other' },
 ];
 
 export function categoryLabel(category: SpotCategory | string | null | undefined): string {
   if (!category) {
-    return CATEGORY_LABELS.other ?? 'Khác';
+    return i18n.t('categories.labels.other');
   }
-  return CATEGORY_LABELS[category] ?? String(category);
+  const key = CATEGORY_LABEL_KEYS[category];
+  return key ? i18n.t(key) : String(category);
 }
 
 export function findCategoryFilter(id: string): CategoryFilterOption {
   return (
     CATEGORY_FILTERS.find((filter) => filter.id === id) ??
-    CATEGORY_FILTERS[0] ?? { id: ALL_CATEGORY_FILTER_ID, label: 'Tất cả', categories: null }
+    CATEGORY_FILTERS[0] ?? { id: ALL_CATEGORY_FILTER_ID, labelKey: 'categories.filters.all', categories: null }
   );
 }
 

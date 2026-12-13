@@ -1,5 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { MessageCode } from '@travel-planner/shared';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
@@ -113,13 +114,13 @@ describe('Travel Route Planner API (e2e)', () => {
     });
   });
 
-  it('POST /auth/login rejects wrong credentials with a Vietnamese message', async () => {
+  it('POST /auth/login rejects wrong credentials with a message code', async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/login')
       .send({ email: userA.email, password: 'definitely-wrong' })
       .expect(401);
     expect((res.body as { message: string }).message).toBe(
-      'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+      MessageCode.AUTH_WRONG_CREDENTIALS,
     );
 
     const unknown = await request(app.getHttpServer())
@@ -127,17 +128,17 @@ describe('Travel Route Planner API (e2e)', () => {
       .send({ email: `ghost-${Date.now()}@example.com`, password: 'password123' })
       .expect(401);
     expect((unknown.body as { message: string }).message).toBe(
-      'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+      MessageCode.AUTH_WRONG_CREDENTIALS,
     );
   });
 
-  it('POST /auth/register rejects duplicate emails with a Vietnamese message', async () => {
+  it('POST /auth/register rejects duplicate emails with a message code', async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/register')
       .send({ ...userA, displayName: 'Trùng email' })
       .expect(409);
     expect((res.body as { message: string }).message).toBe(
-      'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng Quên mật khẩu.',
+      MessageCode.AUTH_DUPLICATE_EMAIL,
     );
   });
 
@@ -329,7 +330,7 @@ describe('Travel Route Planner API (e2e)', () => {
         .send({ email: userA.email, password: userA.password })
         .expect(429);
       expect((limited.body as { message: string }).message).toBe(
-        'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau vài phút.',
+        MessageCode.AUTH_RATE_LIMITED,
       );
     } finally {
       rateLimitGuard.disable();

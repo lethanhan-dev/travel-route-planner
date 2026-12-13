@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import type { Toast, ToastKind } from '../hooks/useTripPlanner';
+import { getAppLocale, setAppLocale, SUPPORTED_LOCALES, type AppLocale } from '../i18n';
 
 /* ------------------------------------------------------------------ Modal */
 
@@ -27,6 +29,7 @@ export function Modal({
   footer,
   widthClass = 'max-w-md',
 }: ModalProps): React.JSX.Element | null {
+  const { t } = useTranslation();
   if (!open) {
     return null;
   }
@@ -34,7 +37,7 @@ export function Modal({
     <div className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-6">
       <button
         type="button"
-        aria-label="Đóng"
+        aria-label={t('common.close')}
         className="absolute inset-0 h-full w-full cursor-default"
         onClick={onClose}
       />
@@ -54,7 +57,7 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng hộp thoại"
+            aria-label={t('common.closeDialog')}
             className="rounded-full p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-4 w-4" />
@@ -86,6 +89,7 @@ export function ToastBanner({
   toast: Toast | null;
   onDismiss: () => void;
 }): React.JSX.Element | null {
+  const { t } = useTranslation();
   if (!toast) {
     return null;
   }
@@ -100,7 +104,7 @@ export function ToastBanner({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Đóng thông báo"
+          aria-label={t('common.closeNotice')}
           className="shrink-0 rounded-full p-0.5 text-white/60 transition hover:text-white"
         >
           <X className="h-3.5 w-3.5" />
@@ -232,6 +236,51 @@ export function EmptyState({
       <span className="text-slate-300">{icon}</span>
       <p className="text-sm font-medium text-slate-600">{title}</p>
       <p className="max-w-[26ch] text-xs leading-relaxed text-slate-400">{hint}</p>
+    </div>
+  );
+}
+
+/** Compact VI | EN toggle persisted in localStorage via `setAppLocale`. */
+export function LanguageSwitcher({
+  tone = 'light',
+}: {
+  tone?: 'light' | 'dark';
+}): React.JSX.Element {
+  const { t, i18n } = useTranslation();
+  const active: AppLocale = i18n.resolvedLanguage === 'en' ? 'en' : getAppLocale();
+  const wrapperClass =
+    tone === 'dark'
+      ? 'bg-white/15 ring-1 ring-white/20'
+      : 'bg-slate-100';
+
+  return (
+    <div
+      role="group"
+      aria-label={t('common.languageAria')}
+      className={`inline-flex shrink-0 items-center rounded-lg p-0.5 ${wrapperClass}`}
+    >
+      {SUPPORTED_LOCALES.map((locale) => {
+        const selected = active === locale;
+        const buttonClass =
+          tone === 'dark'
+            ? selected
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-white/75 hover:text-white'
+            : selected
+              ? 'bg-white text-slate-900 shadow-sm'
+              : 'text-slate-500 hover:text-slate-700';
+        return (
+          <button
+            key={locale}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => setAppLocale(locale)}
+            className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide transition ${buttonClass}`}
+          >
+            {locale}
+          </button>
+        );
+      })}
     </div>
   );
 }

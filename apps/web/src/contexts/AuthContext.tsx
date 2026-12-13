@@ -10,6 +10,7 @@ import {
   type ChangePasswordPayload,
   type RegisterPayload,
 } from '../lib/api';
+import { i18n, LOCALE_STORAGE_KEY } from '../i18n';
 
 export type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
 
@@ -62,7 +63,7 @@ function clearStoredAuth(): void {
     const stale: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key && key.startsWith(`${STORAGE_PREFIX}.`)) {
+      if (key && key.startsWith(`${STORAGE_PREFIX}.`) && key !== LOCALE_STORAGE_KEY) {
         stale.push(key);
       }
     }
@@ -94,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     setToken(null);
     setUser(null);
     setStatus('anonymous');
-    setError('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+    setError(i18n.t('auth.sessionExpired'));
   }, []);
 
   const consumeAuthResponse = useCallback(
@@ -304,7 +305,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) {
-    throw new Error('useAuth phải được dùng bên trong <AuthProvider>');
+    throw new Error('useAuth must be used inside <AuthProvider>');
   }
   return context;
 }

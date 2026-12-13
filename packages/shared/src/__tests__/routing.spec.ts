@@ -8,6 +8,7 @@ import {
   orderRouteNearestNeighbor,
 } from '../routing.js';
 import type { Spot } from '../types.js';
+import { MessageCode } from '../messages.js';
 
 const BASE = { lat: 11.9404, lng: 108.4583 };
 
@@ -83,6 +84,9 @@ describe('routing', () => {
     const result = buildGoogleMapsUrl(spots);
     expect(result.waypointCount).toBe(MAX_GOOGLE_WAYPOINTS + 1);
     expect(result.warnings).toHaveLength(1);
-    expect(result.warnings[0]).toContain(String(MAX_GOOGLE_WAYPOINTS));
+    expect(result.warnings[0]).toEqual({
+      code: MessageCode.ROUTE_WAYPOINTS_LIMIT,
+      params: { count: MAX_GOOGLE_WAYPOINTS + 1, max: MAX_GOOGLE_WAYPOINTS },
+    });
   });
 });

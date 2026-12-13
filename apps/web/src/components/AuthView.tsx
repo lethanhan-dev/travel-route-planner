@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Eye, EyeOff, Loader2, Lock, Mail, MapPinned, ShieldCheck, User } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -7,12 +8,12 @@ import {
   PASSWORD_STRENGTH_COLORS,
   evaluatePasswordStrength,
 } from '../lib/password-strength';
+import { LanguageSwitcher } from './common';
 
 type AuthMode = 'login' | 'register';
 
-const REMEMBER_ME_LABEL = 'Ghi nhớ đăng nhập 30 ngày';
-
 export function AuthView(): React.JSX.Element {
+  const { t } = useTranslation();
   const { login, register, error, pending, clearError } = useAuth();
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
@@ -60,19 +61,19 @@ export function AuthView(): React.JSX.Element {
     }
 
     if (displayName.trim().length === 0) {
-      setLocalError('Vui lòng nhập tên hiển thị.');
+      setLocalError(t('auth.errors.displayNameRequired'));
       return;
     }
     if (password.length < PASSWORD_MIN_LENGTH) {
-      setLocalError(`Mật khẩu phải có ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`);
+      setLocalError(t('auth.errors.passwordMin', { min: PASSWORD_MIN_LENGTH }));
       return;
     }
     if (password.length > PASSWORD_MAX_LENGTH) {
-      setLocalError(`Mật khẩu không được vượt quá ${PASSWORD_MAX_LENGTH} ký tự.`);
+      setLocalError(t('auth.errors.passwordMax', { max: PASSWORD_MAX_LENGTH }));
       return;
     }
     if (password !== confirmPassword) {
-      setLocalError('Mật khẩu nhập lại không khớp.');
+      setLocalError(t('auth.errors.passwordMismatch'));
       return;
     }
     await register({
@@ -86,15 +87,18 @@ export function AuthView(): React.JSX.Element {
   const message = localError ?? error;
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 px-4 py-10">
+    <div className="relative flex min-h-full items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 px-4 py-10">
+      <div className="absolute right-4 top-4">
+        <LanguageSwitcher tone="dark" />
+      </div>
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur">
             <MapPinned className="h-6 w-6" />
           </span>
-          <h1 className="text-xl font-semibold tracking-tight text-white">Travel Route Planner</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-white">{t('common.appName')}</h1>
           <p className="text-xs text-white/70">
-            Gom điểm đến thành cụm và tối ưu tuyến đường cho chuyến đi của bạn.
+            {t('auth.tagline')}
           </p>
         </div>
 
@@ -107,7 +111,7 @@ export function AuthView(): React.JSX.Element {
                 mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
-              Đăng nhập
+              {t('auth.loginTab')}
             </button>
             <button
               type="button"
@@ -116,7 +120,7 @@ export function AuthView(): React.JSX.Element {
                 mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
-              Đăng ký
+              {t('auth.registerTab')}
             </button>
           </div>
 
@@ -127,32 +131,32 @@ export function AuthView(): React.JSX.Element {
             onSubmit={(event) => void onSubmit(event)}
           >
             {mode === 'register' ? (
-              <Field icon={<User className="h-4 w-4" />} label="Tên hiển thị">
+              <Field icon={<User className="h-4 w-4" />} label={t('auth.displayName')}>
                 <input
                   type="text"
                   autoComplete="name"
                   required
                   value={displayName}
                   onChange={(event) => setDisplayName(event.currentTarget.value)}
-                  placeholder="Nguyễn Văn A"
+                  placeholder={t('auth.displayNamePlaceholder')}
                   className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
                 />
               </Field>
             ) : null}
 
-            <Field icon={<Mail className="h-4 w-4" />} label="Email">
+            <Field icon={<Mail className="h-4 w-4" />} label={t('auth.email')}>
               <input
                 type="email"
                 autoComplete="email"
                 required
                 value={email}
                 onChange={(event) => setEmail(event.currentTarget.value)}
-                placeholder="ban@example.com"
+                placeholder={t('auth.emailPlaceholder')}
                 className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
               />
             </Field>
 
-            <Field icon={<Lock className="h-4 w-4" />} label="Mật khẩu">
+            <Field icon={<Lock className="h-4 w-4" />} label={t('auth.password')}>
               <div className="flex w-full items-center gap-2">
                 <input
                   type={showPassword ? 'text' : 'password'}
@@ -160,13 +164,17 @@ export function AuthView(): React.JSX.Element {
                   required
                   value={password}
                   onChange={(event) => setPassword(event.currentTarget.value)}
-                  placeholder={mode === 'login' ? 'Mật khẩu của bạn' : 'Tối thiểu 8 ký tự'}
+                  placeholder={
+                    mode === 'login'
+                      ? t('auth.passwordLoginPlaceholder')
+                      : t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })
+                  }
                   className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((current) => !current)}
-                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
                   className="shrink-0 text-slate-400 transition hover:text-slate-600"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -178,17 +186,18 @@ export function AuthView(): React.JSX.Element {
               <>
                 <PasswordStrengthBar
                   level={strength.level}
-                  label={strength.label}
+                  label={t(strength.labelKey)}
+                  heading={t('auth.strengthLabel')}
                   percent={strength.percent}
                 />
-                <Field icon={<ShieldCheck className="h-4 w-4" />} label="Nhập lại mật khẩu">
+                <Field icon={<ShieldCheck className="h-4 w-4" />} label={t('auth.confirmPassword')}>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     required
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.currentTarget.value)}
-                    placeholder="Nhập lại mật khẩu"
+                    placeholder={t('auth.confirmPasswordPlaceholder')}
                     className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
                   />
                 </Field>
@@ -202,7 +211,7 @@ export function AuthView(): React.JSX.Element {
                 onChange={(event) => setRememberMe(event.currentTarget.checked)}
                 className="h-3.5 w-3.5 rounded border-slate-300 accent-brand-600"
               />
-              <span className="text-[11px] font-medium text-slate-500">{REMEMBER_ME_LABEL}</span>
+              <span className="text-[11px] font-medium text-slate-500">{t('auth.rememberMe')}</span>
             </label>
 
             {message ? (
@@ -220,13 +229,13 @@ export function AuthView(): React.JSX.Element {
               className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
+              {mode === 'login' ? t('auth.submitLogin') : t('auth.submitRegister')}
             </button>
           </form>
         </div>
 
         <p className="mt-5 text-center text-[11px] text-white/50">
-          Dữ liệu được lưu trên máy chủ Travel Route Planner của bạn.
+          {t('auth.footerNote')}
         </p>
       </div>
     </div>
@@ -236,16 +245,18 @@ export function AuthView(): React.JSX.Element {
 function PasswordStrengthBar({
   level,
   label,
+  heading,
   percent,
 }: {
   level: 1 | 2 | 3 | 4;
   label: string;
+  heading: string;
   percent: number;
 }): React.JSX.Element {
   return (
     <div className="space-y-1 px-0.5">
       <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide">
-        <span className="text-slate-400">Độ mạnh mật khẩu</span>
+        <span className="text-slate-400">{heading}</span>
         <span className="text-slate-500">{label}</span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
@@ -253,7 +264,7 @@ function PasswordStrengthBar({
           className={`h-full rounded-full transition-all duration-200 ${PASSWORD_STRENGTH_COLORS[level]}`}
           style={{ width: `${percent}%` }}
           role="progressbar"
-          aria-label="Độ mạnh mật khẩu"
+          aria-label={heading}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}

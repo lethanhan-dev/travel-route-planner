@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { AuthResponse, UserProfile } from '@travel-planner/shared';
+import { MessageCode } from '@travel-planner/shared';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -28,14 +29,6 @@ const UNIQUE_VIOLATION = 'P2002';
 /** Remember-me refresh sessions live 30 days; plain sessions live 24 hours. */
 export const REMEMBER_ME_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 export const SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
-
-export const WRONG_CREDENTIALS_MESSAGE =
-  'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.';
-export const DUPLICATE_EMAIL_MESSAGE =
-  'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng Quên mật khẩu.';
-export const INVALID_SESSION_MESSAGE =
-  'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.';
-export const INVALID_CURRENT_PASSWORD_MESSAGE = 'Mật khẩu hiện tại không chính xác.';
 
 type JwtSignOptions = NonNullable<Parameters<JwtService['sign']>[1]>;
 
@@ -66,7 +59,7 @@ export class AuthService {
       });
     } catch (error: unknown) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException(DUPLICATE_EMAIL_MESSAGE);
+        throw new ConflictException(MessageCode.AUTH_DUPLICATE_EMAIL);
       }
       throw error;
     }
@@ -83,7 +76,7 @@ export class AuthService {
       !user.passwordHash ||
       !(await bcrypt.compare(dto.password, user.passwordHash))
     ) {
-      throw new UnauthorizedException(WRONG_CREDENTIALS_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_WRONG_CREDENTIALS);
     }
 
     return this.createSession(user, context);
@@ -92,7 +85,7 @@ export class AuthService {
   /** Rotates a refresh token: the old row is revoked and a new one is issued. */
   async refresh(rawToken: string | undefined, userAgent?: string | null): Promise<AuthSession> {
     if (!rawToken) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
 
     const tokenHash = hashToken(rawToken);
@@ -100,7 +93,7 @@ export class AuthService {
     const now = new Date();
 
     if (!stored || stored.revokedAt !== null || stored.expiresAt.getTime() <= now.getTime()) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
 
     // Atomic compare-and-set: only the first concurrent refresh wins.
@@ -109,12 +102,12 @@ export class AuthService {
       data: { revokedAt: now },
     });
     if (revoked.count !== 1) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
 
     const user = await this.prisma.user.findUnique({ where: { id: stored.userId } });
     if (!user) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
 
     const rememberMe =
@@ -147,7 +140,7 @@ export class AuthService {
   async me(user: AuthenticatedUser): Promise<UserProfile> {
     const found = await this.prisma.user.findUnique({ where: { id: user.id } });
     if (!found) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
     return toUserProfile(found);
   }
@@ -171,7 +164,7 @@ export class AuthService {
   ): Promise<void> {
     const found = await this.prisma.user.findUnique({ where: { id: user.id } });
     if (!found) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
 
     if (found.passwordHash !== null) {
@@ -179,7 +172,7 @@ export class AuthService {
         !dto.currentPassword ||
         !(await bcrypt.compare(dto.currentPassword, found.passwordHash))
       ) {
-        throw new UnauthorizedException(INVALID_CURRENT_PASSWORD_MESSAGE);
+        throw new UnauthorizedException(MessageCode.AUTH_INVALID_CURRENT_PASSWORD);
       }
     }
 
@@ -206,14 +199,14 @@ export class AuthService {
     try {
       payload = await this.jwtService.verifyAsync<JwtPayload>(token);
     } catch {
-      throw new UnauthorizedException('Token không hợp lệ hoặc đã hết hạn.');
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_TOKEN);
     }
 
     const user = payload.sub
       ? await this.prisma.user.findUnique({ where: { id: payload.sub } })
       : null;
     if (!user) {
-      throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
     }
     return { id: user.id, email: user.email };
   }

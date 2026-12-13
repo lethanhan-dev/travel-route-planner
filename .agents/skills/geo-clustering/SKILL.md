@@ -26,10 +26,13 @@ description: Use when implementing or modifying geospatial math, DBSCAN or corri
   - **Manual override & naming:**
     - Respect `spot.manualClusterId` after auto-clustering (overrides the computed key).
     - Resolve display names from `ClusterMeta` (`clusterKey -> customName`) with deterministic Vietnamese fallback labels.
+- **`messages.ts`:**
+  - Central `MessageCode` enum + `MessageRef` (`{ code, params? }`), `messageRef()`, and `isMessageCode()`.
+  - Never hardcode user-facing prose in `packages/shared` (e.g. `routing.ts` warnings emit `MessageRef[]` using `MessageCode.ROUTE_*`). Every new `MessageCode` must be added to both `apps/web/src/i18n/locales/vi.json` and `en.json` under `messages`.
 - **`routing.ts`:**
   - `orderRouteNearestNeighbor(spots, base)`: Start at `base` (if set) or the first spot, repeatedly pick the closest unvisited spot by Haversine distance.
   - **Haversine ETA fallback:** `roadKm = haversineKm * 1.3`, `durationMin = Math.round((roadKm / 30) * 60)` (30 km/h average urban/mountain speed).
-  - `buildGoogleMapsUrl(spots, base)`: Output `https://www.google.com/maps/dir/{lat1},{lng1}/{lat2},{lng2}/...` (flag warning metadata when total waypoints exceed 10).
+  - `buildGoogleMapsUrl(spots, base)`: Output `https://www.google.com/maps/dir/{lat1},{lng1}/{lat2},{lng2}/...` (emit `MessageRef` warning with `MessageCode.ROUTE_WAYPOINTS_LIMIT` when total waypoints exceed 10).
 - **`mapLinkParser.ts`:**
   - Parse `(lat, lng)` in priority order: `!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)` (exact pin), `@(-?\d+\.\d+),(-?\d+\.\d+)` (viewport), `[?&](?:q|ll|destination)=(-?\d+\.\d+),(-?\d+\.\d+)`, and raw `lat, lng`.
   - Validate ranges (`-90 <= lat <= 90`, `-180 <= lng <= 180`).

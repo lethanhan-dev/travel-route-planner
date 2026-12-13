@@ -8,7 +8,7 @@ describe('evaluatePasswordStrength', () => {
   it('treats an empty password as weak and unacceptable', () => {
     const strength = evaluatePasswordStrength('');
     expect(strength.level).toBe(1);
-    expect(strength.label).toBe('Yếu');
+    expect(strength.labelKey).toBe('auth.strength.1');
     expect(strength.percent).toBe(0);
     expect(strength.acceptable).toBe(false);
   });
@@ -34,7 +34,7 @@ describe('evaluatePasswordStrength', () => {
   it('rates a long password with every character class as strong', () => {
     const strength = evaluatePasswordStrength('MatKhau@12345');
     expect(strength.level).toBe(4);
-    expect(strength.label).toBe('Mạnh');
+    expect(strength.labelKey).toBe('auth.strength.4');
     expect(strength.percent).toBe(100);
     expect(strength.acceptable).toBe(true);
   });

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import type { Spot } from '@travel-planner/shared';
 import { useAuth } from './contexts/AuthContext';
+import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { AuthView } from './components/AuthView';
 import { MapView } from './components/MapView';
@@ -42,6 +44,7 @@ function useMediaQuery(query: string): boolean {
 }
 
 export function App(): React.JSX.Element {
+  const { t } = useTranslation();
   const { status } = useAuth();
   const planner = useTripPlanner();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
@@ -87,7 +90,7 @@ export function App(): React.JSX.Element {
       onOpenMaps: (url, warnings) => {
         window.open(url, '_blank', 'noopener,noreferrer');
         if (warnings.length > 0) {
-          planner.notify(warnings.join(' '), 'info');
+          planner.notify(warnings.map((warning) => translateMessage(warning)).join(' '), 'info');
         }
       },
       onFocusCluster: (clusterKey) => {
@@ -102,7 +105,7 @@ export function App(): React.JSX.Element {
     return (
       <div className="flex h-full items-center justify-center bg-slate-950 text-white">
         <span className="inline-flex items-center gap-2 text-sm font-medium text-white/70">
-          <Spinner className="h-4 w-4" /> Đang khôi phục phiên đăng nhập…
+          <Spinner className="h-4 w-4" /> {t('auth.restoringSession')}
         </span>
       </div>
     );

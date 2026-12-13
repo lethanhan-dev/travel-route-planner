@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   ClusteringAlgorithm,
   ExportFormat,
+  MessageCode,
   type Trip,
   type TripExport,
 } from '@travel-planner/shared';
@@ -281,7 +282,7 @@ export class TripsService {
       include: TRIP_WITH_RELATIONS,
     });
     if (!trip) {
-      throw new NotFoundException('Không tìm thấy chuyến đi');
+      throw new NotFoundException(MessageCode.TRIP_NOT_FOUND);
     }
     return trip;
   }

@@ -5,12 +5,11 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
+import { MessageCode } from '@travel-planner/shared';
 import type { Request } from 'express';
 
 export const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1_000;
 export const RATE_LIMIT_MAX_ATTEMPTS = 10;
-export const RATE_LIMIT_MESSAGE =
-  'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau vài phút.';
 
 interface RateLimitBucket {
   count: number;
@@ -46,7 +45,7 @@ export class AuthRateLimitGuard implements CanActivate {
 
     existing.count += 1;
     if (existing.count > RATE_LIMIT_MAX_ATTEMPTS) {
-      throw new HttpException(RATE_LIMIT_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException(MessageCode.AUTH_RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
     }
     return true;
   }

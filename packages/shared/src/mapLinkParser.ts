@@ -1,4 +1,5 @@
 import { isValidGeoPoint } from './geo.js';
+import { MessageCode } from './messages.js';
 import type { MapLinkParserResult, MapLinkStrategy } from './types.js';
 
 export const SHORTLINK_HOSTS = ['maps.app.goo.gl'] as const;
@@ -22,7 +23,7 @@ const RAW_PATTERN = new RegExp(String.raw`^\s*${COORD_PATTERN}\s*,\s*${COORD_PAT
 export function parseMapLink(input: string): MapLinkParserResult {
   const raw = input.trim();
   if (raw.length === 0) {
-    return { kind: 'unsupported', reason: 'Đầu vào rỗng.' };
+    return { kind: 'unsupported', reason: MessageCode.GEO_INVALID_URL };
   }
 
   const shortlink = detectShortlink(raw);
@@ -45,7 +46,7 @@ export function parseMapLink(input: string): MapLinkParserResult {
     }
   }
 
-  return { kind: 'unsupported', reason: 'Không tìm thấy toạ độ hợp lệ trong liên kết.' };
+  return { kind: 'unsupported', reason: MessageCode.GEO_COORDS_NOT_FOUND };
 }
 
 /** Returns a normalized URL when `input` is a known Google Maps shortlink. */

@@ -1,6 +1,7 @@
 import {
   ClusteringAlgorithm,
   ExportFormat,
+  MessageCode,
   type AuthResponse,
   type ClusterMetaEntry,
   type GeoSearchResult,
@@ -10,6 +11,7 @@ import {
   type Trip,
   type UserProfile,
 } from '@travel-planner/shared';
+import { i18n, translateMessage } from '../i18n';
 
 /** Fallback API origin used when `VITE_API_URL` is not provided during development. */
 export const DEFAULT_API_URL = 'http://localhost:4001';
@@ -53,41 +55,41 @@ export class ApiError extends Error {
   }
 }
 
-/** Human readable Vietnamese message for a failed request. */
+/** Human readable localized message for a failed request. */
 export function describeApiError(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.details.length > 0) {
-      return error.details.join(' · ');
+      return error.details.map((entry) => translateMessage(entry)).join(' · ');
     }
-    return error.message;
+    return translateMessage(error.message);
   }
   if (error instanceof DOMException && error.name === 'AbortError') {
-    return 'Yêu cầu đã bị huỷ.';
+    return translateMessage(MessageCode.REQUEST_ABORTED);
   }
   if (error instanceof Error) {
-    return error.message;
+    return translateMessage(error.message);
   }
-  return 'Đã xảy ra lỗi không xác định.';
+  return translateMessage(MessageCode.UNKNOWN_ERROR);
 }
 
 function defaultMessageForStatus(status: number): string {
   switch (status) {
     case 400:
-      return 'Dữ liệu gửi lên không hợp lệ.';
+      return MessageCode.HTTP_BAD_REQUEST;
     case 401:
-      return 'Phiên đăng nhập đã hết hạn.';
+      return MessageCode.HTTP_UNAUTHORIZED;
     case 403:
-      return 'Bạn không có quyền thực hiện thao tác này.';
+      return MessageCode.HTTP_FORBIDDEN;
     case 404:
-      return 'Không tìm thấy dữ liệu.';
+      return MessageCode.HTTP_NOT_FOUND;
     case 409:
-      return 'Dữ liệu đã tồn tại.';
+      return MessageCode.HTTP_CONFLICT;
     case 429:
-      return 'Bạn thao tác quá nhanh, vui lòng thử lại.';
+      return MessageCode.HTTP_TOO_MANY_REQUESTS;
     default:
       return status >= 500
-        ? 'Máy chủ đang gặp sự cố, vui lòng thử lại.'
-        : `Yêu cầu thất bại (${status}).`;
+        ? MessageCode.HTTP_SERVER_ERROR
+        : i18n.t('common.requestFailed', { status });
   }
 }
 
@@ -319,7 +321,7 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       });
     } catch (error: unknown) {
       if (error instanceof TypeError) {
-        throw new ApiError(0, 'Máy chủ không phản hồi. Vui lòng kiểm tra kết nối mạng.');
+        throw new ApiError(0, MessageCode.NETWORK_OFFLINE);
       }
       throw error;
     }
@@ -386,7 +388,9 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       try {
         await refresh();
       } catch {
-        onUnauthorized?.();
+        if (!preserveSession) {
+          onUnauthorized?.();
+        }
         throw await toApiError(response);
       }
       response = await send(path, {

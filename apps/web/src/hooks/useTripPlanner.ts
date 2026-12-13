@@ -14,12 +14,14 @@ import {
   type Cluster,
   type ClusterMetaEntry,
   type GeoPoint,
+  type MessageRef,
   type RoutePlan,
   type Spot,
   type Trip,
 } from '@travel-planner/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { i18n } from '../i18n';
 import { describeApiError, type ApiClient, type SpotPayload } from '../lib/api';
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
 import { filterSpotsByCategory } from '../lib/categories';
@@ -101,7 +103,7 @@ export interface PlannerActions {
   importTrip: () => Promise<void>;
   orderedSpots: (cluster: Cluster) => Spot[];
   spotsOfCluster: (cluster: Cluster) => Spot[];
-  googleMapsFor: (cluster: Cluster) => { url: string; waypointCount: number; warnings: string[] };
+  googleMapsFor: (cluster: Cluster) => { url: string; waypointCount: number; warnings: MessageRef[] };
   routeOfCluster: (clusterKey: string) => RoutePlan | null;
 }
 
@@ -401,7 +403,7 @@ export function useTripPlanner(): TripPlanner {
         const created = await client.createTrip({ title: title.trim() });
         setTrips((current) => upsertTrip(current, created));
         setActiveTripId(created.id);
-        notify('Đã tạo chuyến đi mới.', 'success');
+        notify(i18n.t('toasts.tripCreated'), 'success');
       } catch (caught) {
         notify(describeApiError(caught), 'error');
       } finally {
@@ -421,7 +423,7 @@ export function useTripPlanner(): TripPlanner {
           setActiveTripId((active) => (active === tripId ? next[0]?.id ?? null : active));
           return next;
         });
-        notify('Đã xoá chuyến đi.', 'success');
+        notify(i18n.t('toasts.tripDeleted'), 'success');
       } catch (caught) {
         notify(describeApiError(caught), 'error');
       } finally {
@@ -437,7 +439,7 @@ export function useTripPlanner(): TripPlanner {
       const created = await client.seedDalat();
       setTrips((current) => upsertTrip(current, created));
       setActiveTripId(created.id);
-      notify('Đã nạp chuyến đi mẫu Đà Lạt.', 'success');
+      notify(i18n.t('toasts.dalatSeeded'), 'success');
     } catch (caught) {
       notify(describeApiError(caught), 'error');
     } finally {
@@ -464,7 +466,7 @@ export function useTripPlanner(): TripPlanner {
         setTrips((current) =>
           current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, created) : trip)),
         );
-        notify(`Đã thêm “${created.name}”.`, 'success');
+        notify(i18n.t('toasts.spotAdded', { name: created.name }), 'success');
         return created;
       } catch (caught) {
         notify(describeApiError(caught), 'error');
@@ -491,7 +493,7 @@ export function useTripPlanner(): TripPlanner {
         setTrips((current) =>
           current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, updated) : trip)),
         );
-        notify('Đã cập nhật địa điểm.', 'success');
+        notify(i18n.t('toasts.spotUpdated'), 'success');
         return updated;
       } catch (caught) {
         notify(describeApiError(caught), 'error');
@@ -516,7 +518,7 @@ export function useTripPlanner(): TripPlanner {
       );
       try {
         await client.deleteSpot(activeTripId, spotId);
-        notify('Đã xoá địa điểm.', 'success');
+        notify(i18n.t('toasts.spotDeleted'), 'success');
       } catch (caught) {
         setTrips(previous);
         notify(describeApiError(caught), 'error');
@@ -575,7 +577,7 @@ export function useTripPlanner(): TripPlanner {
           current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, updated) : trip)),
         );
         notify(
-          target ? 'Đã chuyển địa điểm sang cụm mới.' : 'Đã bỏ ghim cụm thủ công.',
+          target ? i18n.t('toasts.spotMoved') : i18n.t('toasts.spotUnpinned'),
           'success',
         );
       } catch (caught) {
@@ -638,12 +640,12 @@ export function useTripPlanner(): TripPlanner {
       setSaving(true);
       try {
         const updated = await client.updateTrip(activeTripId, {
-          title: activeTrip?.title ?? 'Chuyến đi',
+          title: activeTrip?.title ?? i18n.t('toasts.defaultTripTitle'),
           baseName: draft.name.trim().length > 0 ? draft.name.trim() : null,
           base: { lat: draft.lat, lng: draft.lng },
         });
         setTrips((current) => upsertTrip(current, updated));
-        notify('Đã cập nhật khách sạn Base.', 'success');
+        notify(i18n.t('toasts.baseUpdated'), 'success');
       } catch (caught) {
         notify(describeApiError(caught), 'error');
       } finally {
@@ -670,7 +672,7 @@ export function useTripPlanner(): TripPlanner {
           file.content,
           format === ExportFormat.CSV ? 'text/csv' : 'application/json',
         );
-        notify(`Đã xuất ${extension.toUpperCase()}.`, 'success');
+        notify(i18n.t('toasts.exported', { format: extension.toUpperCase() }), 'success');
       } catch (caught) {
         notify(describeApiError(caught), 'error');
       }
@@ -687,14 +689,14 @@ export function useTripPlanner(): TripPlanner {
     try {
       payload = JSON.parse(picked.text);
     } catch {
-      notify('Tệp JSON không hợp lệ.', 'error');
+      notify(i18n.t('toasts.invalidJson'), 'error');
       return;
     }
     try {
       const created = await client.importTrip(payload);
       setTrips((current) => upsertTrip(current, created));
       setActiveTripId(created.id);
-      notify('Đã nhập chuyến đi từ tệp JSON.', 'success');
+      notify(i18n.t('toasts.imported'), 'success');
     } catch (caught) {
       notify(describeApiError(caught), 'error');
     }

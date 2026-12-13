@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { KeyRound, Loader2, LogOut, ShieldAlert, UserCog } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../lib/password-strength';
@@ -12,6 +13,7 @@ export interface AccountModalProps {
 const NAME_MAX_LENGTH = 80;
 
 export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.Element | null {
+  const { t } = useTranslation();
   const { user, pending, updateProfile, changePassword, logoutAll } = useAuth();
 
   const [displayName, setDisplayName] = useState('');
@@ -49,18 +51,18 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
     setProfileNotice(null);
     const trimmed = displayName.trim();
     if (trimmed.length === 0) {
-      setProfileError('Vui lòng nhập tên hiển thị.');
+      setProfileError(t('auth.errors.displayNameRequired'));
       return;
     }
     if (trimmed.length > NAME_MAX_LENGTH) {
-      setProfileError(`Tên hiển thị không được vượt quá ${NAME_MAX_LENGTH} ký tự.`);
+      setProfileError(t('auth.errors.displayNameMax', { max: NAME_MAX_LENGTH }));
       return;
     }
     if (await updateProfile(trimmed)) {
-      setProfileNotice('Đã cập nhật tên hiển thị.');
+      setProfileNotice(t('account.profileSaved'));
       return;
     }
-    setProfileError('Không cập nhật được tên hiển thị.');
+    setProfileError(t('account.profileError'));
   };
 
   const submitPassword = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
@@ -68,19 +70,19 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
     setPasswordError(null);
     setPasswordNotice(null);
     if (requiresCurrentPassword && currentPassword.length === 0) {
-      setPasswordError('Vui lòng nhập mật khẩu hiện tại.');
+      setPasswordError(t('account.currentPasswordRequired'));
       return;
     }
     if (newPassword.length < PASSWORD_MIN_LENGTH) {
-      setPasswordError(`Mật khẩu mới phải có ít nhất ${PASSWORD_MIN_LENGTH} ký tự.`);
+      setPasswordError(t('account.newPasswordMin', { min: PASSWORD_MIN_LENGTH }));
       return;
     }
     if (newPassword.length > PASSWORD_MAX_LENGTH) {
-      setPasswordError(`Mật khẩu mới không được vượt quá ${PASSWORD_MAX_LENGTH} ký tự.`);
+      setPasswordError(t('account.newPasswordMax', { max: PASSWORD_MAX_LENGTH }));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setPasswordError('Mật khẩu nhập lại không khớp.');
+      setPasswordError(t('auth.errors.passwordMismatch'));
       return;
     }
     const ok = await changePassword({
@@ -88,13 +90,13 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
       newPassword,
     });
     if (!ok) {
-      setPasswordError('Không đổi được mật khẩu. Vui lòng kiểm tra lại mật khẩu hiện tại.');
+      setPasswordError(t('account.passwordChangeError'));
       return;
     }
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
-    setPasswordNotice('Đã đổi mật khẩu. Các thiết bị khác đã được đăng xuất.');
+    setPasswordNotice(t('account.passwordChanged'));
   };
 
   const submitLogoutAll = async (): Promise<void> => {
@@ -103,14 +105,14 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
       await logoutAll();
       onClose();
     } catch {
-      setSessionError('Không đăng xuất được mọi thiết bị. Vui lòng thử lại.');
+      setSessionError(t('account.logoutAllError'));
     }
   };
 
   return (
     <Modal
       open={open}
-      title="Tài khoản của bạn"
+      title={t('account.title')}
       description={user?.email ?? undefined}
       onClose={onClose}
       widthClass="max-w-lg"
@@ -118,10 +120,10 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
       <div className="space-y-5">
         {/* ------------------------------------------------------- profile */}
         <form className="space-y-2" onSubmit={(event) => void submitProfile(event)}>
-          <SectionTitle icon={<UserCog className="h-3.5 w-3.5" />} label="Thông tin cá nhân" />
+          <SectionTitle icon={<UserCog className="h-3.5 w-3.5" />} label={t('account.profileSection')} />
           <label className="block">
             <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-              Tên hiển thị
+              {t('auth.displayName')}
             </span>
             <input
               type="text"
@@ -129,7 +131,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
               maxLength={NAME_MAX_LENGTH}
               value={displayName}
               onChange={(event) => setDisplayName(event.currentTarget.value)}
-              placeholder="Nguyễn Văn A"
+              placeholder={t('auth.displayNamePlaceholder')}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
             />
           </label>
@@ -142,7 +144,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
             >
               {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              Lưu thay đổi
+              {t('common.saveChanges')}
             </button>
           </div>
         </form>
@@ -151,11 +153,11 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
 
         {/* ------------------------------------------------------ password */}
         <form className="space-y-2" onSubmit={(event) => void submitPassword(event)}>
-          <SectionTitle icon={<KeyRound className="h-3.5 w-3.5" />} label="Đổi mật khẩu" />
+          <SectionTitle icon={<KeyRound className="h-3.5 w-3.5" />} label={t('account.passwordSection')} />
           {requiresCurrentPassword ? (
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                Mật khẩu hiện tại
+                {t('account.currentPassword')}
               </span>
               <input
                 type="password"
@@ -168,33 +170,33 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
             </label>
           ) : (
             <p className="rounded-lg bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-700">
-              Tài khoản này chưa có mật khẩu. Đặt mật khẩu mới để có thể đăng nhập bằng email.
+              {t('account.noPasswordNotice')}
             </p>
           )}
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                Mật khẩu mới
+                {t('account.newPassword')}
               </span>
               <input
                 type="password"
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.currentTarget.value)}
-                placeholder="Tối thiểu 8 ký tự"
+                placeholder={t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
               />
             </label>
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                Nhập lại mật khẩu
+                {t('auth.confirmPassword')}
               </span>
               <input
                 type="password"
                 autoComplete="new-password"
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.currentTarget.value)}
-                placeholder="Nhập lại mật khẩu"
+                placeholder={t('auth.confirmPasswordPlaceholder')}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
               />
             </label>
@@ -208,7 +210,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
             >
               {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              Đổi mật khẩu
+              {t('account.changePasswordButton')}
             </button>
           </div>
         </form>
@@ -217,9 +219,9 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
 
         {/* ------------------------------------------------------- sessions */}
         <div className="space-y-2">
-          <SectionTitle icon={<ShieldAlert className="h-3.5 w-3.5" />} label="Thiết bị đã đăng nhập" />
+          <SectionTitle icon={<ShieldAlert className="h-3.5 w-3.5" />} label={t('account.sessionsSection')} />
           <p className="text-[11px] leading-relaxed text-slate-500">
-            Đăng xuất khỏi tất cả thiết bị sẽ thu hồi mọi phiên đăng nhập, kể cả thiết bị này.
+            {t('account.sessionsDescription')}
           </p>
           <Notice kind="error" message={sessionError} />
           <div className="flex justify-end">
@@ -230,7 +232,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
               className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100 disabled:opacity-60"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Đăng xuất tất cả thiết bị
+              {t('account.logoutAllButton')}
             </button>
           </div>
         </div>

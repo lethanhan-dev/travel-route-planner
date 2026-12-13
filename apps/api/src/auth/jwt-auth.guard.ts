@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { MessageCode } from '@travel-planner/shared';
 import { AuthService } from './auth.service.js';
 import type { AuthenticatedUser } from './auth.types.js';
 
@@ -21,7 +22,7 @@ export class JwtAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
     const token = extractBearerToken(request.headers.authorization);
     if (!token) {
-      throw new UnauthorizedException('Thiếu Bearer token');
+      throw new UnauthorizedException(MessageCode.AUTH_MISSING_TOKEN);
     }
     request.user = await this.authService.verifyAccessToken(token);
     return true;
@@ -32,7 +33,7 @@ export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthenticatedUser => {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
     if (!request.user) {
-      throw new UnauthorizedException('Chưa xác thực');
+      throw new UnauthorizedException(MessageCode.AUTH_UNAUTHENTICATED);
     }
     return request.user;
   },

@@ -1,3 +1,5 @@
+import type { MessageCode, MessageRef } from './messages.js';
+
 /**
  * Pure TypeScript contracts shared by `apps/api` and `apps/web`.
  * No runtime dependencies — types, enums and DTO-shaped interfaces only.
@@ -159,7 +161,7 @@ export interface ComputeResult {
   clusters: Cluster[];
   route: RoutePlan;
   googleMapsUrl: string;
-  warnings: string[];
+  warnings: MessageRef[];
 }
 
 export interface GeoSearchResult {
@@ -187,7 +189,7 @@ export interface TripExport {
 export type MapLinkParserResult =
   | { kind: 'coordinates'; lat: number; lng: number; strategy: MapLinkStrategy }
   | { kind: 'shortlink'; url: string }
-  | { kind: 'unsupported'; reason: string };
+  | { kind: 'unsupported'; reason: MessageCode };
 
 export type MapLinkStrategy =
   | 'pin'

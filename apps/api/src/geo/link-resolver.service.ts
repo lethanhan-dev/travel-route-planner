@@ -4,7 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { parseMapLink, type ResolvedMapLink } from '@travel-planner/shared';
+import { parseMapLink, MessageCode, type ResolvedMapLink } from '@travel-planner/shared';
 import { HttpClient } from './http-client.js';
 import { assertSafeMapUrl, MAX_REDIRECTS } from './ssrf-guard.js';
 
@@ -47,14 +47,14 @@ export class LinkResolverService {
         });
       } catch (error: unknown) {
         this.logger.warn(`Không thể tải ${current}: ${describe(error)}`);
-        throw new BadRequestException('Không thể mở liên kết bản đồ');
+        throw new BadRequestException(MessageCode.GEO_FETCH_FAILED);
       }
 
       const location = response.headers.get('location');
       if (isRedirect(response.status, location)) {
         current = assertSafeMapUrl(new URL(location, current).toString()).toString();
         if (visited.has(current)) {
-          throw new BadRequestException('Liên kết chuyển hướng lặp vô hạn');
+          throw new BadRequestException(MessageCode.GEO_REDIRECT_LOOP);
         }
         visited.add(current);
         continue;
@@ -75,12 +75,10 @@ export class LinkResolverService {
         };
       }
 
-      throw new NotFoundException('Không tìm thấy toạ độ trong liên kết');
+      throw new NotFoundException(MessageCode.GEO_COORDS_NOT_FOUND);
     }
 
-    throw new BadRequestException(
-      `Vượt quá số lần chuyển hướng cho phép (${MAX_REDIRECTS})`,
-    );
+    throw new BadRequestException(MessageCode.GEO_REDIRECT_LIMIT);
   }
 }
 

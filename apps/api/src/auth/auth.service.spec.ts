@@ -1,17 +1,13 @@
 import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
+import { MessageCode } from '@travel-planner/shared';
 import bcrypt from 'bcryptjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import {
-  AuthRateLimitGuard,
-  RATE_LIMIT_MAX_ATTEMPTS,
-  RATE_LIMIT_MESSAGE,
-} from './auth-rate-limit.guard.js';
+import { AuthRateLimitGuard, RATE_LIMIT_MAX_ATTEMPTS } from './auth-rate-limit.guard.js';
 import {
   AuthService,
-  INVALID_SESSION_MESSAGE,
   REMEMBER_ME_TTL_MS,
   SESSION_TTL_MS,
   hashToken,
@@ -253,7 +249,7 @@ describe('AuthService', () => {
 
     expect(error).toBeInstanceOf(UnauthorizedException);
     expect((error as UnauthorizedException).message).toBe(
-      'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.',
+      MessageCode.AUTH_WRONG_CREDENTIALS,
     );
   });
 
@@ -325,7 +321,9 @@ describe('AuthService', () => {
     const error = await service.refresh('bogus').catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(UnauthorizedException);
-    expect((error as UnauthorizedException).message).toBe(INVALID_SESSION_MESSAGE);
+    expect((error as UnauthorizedException).message).toBe(
+      MessageCode.AUTH_INVALID_SESSION,
+    );
   });
 
   it('preserves the remember-me TTL when rotating', async () => {
@@ -563,7 +561,7 @@ describe('AuthRateLimitGuard', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect((error as { getStatus: () => number }).getStatus()).toBe(429);
-    expect((error as { message: string }).message).toBe(RATE_LIMIT_MESSAGE);
+    expect((error as { message: string }).message).toBe(MessageCode.AUTH_RATE_LIMITED);
   });
 
   it('uses a separate bucket per route and per IP', () => {

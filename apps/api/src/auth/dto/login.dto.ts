@@ -1,15 +1,16 @@
+import { MessageCode } from '@travel-planner/shared';
 import { IsBoolean, IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class LoginDto {
-  @IsEmail({}, { message: 'Email không hợp lệ. Vui lòng kiểm tra lại.' })
-  @MaxLength(254, { message: 'Email không được vượt quá 254 ký tự.' })
+  @IsEmail({}, { message: MessageCode.VALIDATION_EMAIL_INVALID })
+  @MaxLength(254, { message: MessageCode.VALIDATION_EMAIL_INVALID })
   email!: string;
 
-  @IsString({ message: 'Mật khẩu không hợp lệ.' })
-  @MaxLength(72, { message: 'Mật khẩu không được vượt quá 72 ký tự.' })
+  @IsString({ message: MessageCode.VALIDATION_PASSWORD_REQUIRED })
+  @MaxLength(72, { message: MessageCode.VALIDATION_PASSWORD_LENGTH })
   password!: string;
 
   @IsOptional()
-  @IsBoolean({ message: 'Ghi nhớ đăng nhập không hợp lệ.' })
+  @IsBoolean({ message: MessageCode.VALIDATION_INVALID_INPUT })
   rememberMe?: boolean;
 }

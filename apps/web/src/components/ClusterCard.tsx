@@ -1,4 +1,5 @@
 ﻿import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRightLeft,
   Check,
@@ -9,8 +10,9 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import type { Cluster, Spot } from '@travel-planner/shared';
+import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
+import { translateMessage } from '../i18n';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm, visitedCounter } from '../lib/format';
@@ -23,7 +25,7 @@ export interface ClusterCardProps {
   variant?: ClusterVariant;
   defaultOpen?: boolean;
   onEditSpot: (spot: Spot) => void;
-  onOpenMaps: (url: string, warnings: readonly string[]) => void;
+  onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onFocusCluster?: (clusterKey: string) => void;
 }
 
@@ -32,11 +34,11 @@ interface MenuAnchor {
   top: number;
 }
 
-function closeOnBackdrop(handler: () => void): React.JSX.Element {
+function closeOnBackdrop(handler: () => void, label: string): React.JSX.Element {
   return (
     <button
       type="button"
-      aria-label="Đóng menu"
+      aria-label={label}
       onClick={handler}
       className="fixed inset-0 z-[1040] cursor-default bg-transparent"
     />
@@ -52,6 +54,7 @@ export function ClusterCard({
   onOpenMaps,
   onFocusCluster,
 }: ClusterCardProps): React.JSX.Element {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(cluster.name);
@@ -116,8 +119,8 @@ export function ClusterCard({
               </span>
             )}
             <span className="block truncate text-[11px] text-slate-400">
-              {spots.length} điểm · {distance} · {duration}
-              {route?.source === 'haversine' ? ' · đường thẳng' : ''}
+              {t('format.spotCount', { count: spots.length })} · {distance} · {duration}
+              {route?.source === 'haversine' ? t('cluster.straightSuffix') : ''}
             </span>
           </span>
           {renaming ? null : (
@@ -143,7 +146,7 @@ export function ClusterCard({
                 setRenaming(false);
               }
             }}
-            aria-label="Đổi tên cụm"
+            aria-label={t('cluster.renameAria')}
             className="min-w-0 flex-1 rounded-md border border-brand-400 px-1.5 py-0.5 text-[13px] font-semibold text-slate-800 focus:outline-none"
           />
         ) : (
@@ -153,8 +156,8 @@ export function ClusterCard({
               setDraftName(cluster.name);
               setRenaming(true);
             }}
-            title="Đổi tên cụm"
-            aria-label={`Đổi tên cụm ${cluster.name}`}
+            title={t('cluster.renameTitle')}
+            aria-label={t('cluster.renameClusterAria', { name: cluster.name })}
             className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
             <Pencil className="h-3 w-3" />
@@ -175,7 +178,7 @@ export function ClusterCard({
                     type="checkbox"
                     checked={spot.visited === true}
                     onChange={() => void planner.toggleVisited(spot)}
-                    aria-label={`Đánh dấu đã tham quan ${spot.name}`}
+                    aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
                     className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
                   />
                 </label>
@@ -205,7 +208,7 @@ export function ClusterCard({
                 <button
                   type="button"
                   onClick={(event) => openMenu(event, spot)}
-                  aria-label={`Tuỳ chọn cho ${spot.name}`}
+                  aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
                   className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 >
                   <MoreVertical className="h-3.5 w-3.5" />
@@ -224,14 +227,14 @@ export function ClusterCard({
               className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:brightness-110"
               style={{ background: style.color }}
             >
-              Mở Google Maps
+              {t('cluster.openGoogleMaps')}
               <ExternalLink className="h-3 w-3" />
             </button>
           </div>
           {maps.warnings.length > 0 ? (
             <p className="flex items-start gap-1 border-t border-amber-100 bg-amber-50 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-700">
               <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{maps.warnings.join(' ')}</span>
+              <span>{maps.warnings.map((warning) => translateMessage(warning)).join(' ')}</span>
             </p>
           ) : null}
         </div>
@@ -242,7 +245,7 @@ export function ClusterCard({
           {closeOnBackdrop(() => {
             setMenu(null);
             setMoveTarget(null);
-          })}
+          }, t('common.closeMenu'))}
           <div
             role="menu"
             style={{ position: 'fixed', left: menu.left, top: menu.top }}
@@ -262,7 +265,7 @@ export function ClusterCard({
               className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-slate-600 transition hover:bg-slate-50"
             >
               <Pencil className="h-3 w-3" />
-              Sửa địa điểm
+              {t('cluster.editSpot')}
             </button>
             <button
               type="button"
@@ -275,12 +278,12 @@ export function ClusterCard({
               className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-rose-600 transition hover:bg-rose-50"
             >
               <Trash2 className="h-3 w-3" />
-              Xoá địa điểm
+              {t('cluster.deleteSpot')}
             </button>
             <div className="my-1 border-t border-slate-100" />
             <p className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
               <ArrowRightLeft className="h-2.5 w-2.5" />
-              Chuyển cụm
+              {t('cluster.moveCluster')}
             </p>
             <div className="max-h-40 overflow-y-auto thin-scrollbar">
               {planner.clusters
@@ -321,7 +324,7 @@ export function ClusterCard({
                   className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-500 transition hover:bg-slate-50"
                 >
                   <Check className="h-3 w-3" />
-                  Bỏ ghim cụm thủ công
+                  {t('cluster.clearManualCluster')}
                 </button>
               ) : null}
             </div>
