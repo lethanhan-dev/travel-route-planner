@@ -3,28 +3,43 @@ import { useTranslation } from 'react-i18next';
 import { Check, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
 import {
   MessageCode,
+  SpotCategory,
   parseMapLink,
   type GeoPoint,
   type GeoSearchResult,
   type Trip,
 } from '@travel-planner/shared';
-import type { ApiClient, UpdateTripPayload } from '../lib/api';
+import type { ApiClient, SpotPayload, UpdateTripPayload } from '../lib/api';
 import { describeApiError } from '../lib/api';
+import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
+import {
+  TripSpotsEditor,
+  nextStagedSpotKey,
+  type StagedTripSpot,
+} from './TripSpotsEditor';
+import type { TripSpotsDiff } from '../hooks/useTripPlanner';
 
 export interface EditTripModalProps {
   open: boolean;
   trip: Trip | null;
   client: ApiClient;
   onClose: () => void;
-  onSave: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
+  onSave: (tripId: string, payload: UpdateTripPayload, spotDiff: TripSpotsDiff) => Promise<Trip>;
 }
 
 const SEARCH_DEBOUNCE_MS = 350;
 
-/** Edits trip title, description and the optional starting point. */
+function normalizeCategory(value: SpotCategory | string | null | undefined): SpotCategory {
+  return (
+    SPOT_CATEGORY_OPTIONS.find((option) => option.value === value)?.value ??
+    SpotCategory.LANDMARK
+  );
+}
+
+/** Edits trip title, description, starting point and the spot list. */
 export function EditTripModal({
   open,
   trip,
@@ -38,6 +53,7 @@ export function EditTripModal({
   const [basePoint, setBasePoint] = useState<GeoPoint | null>(null);
   const [baseName, setBaseName] = useState('');
   const [baseQuery, setBaseQuery] = useState('');
+  const [spots, setSpots] = useState<StagedTripSpot[]>([]);
   const [results, setResults] = useState<GeoSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -54,6 +70,18 @@ export function EditTripModal({
     setBaseQuery('');
     setResults([]);
     setError(null);
+    setSpots(
+      [...trip.spots]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((spot) => ({
+          key: nextStagedSpotKey(),
+          id: spot.id,
+          name: spot.name,
+          lat: spot.lat,
+          lng: spot.lng,
+          category: normalizeCategory(spot.category),
+        })),
+    );
     setBasePoint(
       typeof trip.baseLat === 'number' && typeof trip.baseLng === 'number'
         ? { lat: trip.baseLat, lng: trip.baseLng }
@@ -191,6 +219,36 @@ export function EditTripModal({
     setResults([]);
   };
 
+  const computeSpotDiff = (): TripSpotsDiff => {
+    const previousById = new Map(trip?.spots.map((spot) => [spot.id, spot]) ?? []);
+    const currentIds = new Set<string>();
+    const added: SpotPayload[] = [];
+    const updatedCategories: Array<{ id: string; category: SpotCategory }> = [];
+
+    for (const staged of spots) {
+      if (staged.id) {
+        currentIds.add(staged.id);
+        const previous = previousById.get(staged.id);
+        if (previous && previous.category !== staged.category) {
+          updatedCategories.push({ id: staged.id, category: staged.category });
+        }
+      } else {
+        added.push({
+          name: staged.name,
+          lat: staged.lat,
+          lng: staged.lng,
+          category: staged.category,
+        });
+      }
+    }
+
+    const removedIds = (trip?.spots ?? [])
+      .filter((spot) => !currentIds.has(spot.id))
+      .map((spot) => spot.id);
+
+    return { added, removedIds, updatedCategories };
+  };
+
   const submit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
     if (!trip) {
@@ -204,12 +262,16 @@ export function EditTripModal({
     setSubmitting(true);
     setError(null);
     try {
-      await onSave(trip.id, {
-        title: trimmedTitle,
-        description: description.trim(),
-        baseName: basePoint ? (baseName.trim().length > 0 ? baseName.trim() : null) : null,
-        base: basePoint,
-      });
+      await onSave(
+        trip.id,
+        {
+          title: trimmedTitle,
+          description: description.trim(),
+          baseName: basePoint ? (baseName.trim().length > 0 ? baseName.trim() : null) : null,
+          base: basePoint,
+        },
+        computeSpotDiff(),
+      );
       onClose();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : describeApiError(caught));
@@ -223,13 +285,14 @@ export function EditTripModal({
       open={open}
       title={t('editTrip.title')}
       description={t('editTrip.description')}
+      widthClass="max-w-lg"
       onClose={onClose}
       footer={
         <>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           >
             {t('common.cancel')}
           </button>
@@ -237,7 +300,7 @@ export function EditTripModal({
             type="submit"
             form="edit-trip-form"
             disabled={submitting}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
           >
             {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
             {t('common.saveChanges')}
@@ -247,7 +310,7 @@ export function EditTripModal({
     >
       <form id="edit-trip-form" className="space-y-3" onSubmit={(event) => void submit(event)}>
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <span className="mb-1 block text-xs font-semibold text-slate-700">
             {t('editTrip.titleLabel')}
           </span>
           <input
@@ -257,21 +320,21 @@ export function EditTripModal({
             value={title}
             onChange={(event) => setTitle(event.currentTarget.value)}
             placeholder={t('createTrip.titlePlaceholder')}
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+            className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
         </label>
 
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <span className="mb-1 block text-xs font-semibold text-slate-700">
             {t('editTrip.descriptionLabel')}
           </span>
           <textarea
-            rows={3}
+            rows={2}
             maxLength={500}
             value={description}
             onChange={(event) => setDescription(event.currentTarget.value)}
             placeholder={t('editTrip.descriptionPlaceholder')}
-            className="w-full resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+            className="w-full resize-none rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium leading-relaxed text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
         </label>
 
@@ -294,7 +357,7 @@ export function EditTripModal({
                 </button>
               </span>
             ) : (
-              <span className="text-[10.5px] font-medium text-slate-400">
+              <span className="text-[10.5px] font-normal text-slate-400">
                 {t('createTrip.baseOptional')}
               </span>
             )}
@@ -307,7 +370,7 @@ export function EditTripModal({
               value={baseName}
               onChange={(event) => setBaseName(event.currentTarget.value)}
               placeholder={t('createTrip.baseNamePlaceholder')}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+              className="w-full rounded-xl border border-slate-300/90 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             />
           ) : null}
 
@@ -328,7 +391,7 @@ export function EditTripModal({
                 value={baseQuery}
                 onChange={(event) => setBaseQuery(event.currentTarget.value)}
                 placeholder={t('createTrip.baseSearchPlaceholder')}
-                className="w-full rounded-lg border border-transparent bg-white py-1.5 pl-7 pr-7 text-[11.5px] text-slate-700 shadow-sm ring-1 ring-brand-100 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300/90 bg-slate-50/70 py-1.5 pl-7 pr-7 text-[11.5px] font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
               {searching ? (
                 <Spinner className="absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-brand-600" />
@@ -360,6 +423,13 @@ export function EditTripModal({
             </ul>
           ) : null}
         </div>
+
+        <TripSpotsEditor
+          spots={spots}
+          onChange={setSpots}
+          client={client}
+          basePoint={basePoint}
+        />
 
         {error ? (
           <p className="rounded-xl bg-rose-50 px-3 py-2 text-[11.5px] font-medium text-rose-700 ring-1 ring-rose-200">

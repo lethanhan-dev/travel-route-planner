@@ -267,11 +267,15 @@
     "batchPlaceholder": "Dán mỗi dòng 1 tên quán, link Google Maps hoặc toạ độ…\nVí dụ:\nChợ Đà Lạt\nHồ Tuyền Lâm\nhttps://maps.app.goo.gl/...",
     "batchHint": "Mỗi dòng 1 tên địa điểm, link Google Maps, hoặc toạ độ.",
     "addPasted": "Phân tích & thêm tất cả",
+    "modeSingle": "Thêm từng chỗ",
+    "modeBatch": "Thêm 1 danh sách",
+    "mergedDuplicates": "Đã tự động gộp {{count}} địa điểm trùng.",
+    "spotsModeAria": "Chọn cách thêm địa điểm",
     "removeSpot": "Xoá {{name}}"
   },
   "editTrip": {
     "title": "Sửa chuyến đi",
-    "description": "Cập nhật tên, mô tả và điểm xuất phát của chuyến đi.",
+    "description": "Cập nhật thông tin, điểm xuất phát và danh sách địa điểm.",
     "titleLabel": "Tên chuyến đi",
     "titleRequired": "Vui lòng nhập tên chuyến đi.",
     "descriptionLabel": "Mô tả",

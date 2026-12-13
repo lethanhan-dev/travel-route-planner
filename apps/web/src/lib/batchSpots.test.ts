@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { parseBatchSpots } from './batchSpots';
+import { mergeStagedSpots, parseBatchSpots } from './batchSpots';
+
+interface StagedSpot {
+  id?: string;
+  name: string;
+  lat: number;
+  lng: number;
+  category?: string;
+}
+
+function spot(name: string, lat: number, lng: number, extra: Partial<StagedSpot> = {}): StagedSpot {
+  return { name, lat, lng, ...extra };
+}
 
 describe('parseBatchSpots', () => {
   it('parses name + coordinates, bare coordinates and maps links in order', async () => {
@@ -100,5 +112,96 @@ describe('parseBatchSpots', () => {
       { line: 1, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374 },
     ]);
     expect(result.unresolved.map((entry) => entry.line)).toEqual([2, 3]);
+  });
+});
+
+describe('mergeStagedSpots', () => {
+  it('dedupes by normalized name ignoring case and whitespace', () => {
+    const existing = [spot('  Chợ Đà   Lạt ', 11.94, 108.43)];
+    const incoming = [spot('chợ đà lạt', 11.95, 108.44)];
+
+    const result = mergeStagedSpots(existing, incoming);
+
+    expect(result.spots).toHaveLength(1);
+    expect(result.spots[0]).toBe(existing[0]);
+    expect(result.addedCount).toBe(0);
+    expect(result.mergedCount).toBe(1);
+  });
+
+  it('dedupes by haversine distance within the threshold (<= 30m)', () => {
+    const existing = [spot('Điểm A', 11.9404, 108.4419)];
+    // ~22 m away, well inside the 0.03 km threshold.
+    const incoming = [spot('Điểm B', 11.9404 + 0.0002, 108.4419)];
+
+    const result = mergeStagedSpots(existing, incoming);
+
+    expect(result.spots).toHaveLength(1);
+    expect(result.spots[0]).toBe(existing[0]);
+    expect(result.mergedCount).toBe(1);
+  });
+
+  it('keeps two coordinates apart that are beyond the threshold', () => {
+    const existing = [spot('Điểm A', 11.9404, 108.4419)];
+    // ~1.1 km away, outside the 0.03 km threshold.
+    const incoming = [spot('Điểm B', 11.9504, 108.4419)];
+
+    const result = mergeStagedSpots(existing, incoming);
+
+    expect(result.spots).toHaveLength(2);
+    expect(result.addedCount).toBe(1);
+    expect(result.mergedCount).toBe(0);
+  });
+
+  it('dedupes within the incoming batch itself', () => {
+    const incoming = [
+      spot('Quán X', 11.0, 108.0),
+      spot('quán  x', 11.1, 108.1),
+    ];
+
+    const result = mergeStagedSpots([], incoming);
+
+    expect(result.spots).toHaveLength(1);
+    expect(result.addedCount).toBe(1);
+    expect(result.mergedCount).toBe(1);
+  });
+
+  it('keeps distinct spots and reports added counts', () => {
+    const existing = [spot('A', 11.0, 108.0)];
+    const incoming = [spot('B', 12.0, 108.0), spot('C', 13.0, 109.0)];
+
+    const result = mergeStagedSpots(existing, incoming);
+
+    expect(result.spots.map((entry) => entry.name)).toEqual(['A', 'B', 'C']);
+    expect(result.addedCount).toBe(2);
+    expect(result.mergedCount).toBe(0);
+  });
+
+  it('preserves the first occurrence with its id and category', () => {
+    const existing = [spot('Chợ Đà Lạt', 11.9428, 108.4374, { id: 'abc', category: 'food' })];
+    const incoming = [spot('Chợ Đà Lạt', 11.9428, 108.4374, { id: 'xyz', category: 'cafe' })];
+
+    const result = mergeStagedSpots(existing, incoming);
+
+    expect(result.spots).toHaveLength(1);
+    expect(result.spots[0]).toEqual(existing[0]);
+  });
+
+  it('caps the total at maxSpots', () => {
+    const incoming = Array.from({ length: 150 }, (_, index) =>
+      spot(`Spot ${index}`, 10 + index * 0.01, 108),
+    );
+
+    const result = mergeStagedSpots([], incoming, 100);
+
+    expect(result.spots).toHaveLength(100);
+    expect(result.addedCount).toBe(100);
+  });
+
+  it('keeps an existing list that already exceeds maxSpots capped', () => {
+    const existing = Array.from({ length: 120 }, (_, index) => spot(`E ${index}`, 10 + index, 108));
+
+    const result = mergeStagedSpots(existing, [], 100);
+
+    expect(result.spots).toHaveLength(100);
   });
 });

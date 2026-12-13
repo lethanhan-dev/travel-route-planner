@@ -352,7 +352,7 @@ export function SpotModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 transition hover:bg-slate-100"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           >
             {t('common.cancel')}
           </button>
@@ -376,7 +376,7 @@ export function SpotModal({
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
             placeholder={t('omnibox.placeholder')}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-9 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+            className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 py-2 pl-9 pr-9 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
           {searching || resolving ? (
             <Spinner className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-600" />
@@ -404,7 +404,7 @@ export function SpotModal({
         ) : null}
 
         <label className="block">
-          <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <span className="mb-1 block text-xs font-semibold text-slate-700">
             {mode === 'base' ? t('spotModal.hotelNameLabel') : t('spotModal.spotNameLabel')}
           </span>
           <input
@@ -414,7 +414,7 @@ export function SpotModal({
             value={form.name}
             onChange={(event) => setForm((current) => ({ ...current, name: event.currentTarget.value }))}
             placeholder={mode === 'base' ? t('spotModal.hotelNamePlaceholder') : t('spotModal.spotNamePlaceholder')}
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+            className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
         </label>
 
@@ -442,7 +442,7 @@ export function SpotModal({
         {showManual ? (
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.latLabel')}</span>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.latLabel')}</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -450,11 +450,11 @@ export function SpotModal({
                 value={form.lat}
                 onChange={(event) => setForm((current) => ({ ...current, lat: event.currentTarget.value }))}
                 placeholder="11.9404"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.lngLabel')}</span>
+              <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.lngLabel')}</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -462,7 +462,7 @@ export function SpotModal({
                 value={form.lng}
                 onChange={(event) => setForm((current) => ({ ...current, lng: event.currentTarget.value }))}
                 placeholder="108.4419"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </label>
           </div>
@@ -504,7 +504,7 @@ export function SpotModal({
 
         {mode !== 'base' ? (
           <div>
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.categoryLabel')}</span>
+            <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.categoryLabel')}</span>
             <div className="flex flex-wrap gap-1.5">
               {SPOT_CATEGORY_OPTIONS.map((option) => {
                 const active = option.value === form.category;
@@ -529,14 +529,14 @@ export function SpotModal({
 
         {mode !== 'base' ? (
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.notesLabel')}</span>
+            <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.notesLabel')}</span>
             <textarea
               rows={2}
               maxLength={1000}
               value={form.notes}
               onChange={(event) => setForm((current) => ({ ...current, notes: event.currentTarget.value }))}
               placeholder={t('spotModal.notesPlaceholder')}
-              className="w-full resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+              className="w-full resize-none rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             />
           </label>
         ) : null}

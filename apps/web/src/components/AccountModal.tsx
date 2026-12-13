@@ -122,7 +122,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
         <form className="space-y-2" onSubmit={(event) => void submitProfile(event)}>
           <SectionTitle icon={<UserCog className="h-3.5 w-3.5" />} label={t('account.profileSection')} />
           <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <span className="mb-1 block text-xs font-semibold text-slate-700">
               {t('auth.displayName')}
             </span>
             <input
@@ -132,7 +132,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
               value={displayName}
               onChange={(event) => setDisplayName(event.currentTarget.value)}
               placeholder={t('auth.displayNamePlaceholder')}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+              className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             />
           </label>
           <Notice kind="error" message={profileError} />
@@ -156,7 +156,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
           <SectionTitle icon={<KeyRound className="h-3.5 w-3.5" />} label={t('account.passwordSection')} />
           {requiresCurrentPassword ? (
             <label className="block">
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span className="mb-1 block text-xs font-semibold text-slate-700">
                 {t('account.currentPassword')}
               </span>
               <input
@@ -165,7 +165,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
                 value={currentPassword}
                 onChange={(event) => setCurrentPassword(event.currentTarget.value)}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </label>
           ) : (
@@ -175,7 +175,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
           )}
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span className="mb-1 block text-xs font-semibold text-slate-700">
                 {t('account.newPassword')}
               </span>
               <input
@@ -184,11 +184,11 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.currentTarget.value)}
                 placeholder={t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <span className="mb-1 block text-xs font-semibold text-slate-700">
                 {t('auth.confirmPassword')}
               </span>
               <input
@@ -197,7 +197,7 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.currentTarget.value)}
                 placeholder={t('auth.confirmPasswordPlaceholder')}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
             </label>
           </div>

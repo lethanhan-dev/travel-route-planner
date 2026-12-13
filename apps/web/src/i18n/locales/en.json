@@ -267,11 +267,15 @@
     "batchPlaceholder": "Paste one place name, Google Maps link, or coordinate per line…\ne.g.\nDa Lat Market\nTuyen Lam Lake\nhttps://maps.app.goo.gl/...",
     "batchHint": "Supports one place name, Google Maps link, or coordinate per line.",
     "addPasted": "Parse & add all",
+    "modeSingle": "Add one by one",
+    "modeBatch": "Add a list",
+    "mergedDuplicates": "Merged {{count}} duplicate place(s).",
+    "spotsModeAria": "Choose how to add places",
     "removeSpot": "Remove {{name}}"
   },
   "editTrip": {
     "title": "Edit trip",
-    "description": "Update the trip title, description and starting point.",
+    "description": "Update trip details, starting point, and spot list.",
     "titleLabel": "Trip title",
     "titleRequired": "Please enter a trip title.",
     "descriptionLabel": "Description",

@@ -50,6 +50,13 @@ export interface BaseDraft {
   lng: number;
 }
 
+/** Describes how a trip's spot list changed while editing. */
+export interface TripSpotsDiff {
+  added: SpotPayload[];
+  removedIds: string[];
+  updatedCategories: Array<{ id: string; category: SpotCategory }>;
+}
+
 export type ToastKind = 'success' | 'error' | 'info';
 
 export interface Toast {
@@ -85,7 +92,7 @@ export interface PlannerActions {
   reload: () => Promise<void>;
   selectTrip: (tripId: string) => void;
   createTrip: (payload: CreateTripPayload) => Promise<Trip>;
-  updateTrip: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
+  updateTrip: (tripId: string, payload: UpdateTripPayload, spotDiff?: TripSpotsDiff) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: () => Promise<void>;
   setSettings: (patch: Partial<PlannerSettings>) => void;
@@ -687,13 +694,38 @@ export function useTripPlanner(): TripPlanner {
 
   /** Saves trip metadata; rethrows so the modal can render inline API errors. */
   const updateTrip = useCallback(
-    async (tripId: string, payload: UpdateTripPayload) => {
+    async (tripId: string, payload: UpdateTripPayload, spotDiff?: TripSpotsDiff) => {
       setSaving(true);
       try {
+        // Persist the trip first so a `409 TRIP_DUPLICATE_TITLE` surfaces before
+        // any spot mutation is applied.
         const updated = await client.updateTrip(tripId, payload);
-        setTrips((current) => upsertTrip(current, updated));
+        const hasSpotChanges =
+          spotDiff !== undefined &&
+          (spotDiff.removedIds.length > 0 ||
+            spotDiff.updatedCategories.length > 0 ||
+            spotDiff.added.length > 0);
+
+        if (!spotDiff || !hasSpotChanges) {
+          setTrips((current) => upsertTrip(current, updated));
+          notify(i18n.t('toasts.tripUpdated'), 'success');
+          return updated;
+        }
+
+        await Promise.all([
+          ...spotDiff.removedIds.map((id) => client.deleteSpot(tripId, id)),
+          ...spotDiff.updatedCategories.map(({ id, category }) =>
+            client.updateSpot(tripId, id, { category }),
+          ),
+        ]);
+        for (const spot of spotDiff.added) {
+          await client.createSpot(tripId, spot);
+        }
+
+        const refreshed = await client.getTrip(tripId);
+        setTrips((current) => upsertTrip(current, refreshed));
         notify(i18n.t('toasts.tripUpdated'), 'success');
-        return updated;
+        return refreshed;
       } catch (caught) {
         throw new Error(describeApiError(caught));
       } finally {
