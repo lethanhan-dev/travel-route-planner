@@ -308,7 +308,7 @@ export function SpotOptionsMenu({
         style={{ position: 'fixed', left: anchor.left, top: anchor.top }}
         className="z-[1050] w-[188px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
       >
-        <p className="truncate px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+        <p className="truncate px-2.5 py-1 text-[11px] font-semibold text-slate-700">
           {spot.name}
         </p>
         <button
@@ -336,7 +336,7 @@ export function SpotOptionsMenu({
           {t('cluster.deleteSpot')}
         </button>
         <div className="my-1 border-t border-slate-100" />
-        <p className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+        <p className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-500">
           <ArrowRightLeft className="h-2.5 w-2.5" />
           {t('cluster.moveCluster')}
         </p>

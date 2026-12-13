@@ -222,7 +222,7 @@ export function Omnibox({
             }}
             placeholder={resolvedPlaceholder}
             aria-label={resolvedPlaceholder}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2 pl-9 pr-14 text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+            className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 py-2 pl-9 pr-14 text-[13px] font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
           <span className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-600" /> : null}
@@ -254,7 +254,7 @@ export function Omnibox({
 
       {showDropdown ? (
         results.length > 0 ? (
-          <ul className="absolute inset-x-0 top-full z-[1000] mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl thin-scrollbar">
+          <ul className="absolute inset-x-0 top-full z-[1050] mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl thin-scrollbar">
             {results.map((result, index) => (
               <li key={resultKey(result, index)}>
                 <button
@@ -276,7 +276,7 @@ export function Omnibox({
             ))}
           </ul>
         ) : (
-          <div className="absolute inset-x-0 top-full z-[1000] mt-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-400 shadow-xl">
+          <div className="absolute inset-x-0 top-full z-[1050] mt-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-400 shadow-xl">
             {t('omnibox.noResults')}
           </div>
         )

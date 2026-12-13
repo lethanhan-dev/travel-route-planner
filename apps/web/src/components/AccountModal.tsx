@@ -249,7 +249,7 @@ function SectionTitle({
   label: string;
 }): React.JSX.Element {
   return (
-    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+    <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
       {icon}
       {label}
     </p>

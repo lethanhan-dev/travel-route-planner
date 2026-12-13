@@ -176,7 +176,7 @@ export function CreateTripModal({
         {/* -------------------------------------------------- starting point */}
         <div className="space-y-2 rounded-xl border border-brand-100 bg-brand-50/60 px-3 py-2.5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-600">
+            <p className="text-xs font-semibold text-brand-700">
               {t('startingPoint.label')}
             </p>
             {basePoint ? (

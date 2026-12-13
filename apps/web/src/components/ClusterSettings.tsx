@@ -77,7 +77,7 @@ export function ClusterSettings({
             onChange={(coreRadiusKm) => onChange({ coreRadiusKm })}
           />
           <div className="space-y-1">
-            <p className="text-[11px] font-semibold text-slate-600">
+            <p className="text-xs font-semibold text-slate-700">
               {t('settings.sectorAngle')}
             </p>
             <Segmented

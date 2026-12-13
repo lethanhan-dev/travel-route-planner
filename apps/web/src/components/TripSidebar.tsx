@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
   Crosshair,
-  Download,
   LogOut,
   Map as MapIcon,
   MapPin,
@@ -14,9 +13,8 @@ import {
   Settings2,
   Sparkles,
   Trash2,
-  Upload,
 } from 'lucide-react';
-import { ClusteringAlgorithm, ExportFormat, MessageCode, type GeoPoint } from '@travel-planner/shared';
+import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
@@ -163,7 +161,7 @@ export function TripSidebar({
             <ChevronDown className="h-3 w-3 text-slate-400" />
           </button>
           {userMenu ? (
-            <div className="absolute right-0 top-full z-[1000] mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="absolute right-0 top-full z-[1050] mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
               <div className="border-b border-slate-100 px-3 py-2">
                 <p className="truncate text-xs font-semibold text-slate-800">
                   {user?.displayName ?? t('sidebar.defaultUser')}
@@ -224,7 +222,7 @@ export function TripSidebar({
               />
             </button>
             {tripMenu ? (
-              <div className="absolute inset-x-0 top-full z-[1000] mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl thin-scrollbar">
+              <div className="absolute inset-x-0 top-full z-[1050] mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl thin-scrollbar">
                 {trips.map((trip) => (
                   <button
                     key={trip.id}
@@ -310,7 +308,7 @@ export function TripSidebar({
               <MapPin className="h-3.5 w-3.5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-brand-600">
+              <span className="block text-xs font-semibold text-brand-700">
                 {t('startingPoint.label')}
               </span>
               <span className="block truncate text-[12px] font-semibold leading-tight text-slate-800">
@@ -369,8 +367,10 @@ export function TripSidebar({
                 aria-pressed={active}
                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
                   active
-                    ? 'bg-ink-900 text-white shadow-sm'
-                    : `bg-slate-100 text-slate-500 hover:bg-slate-200 ${count === 0 ? 'opacity-60' : ''}`
+                    ? 'bg-ink-900 text-white'
+                    : count > 0
+                      ? 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                      : 'bg-slate-50 text-slate-400'
                 }`}
               >
                 {t(filter.labelKey)}
@@ -391,7 +391,7 @@ export function TripSidebar({
           >
             <Settings2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span className="min-w-0 flex-1">
-              <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="block text-xs font-semibold text-slate-700">
                 {t('settings.heading')}
               </span>
               <span className="block truncate text-[11.5px] font-semibold leading-tight text-slate-700">
@@ -431,11 +431,11 @@ export function TripSidebar({
         }`}
       >
         <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+          <p className="text-xs font-semibold text-slate-700">
             {t('sidebar.clustersHeading')}
           </p>
           <div className="flex items-center gap-1.5">
-            <p className="text-[10.5px] font-medium tabular-nums text-slate-400">
+            <p className="text-xs font-medium tabular-nums text-slate-500">
               {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
             </p>
             <button
@@ -502,36 +502,6 @@ export function TripSidebar({
           </div>
         )}
       </div>
-
-      {/* ------------------------------------------------------- bottom bar */}
-      <footer className="grid grid-cols-3 gap-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-2">
-        <button
-          type="button"
-          onClick={() => void planner.importTrip()}
-          className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900"
-        >
-          <Upload className="h-3 w-3" />
-          {t('sidebar.importJson')}
-        </button>
-        <button
-          type="button"
-          onClick={() => void planner.exportTrip(ExportFormat.JSON)}
-          disabled={!planner.activeTripId}
-          className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900 disabled:opacity-50"
-        >
-          <Download className="h-3 w-3" />
-          {t('sidebar.exportJson')}
-        </button>
-        <button
-          type="button"
-          onClick={() => void planner.exportTrip(ExportFormat.CSV)}
-          disabled={!planner.activeTripId}
-          className="inline-flex items-center justify-center gap-1 rounded-lg bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900 disabled:opacity-50"
-        >
-          <Download className="h-3 w-3" />
-          {t('sidebar.exportCsv')}
-        </button>
-      </footer>
 
       <ConfirmModal
         open={deleteOpen && activeTrip !== null}

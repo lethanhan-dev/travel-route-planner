@@ -255,8 +255,8 @@ function PasswordStrengthBar({
 }): React.JSX.Element {
   return (
     <div className="space-y-1 px-0.5">
-      <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide">
-        <span className="text-slate-400">{heading}</span>
+      <div className="flex items-center justify-between text-xs font-semibold">
+        <span className="text-slate-700">{heading}</span>
         <span className="text-slate-500">{label}</span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
@@ -285,7 +285,7 @@ function Field({
 }): React.JSX.Element {
   return (
     <label className="block rounded-xl border border-slate-200 bg-white px-3 py-2 transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/15">
-      <span className="mb-0.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+      <span className="mb-0.5 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
         {icon}
         {label}
       </span>

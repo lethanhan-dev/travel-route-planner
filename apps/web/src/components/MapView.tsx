@@ -812,7 +812,7 @@ export function MapView({
               autoPanPaddingBottomRight={[16, 24]}
             >
               <div className="px-4 py-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-500">
+                <p className="text-[11px] font-semibold text-violet-700">
                   {t('map.basePopupHeader')}
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-slate-900">

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Crosshair,
-  Download,
   List,
   LogOut,
   Map as MapIcon,
@@ -15,9 +15,8 @@ import {
   Settings2,
   Sparkles,
   Trash2,
-  Upload,
 } from 'lucide-react';
-import { ClusteringAlgorithm, ExportFormat, MessageCode, type GeoPoint } from '@travel-planner/shared';
+import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
@@ -64,13 +63,16 @@ export function MobileLayout({
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const { activeTrip, trips, clusters, spots, settings, categoryFilter } = planner;
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [tripMenuOpen, setTripMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [locating, setLocating] = useState(false);
   const [baseOpen, setBaseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const baseTouchedRef = useRef(false);
+  const tripMenuRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   const counts = countByCategory(spots);
 
@@ -79,6 +81,32 @@ export function MobileLayout({
       setBaseOpen(false);
     }
   }, [planner.hasBase]);
+
+  useEffect(() => {
+    if (!tripMenuOpen) {
+      return;
+    }
+    const onDown = (event: MouseEvent): void => {
+      if (!tripMenuRef.current?.contains(event.target as Node)) {
+        setTripMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [tripMenuOpen]);
+
+  useEffect(() => {
+    if (!userMenuOpen) {
+      return;
+    }
+    const onDown = (event: MouseEvent): void => {
+      if (!userMenuRef.current?.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [userMenuOpen]);
 
   const corridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
   const sectorPreset = sectorPresetOf(settings.sectorDeg);
@@ -128,70 +156,68 @@ export function MobileLayout({
   return (
     <div className="flex h-full flex-col bg-slate-50">
       {/* ------------------------------------------------------------ top bar */}
-      <header className="relative z-[1000] flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-white">
+      <header className="relative z-[1050] flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
           <MapIcon className="h-3.5 w-3.5" />
         </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[12.5px] font-bold leading-tight text-slate-900">
-            {activeTrip?.title ?? t('common.appName')}
-          </p>
-          <p className="truncate text-[10px] leading-tight text-slate-400">
-            {t('format.spotsAndClusters', { spots: spots.length, clusters: clusters.length })}
-          </p>
-        </div>
-        <LanguageSwitcher />
-        <button
-          type="button"
-          onClick={() => setMenuOpen((current) => !current)}
-          aria-label={t('mobile.tripMenuAria')}
-          aria-expanded={menuOpen}
-          className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-1.5"
-        >
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-[10px] font-bold text-white">
-            {initialsOf(user?.displayName ?? user?.email ?? '?')}
-          </span>
-          <ChevronDown className="h-3 w-3 text-slate-400" />
-        </button>
-        {menuOpen ? (
-          <>
-            <button
-              type="button"
-              aria-label={t('common.closeMenu')}
-              onClick={() => setMenuOpen(false)}
-              className="fixed inset-0 z-[1040] cursor-default"
+        <div ref={tripMenuRef} className="relative min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => {
+              setTripMenuOpen((current) => !current);
+              setUserMenuOpen(false);
+            }}
+            aria-label={t('mobile.tripMenuAria')}
+            aria-expanded={tripMenuOpen}
+            className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1 text-left transition hover:bg-slate-100"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12.5px] font-semibold leading-tight text-slate-900">
+                {activeTrip?.title ?? t('common.appName')}
+              </span>
+              <span className="block truncate text-[10px] leading-tight text-slate-500">
+                {t('format.spotsAndClusters', { spots: spots.length, clusters: clusters.length })}
+              </span>
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition ${
+                tripMenuOpen ? 'rotate-180' : ''
+              }`}
             />
-            <div className="absolute inset-x-3 top-full z-[1050] mt-1 max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl thin-scrollbar">
-              {trips.length > 0 ? (
-                <>
-                  <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    {t('mobile.tripsHeading')}
-                  </p>
-                  {trips.map((trip) => (
-                    <button
-                      key={trip.id}
-                      type="button"
-                      onClick={() => {
-                        planner.selectTrip(trip.id);
-                        setMenuOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs transition hover:bg-slate-50 ${
-                        trip.id === activeTrip?.id ? 'font-semibold text-brand-700' : 'text-slate-600'
-                      }`}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{trip.title}</span>
-                      <span className="shrink-0 text-[10px] text-slate-400">
-                        {t('format.spotCount', { count: trip.spots.length })}
-                      </span>
-                    </button>
-                  ))}
-                  <div className="my-1 border-t border-slate-100" />
-                </>
-              ) : null}
+          </button>
+          {tripMenuOpen ? (
+            <div className="absolute left-0 right-0 top-full z-[1050] mt-1 max-h-[70vh] min-w-[230px] overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl thin-scrollbar">
+              <p className="px-3 py-1 text-xs font-semibold text-slate-700">
+                {t('mobile.tripsHeading')}
+              </p>
+              {trips.map((trip) => (
+                <button
+                  key={trip.id}
+                  type="button"
+                  onClick={() => {
+                    planner.selectTrip(trip.id);
+                    setTripMenuOpen(false);
+                  }}
+                  className={`flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs transition ${
+                    trip.id === activeTrip?.id
+                      ? 'bg-brand-50/70 font-semibold text-brand-700'
+                      : 'text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                    {trip.id === activeTrip?.id ? <Check className="h-3.5 w-3.5" /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{trip.title}</span>
+                  <span className="shrink-0 text-[10px] text-slate-500">
+                    {t('format.spotCount', { count: trip.spots.length })}
+                  </span>
+                </button>
+              ))}
+              <div className="my-1 border-t border-slate-100" />
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setTripMenuOpen(false);
                   handlers.onOpenCreateTrip();
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
@@ -203,54 +229,19 @@ export function MobileLayout({
                 type="button"
                 onClick={() => {
                   void planner.seedDalat();
-                  setMenuOpen(false);
+                  setTripMenuOpen(false);
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-brand-700 transition hover:bg-brand-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {t('sidebar.seedDalat')}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void planner.importTrip();
-                  setMenuOpen(false);
-                }}
-                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                {t('sidebar.importJson')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void planner.exportTrip(ExportFormat.JSON);
-                  setMenuOpen(false);
-                }}
-                disabled={!planner.activeTripId}
-                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t('sidebar.exportJson')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void planner.exportTrip(ExportFormat.CSV);
-                  setMenuOpen(false);
-                }}
-                disabled={!planner.activeTripId}
-                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5" />
-                {t('sidebar.exportCsv')}
-              </button>
               {activeTrip ? (
                 <>
                   <button
                     type="button"
                     onClick={() => {
-                      setMenuOpen(false);
+                      setTripMenuOpen(false);
                       handlers.onEditTrip(activeTrip);
                     }}
                     className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
@@ -261,7 +252,7 @@ export function MobileLayout({
                   <button
                     type="button"
                     onClick={() => {
-                      setMenuOpen(false);
+                      setTripMenuOpen(false);
                       setDeleteOpen(true);
                     }}
                     className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50"
@@ -271,14 +262,41 @@ export function MobileLayout({
                   </button>
                 </>
               ) : null}
-              <div className="my-1 border-t border-slate-100" />
+            </div>
+          ) : null}
+        </div>
+        <LanguageSwitcher />
+        <div ref={userMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setUserMenuOpen((current) => !current);
+              setTripMenuOpen(false);
+            }}
+            aria-label={t('sidebar.userMenuAria')}
+            aria-expanded={userMenuOpen}
+            className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-1.5 transition hover:bg-slate-200"
+          >
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-[10px] font-bold text-white">
+              {initialsOf(user?.displayName ?? user?.email ?? '?')}
+            </span>
+            <ChevronDown className="h-3 w-3 text-slate-400" />
+          </button>
+          {userMenuOpen ? (
+            <div className="absolute right-0 top-full z-[1050] mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+              <div className="border-b border-slate-100 px-3 py-2">
+                <p className="truncate text-xs font-semibold text-slate-800">
+                  {user?.displayName ?? t('sidebar.defaultUser')}
+                </p>
+                <p className="truncate text-[11px] text-slate-400">{user?.email ?? ''}</p>
+              </div>
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setUserMenuOpen(false);
                   setAccountOpen(true);
                 }}
-                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
                 <Settings2 className="h-3.5 w-3.5" />
                 {t('sidebar.accountAndPassword')}
@@ -286,17 +304,17 @@ export function MobileLayout({
               <button
                 type="button"
                 onClick={() => {
-                  setMenuOpen(false);
+                  setUserMenuOpen(false);
                   void logout();
                 }}
-                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 {t('sidebar.logout')}
               </button>
             </div>
-          </>
-        ) : null}
+          ) : null}
+        </div>
       </header>
 
       <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
@@ -370,7 +388,7 @@ export function MobileLayout({
                 <MapPin className="h-3.5 w-3.5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-brand-600">
+                <span className="block text-xs font-semibold text-brand-700">
                   {t('startingPoint.label')}
                 </span>
                 <span className="block truncate text-[12px] font-semibold leading-tight text-slate-800">
@@ -418,7 +436,7 @@ export function MobileLayout({
             >
               <Settings2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="block text-xs font-semibold text-slate-700">
                   {t('settings.heading')}
                 </span>
                 <span className="block truncate text-[11.5px] font-semibold leading-tight text-slate-700">
@@ -487,7 +505,9 @@ export function MobileLayout({
                   className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
                     active
                       ? 'bg-ink-900 text-white'
-                      : `bg-white text-slate-500 ring-1 ring-slate-200 ${count === 0 ? 'opacity-60' : ''}`
+                      : count > 0
+                        ? 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                        : 'bg-slate-50 text-slate-400'
                   }`}
                 >
                   {t(filter.labelKey)}
