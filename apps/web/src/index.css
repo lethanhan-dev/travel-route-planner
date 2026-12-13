@@ -130,36 +130,36 @@
 }
 
 .map-pin__base {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px 6px 6px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   border-radius: 9999px;
   background: #7c3aed;
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
   border: 2px solid #ffffff;
-  box-shadow: 0 6px 16px rgba(76, 29, 149, 0.35);
+  box-shadow: 0 4px 14px rgba(76, 29, 149, 0.4);
+  transition: transform 140ms ease;
 }
 
-.map-pin__base-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.22);
-  flex: 0 0 auto;
+.map-pin__base:hover {
+  transform: scale(1.08);
 }
 
-.map-pin__base-label {
-  max-width: 136px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.map-tooltip {
+  padding: 4px 9px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.24);
+}
+
+.map-tooltip::before {
+  border-top-color: rgba(15, 23, 42, 0.92) !important;
 }
 
 .map-popup .leaflet-popup-content-wrapper {

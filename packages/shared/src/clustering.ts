@@ -61,6 +61,24 @@ export function clusterKeyFor(index: number): string {
   return `${CLUSTER_KEY_PREFIX}${index}`;
 }
 
+const COMPASS_DIRECTIONS = [
+  'Bắc',
+  'Đông Bắc',
+  'Đông',
+  'Đông Nam',
+  'Nam',
+  'Tây Nam',
+  'Tây',
+  'Tây Bắc',
+] as const;
+
+/** Maps any bearing into one of the 8 Vietnamese compass directions. */
+export function compassDirectionLabel(bearingDeg: number): string {
+  const bearing = normalizeDeg(Number.isFinite(bearingDeg) ? bearingDeg : 0);
+  const index = Math.floor(((bearing + 22.5) % 360) / 45);
+  return COMPASS_DIRECTIONS[index] ?? COMPASS_DIRECTIONS[0];
+}
+
 /** Deterministic Vietnamese fallback label for an auto-generated cluster key. */
 export function defaultClusterName(clusterKey: string): string {
   if (clusterKey === OUTLIER_CLUSTER_KEY) {
@@ -247,17 +265,36 @@ export function clusterByCorridor(
       spotIds: core,
     });
   }
-  buckets
+  const orderedBuckets = buckets
     .slice()
     .sort(
       (a, b) =>
         bucketMean(a.bearings) - bucketMean(b.bearings) ||
         b.spotIds.length - a.spotIds.length,
-    )
-    .forEach((bucket) => {
-      const key = clusterKeyFor(clusters.filter((c) => c.key !== CORE_CLUSTER_KEY).length + 1);
-      clusters.push({ key, name: defaultClusterName(key), spotIds: bucket.spotIds });
+    );
+  const compassLabels = orderedBuckets.map((bucket) =>
+    compassDirectionLabel(bucketMean(bucket.bearings)),
+  );
+  const labelTotals = new Map<string, number>();
+  for (const label of compassLabels) {
+    labelTotals.set(label, (labelTotals.get(label) ?? 0) + 1);
+  }
+  const labelSeen = new Map<string, number>();
+  orderedBuckets.forEach((bucket, position) => {
+    const label = compassLabels[position] ?? 'Bắc';
+    const total = labelTotals.get(label) ?? 1;
+    const seen = (labelSeen.get(label) ?? 0) + 1;
+    labelSeen.set(label, seen);
+    const suffix = total > 1 ? ` ${seen}` : '';
+    const key = clusterKeyFor(
+      clusters.filter((c) => c.key !== CORE_CLUSTER_KEY).length + 1,
+    );
+    clusters.push({
+      key,
+      name: `Tuyến ${label}${suffix}`,
+      spotIds: bucket.spotIds,
     });
+  });
 
   return finalizeClusters(spots, clusters);
 }

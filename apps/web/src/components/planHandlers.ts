@@ -13,6 +13,10 @@ export interface PlannerHandlers {
   onEditBase: () => void;
   onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onFocusCluster: (clusterKey: string) => void;
+  /** Pans the map to a spot and opens its popup. */
+  onFocusSpot: (spotId: string) => void;
+  /** Opens the "create trip with spots" modal. */
+  onOpenCreateTrip: () => void;
 }
 
 /** Opens a Google Maps URL, surfacing waypoint warnings through the toast. */

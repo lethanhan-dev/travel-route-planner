@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   ClusteringAlgorithm,
   ExportFormat,
@@ -51,21 +51,49 @@ export class TripsService {
 
   async create(user: AuthenticatedUser, dto: CreateTripDto): Promise<Trip> {
     const settings = dto.settings ?? {};
-    const created = await this.prisma.trip.create({
-      data: {
-        userId: user.id,
-        title: dto.title.trim(),
-        description: dto.description?.trim() ?? null,
-        baseName: dto.baseName?.trim() || null,
-        baseLat: dto.base?.lat ?? null,
-        baseLng: dto.base?.lng ?? null,
-        epsKm: settings.epsKm ?? DEFAULT_SETTINGS.epsKm,
-        sectorDeg: settings.sectorDeg ?? DEFAULT_SETTINGS.sectorDeg,
-        coreRadiusKm: settings.coreRadiusKm ?? DEFAULT_SETTINGS.coreRadiusKm,
-        algorithm: settings.algorithm ?? DEFAULT_SETTINGS.algorithm,
-      },
-      include: TRIP_WITH_RELATIONS,
+    const title = dto.title.trim();
+    await this.ensureUniqueTitle(user, title);
+
+    const spots = dto.spots ?? [];
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.create({
+        data: {
+          userId: user.id,
+          title,
+          description: dto.description?.trim() ?? null,
+          baseName: dto.baseName?.trim() || null,
+          baseLat: dto.base?.lat ?? null,
+          baseLng: dto.base?.lng ?? null,
+          epsKm: settings.epsKm ?? DEFAULT_SETTINGS.epsKm,
+          sectorDeg: settings.sectorDeg ?? DEFAULT_SETTINGS.sectorDeg,
+          coreRadiusKm: settings.coreRadiusKm ?? DEFAULT_SETTINGS.coreRadiusKm,
+          algorithm: settings.algorithm ?? DEFAULT_SETTINGS.algorithm,
+        },
+      });
+
+      if (spots.length > 0) {
+        await tx.spot.createMany({
+          data: spots.map((spot, index) => ({
+            tripId: trip.id,
+            name: spot.name.trim(),
+            lat: spot.lat,
+            lng: spot.lng,
+            category: spot.category ?? 'other',
+            notes: spot.notes?.trim() || null,
+            visited: spot.visited ?? false,
+            manualClusterId: spot.manualClusterId?.trim() || null,
+            sortOrder: spot.sortOrder ?? index,
+          })),
+        });
+      }
+
+      return tx.trip.findUniqueOrThrow({
+        where: { id: trip.id },
+        include: TRIP_WITH_RELATIONS,
+      });
     });
+
     return mapTrip(created);
   }
 
@@ -78,7 +106,9 @@ export class TripsService {
 
     const data: Record<string, unknown> = {};
     if (dto.title !== undefined) {
-      data.title = dto.title.trim();
+      const title = dto.title.trim();
+      await this.ensureUniqueTitle(user, title, tripId);
+      data.title = title;
     }
     if (dto.description !== undefined) {
       data.description = dto.description.trim() || null;
@@ -121,7 +151,10 @@ export class TripsService {
 
   /** Creates the Da Lat demo trip: base hotel + 8 real spots in 3 areas. */
   async seedDalat(user: AuthenticatedUser, dto: SeedDalatDto = {}): Promise<Trip> {
-    const title = dto.title?.trim() || 'Đà Lạt 2N1Đ';
+    const title = await this.nextAvailableTitle(
+      user,
+      dto.title?.trim() || 'Đà Lạt 2N1Đ',
+    );
 
     const created = await this.prisma.$transaction(async (tx) => {
       const trip = await tx.trip.create({
@@ -148,7 +181,6 @@ export class TripsService {
           lng: spot.lng,
           category: spot.category,
           notes: spot.notes,
-          manualClusterId: spot.manualClusterId,
           sortOrder: index,
         })),
       });
@@ -219,12 +251,13 @@ export class TripsService {
     const settings = payload.settings ?? {};
     const spots = payload.spots ?? [];
     const clusterMeta = payload.clusterMeta ?? [];
+    const title = await this.nextAvailableTitle(user, payload.title.trim());
 
     const created = await this.prisma.$transaction(async (tx) => {
       const trip = await tx.trip.create({
         data: {
           userId: user.id,
-          title: payload.title.trim(),
+          title,
           description: payload.description?.trim() ?? null,
           baseName: payload.baseName?.trim() || null,
           baseLat: payload.base?.lat ?? payload.baseLat ?? null,
@@ -273,6 +306,45 @@ export class TripsService {
     });
 
     return mapTrip(created);
+  }
+
+  /** Rejects a title already used by another trip of the same user (`409`). */
+  private async ensureUniqueTitle(
+    user: AuthenticatedUser,
+    title: string,
+    excludeTripId?: string,
+  ): Promise<void> {
+    const clash = await this.prisma.trip.findFirst({
+      where: {
+        userId: user.id,
+        title: { equals: title, mode: 'insensitive' },
+        ...(excludeTripId ? { id: { not: excludeTripId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (clash) {
+      throw new ConflictException(MessageCode.TRIP_DUPLICATE_TITLE);
+    }
+  }
+
+  /** Appends ` (2)`, ` (3)`, ... until the title is free for this user. */
+  private async nextAvailableTitle(
+    user: AuthenticatedUser,
+    baseTitle: string,
+  ): Promise<string> {
+    const existing = await this.prisma.trip.findMany({
+      where: { userId: user.id },
+      select: { title: true },
+    });
+    const taken = new Set(existing.map((trip) => trip.title.trim().toLowerCase()));
+    if (!taken.has(baseTitle.toLowerCase())) {
+      return baseTitle;
+    }
+    let suffix = 2;
+    while (taken.has(`${baseTitle} (${suffix})`.toLowerCase())) {
+      suffix += 1;
+    }
+    return `${baseTitle} (${suffix})`;
   }
 
   /** Ownership-scoped lookup; cross-user access surfaces as `404`. */

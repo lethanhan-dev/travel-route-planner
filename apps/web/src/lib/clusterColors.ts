@@ -18,6 +18,8 @@ export const CLUSTER_PALETTE = [
 export const OUTLIER_COLOR = '#64748B';
 /** Purple reserved for the trip base / hotel marker. */
 export const BASE_COLOR = '#7C3AED';
+/** Deep violet used by the corridor `core` cluster (distinct from `cluster-1` teal). */
+export const CORE_COLOR = '#6D28D9';
 
 export interface ClusterTone {
   /** Solid stroke / marker fill. */
@@ -57,6 +59,9 @@ export function colorForKey(key: string): string {
   if (key === OUTLIER_CLUSTER_KEY) {
     return OUTLIER_COLOR;
   }
+  if (key === CORE_CLUSTER_KEY) {
+    return CORE_COLOR;
+  }
   const index = clusterIndexForKey(key);
   if (index === null) {
     return OUTLIER_COLOR;
@@ -83,8 +88,11 @@ export function clusterIndexForKey(key: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** Small ordinal badge rendered on markers: `core` → `0`, `cluster-n` → `n`. */
+/** Small ordinal badge rendered on markers: `cluster-n` → `n`, `core` → `★`. */
 export function clusterBadgeLabel(key: string, fallbackIndex: number): string {
+  if (key === CORE_CLUSTER_KEY) {
+    return '★';
+  }
   const index = clusterIndexForKey(key);
   if (index === null) {
     return '?';

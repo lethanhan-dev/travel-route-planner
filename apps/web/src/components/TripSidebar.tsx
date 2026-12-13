@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Building2,
   ChevronDown,
+  Crosshair,
   Download,
   LogOut,
   Map as MapIcon,
-  Pencil,
+  MapPin,
   Plus,
   Settings2,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ExportFormat } from '@travel-planner/shared';
+import { ExportFormat, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
+import { translateMessage } from '../i18n';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatKm, initialsOf } from '../lib/format';
+import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { AccountModal } from './AccountModal';
 import { ClusterCard } from './ClusterCard';
 import { ClusterSettings } from './ClusterSettings';
@@ -37,23 +39,35 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
   const [userMenu, setUserMenu] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [tripMenu, setTripMenu] = useState(false);
-  const [creatingTrip, setCreatingTrip] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [locating, setLocating] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+  const tripMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!userMenu && !tripMenu) {
+    if (!userMenu) {
       return;
     }
     const onDown = (event: MouseEvent): void => {
-      if (!menuRef.current?.contains(event.target as Node)) {
+      if (!userMenuRef.current?.contains(event.target as Node)) {
         setUserMenu(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [userMenu]);
+
+  useEffect(() => {
+    if (!tripMenu) {
+      return;
+    }
+    const onDown = (event: MouseEvent): void => {
+      if (!tripMenuRef.current?.contains(event.target as Node)) {
         setTripMenu(false);
       }
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [userMenu, tripMenu]);
+  }, [tripMenu]);
 
   const counts = countByCategory(spots);
   const totalKm = clusters.reduce(
@@ -61,16 +75,20 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
     0,
   );
 
-  const submitTrip = (): void => {
-    const trimmed = newTitle.trim();
-    if (trimmed.length === 0) {
-      setCreatingTrip(false);
-      return;
+  const useCurrentLocation = async (): Promise<void> => {
+    setLocating(true);
+    try {
+      const point: GeoPoint = await requestCurrentLocation();
+      await planner.updateBase({ name: t('startingPoint.gpsName'), lat: point.lat, lng: point.lng });
+    } catch (caught) {
+      const message =
+        caught instanceof GeolocationError
+          ? translateMessage(caught.code)
+          : translateMessage(MessageCode.GEO_LOCATION_UNAVAILABLE);
+      planner.notify(message, 'error');
+    } finally {
+      setLocating(false);
     }
-    void planner.createTrip(trimmed);
-    setNewTitle('');
-    setCreatingTrip(false);
-    setTripMenu(false);
   };
 
   return (
@@ -89,7 +107,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           </p>
         </div>
         <LanguageSwitcher />
-        <div ref={menuRef} className="relative">
+        <div ref={userMenuRef} className="relative">
           <button
             type="button"
             onClick={() => setUserMenu((current) => !current)}
@@ -140,7 +158,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
       {/* ---------------------------------------------------- trip + base */}
       <div className="space-y-2 border-b border-slate-100 px-4 py-3">
         <div className="flex items-center gap-1.5">
-          <div className="relative min-w-0 flex-1">
+          <div ref={tripMenuRef} className="relative min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setTripMenu((current) => !current)}
@@ -180,44 +198,17 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                   </button>
                 ))}
                 <div className="my-1 border-t border-slate-100" />
-                {creatingTrip ? (
-                  <div className="flex items-center gap-1 px-2 py-1">
-                    <input
-                      autoFocus
-                      value={newTitle}
-                      maxLength={120}
-                      placeholder={t('sidebar.newTripPlaceholder')}
-                      onChange={(event) => setNewTitle(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          submitTrip();
-                        }
-                        if (event.key === 'Escape') {
-                          setCreatingTrip(false);
-                          setNewTitle('');
-                        }
-                      }}
-                      className="min-w-0 flex-1 rounded-lg border border-brand-400 px-2 py-1 text-xs focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={submitTrip}
-                      className="rounded-lg bg-brand-600 px-2 py-1 text-[11px] font-semibold text-white"
-                    >
-                      {t('common.create')}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setCreatingTrip(true)}
-                    className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {t('sidebar.newTrip')}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTripMenu(false);
+                    handlers.onOpenCreateTrip();
+                  }}
+                  className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t('sidebar.newTrip')}
+                </button>
                 {activeTrip ? (
                   <button
                     type="button"
@@ -246,33 +237,47 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           </button>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-violet-100 bg-violet-50/60 px-2.5 py-2">
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white">
-            <Building2 className="h-3.5 w-3.5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="text-[9.5px] font-semibold uppercase tracking-wider text-violet-500">
-              {t('common.base')}
-            </p>
-            <p className="truncate text-[12px] font-semibold leading-tight text-slate-800">
-              {activeTrip?.baseName ?? (planner.hasBase ? t('common.hotel') : t('common.noBaseSet'))}
-            </p>
+        <div className="rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
+              <MapPin className="h-3.5 w-3.5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[9.5px] font-semibold uppercase tracking-wider text-brand-600">
+                {t('startingPoint.label')}
+              </p>
+              <p className="truncate text-[12px] font-semibold leading-tight text-slate-800">
+                {activeTrip?.baseName ?? (planner.hasBase ? t('common.hotel') : t('startingPoint.empty'))}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handlers.onEditBase}
-            disabled={!planner.activeTripId}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-violet-700 shadow-sm transition hover:bg-violet-100 disabled:opacity-50"
-          >
-            <Pencil className="h-3 w-3" />
-            {t('common.change')}
-          </button>
+          <div className="mt-2 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void useCurrentLocation()}
+              disabled={!planner.activeTripId || locating || planner.saving}
+              title={t('startingPoint.useGpsTitle')}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 disabled:opacity-50"
+            >
+              {locating ? <Spinner className="h-3 w-3" /> : <Crosshair className="h-3 w-3" />}
+              {t('startingPoint.useGps')}
+            </button>
+            <button
+              type="button"
+              onClick={handlers.onEditBase}
+              disabled={!planner.activeTripId}
+              title={t('startingPoint.chooseTitle')}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 shadow-sm transition hover:bg-brand-100 disabled:opacity-50"
+            >
+              <MapPin className="h-3 w-3" />
+              {t('startingPoint.choose')}
+            </button>
+          </div>
         </div>
 
         <Omnibox
           client={planner.client}
           base={planner.base}
-          hotkey
           onPick={handlers.onCreateSpotFromPick}
           onCreate={handlers.onCreateSpot}
           onError={(message) => planner.notify(message, 'error')}
@@ -303,7 +308,12 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
           })}
         </div>
 
-        <ClusterSettings settings={settings} onChange={planner.setSettings} />
+        <ClusterSettings
+          settings={settings}
+          onChange={planner.setSettings}
+          hasManualClusters={planner.hasManualClusters}
+          onClearManualClusters={() => void planner.clearManualClusters()}
+        />
       </div>
 
       {/* --------------------------------------------------------- clusters */}
@@ -337,6 +347,7 @@ export function TripSidebar({ planner, handlers }: TripSidebarProps): React.JSX.
                 onEditSpot={handlers.onEditSpot}
                 onOpenMaps={handlers.onOpenMaps}
                 onFocusCluster={handlers.onFocusCluster}
+                onFocusSpot={handlers.onFocusSpot}
               />
             ))}
           </div>

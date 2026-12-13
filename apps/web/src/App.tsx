@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import type { Spot } from '@travel-planner/shared';
@@ -6,10 +6,11 @@ import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { AuthView } from './components/AuthView';
-import { MapView } from './components/MapView';
+import { MapView, type MapFocusSpot } from './components/MapView';
 import { MobileLayout } from './components/MobileLayout';
 import { TripSidebar } from './components/TripSidebar';
 import { SpotModal, type SpotModalMode } from './components/SpotModal';
+import { CreateTripModal } from './components/CreateTripModal';
 import { ToastBanner, Spinner } from './components/common';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
@@ -50,11 +51,20 @@ export function App(): React.JSX.Element {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
   const [modal, setModal] = useState<ModalState>(CLOSED_MODAL);
+  const [createTripOpen, setCreateTripOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
   const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
+  const [focusSpot, setFocusSpot] = useState<MapFocusSpot | null>(null);
+  const focusSeqRef = useRef(0);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
+
+  const handleFocusSpot = useCallback((spotId: string) => {
+    focusSeqRef.current += 1;
+    setFocusSpot({ spotId, seq: focusSeqRef.current });
+  }, []);
 
   const { toast, dismissToast } = planner;
 
@@ -94,11 +104,23 @@ export function App(): React.JSX.Element {
         }
       },
       onFocusCluster: (clusterKey) => {
+        setFocusSpot(null);
         setSelectedClusterKey(clusterKey);
         setFocusClusterKey(clusterKey);
       },
+      onFocusSpot: (spotId) => {
+        const owner = planner.clusters.find((candidate) => candidate.spotIds.includes(spotId));
+        if (owner) {
+          setSelectedClusterKey(owner.key);
+        }
+        setFocusClusterKey(null);
+        handleFocusSpot(spotId);
+        setMobileSheetOpen(false);
+        setMobileTab('map');
+      },
+      onOpenCreateTrip: () => setCreateTripOpen(true),
     }),
-    [planner],
+    [planner, handleFocusSpot],
   );
 
   if (status === 'loading') {
@@ -122,6 +144,7 @@ export function App(): React.JSX.Element {
       onRequestCreateAt={handlers.onCreateSpotAt}
       onSelectCluster={(clusterKey) => setSelectedClusterKey(clusterKey)}
       focusClusterKey={focusClusterKey}
+      focusSpot={focusSpot}
     />
   );
 
@@ -140,6 +163,8 @@ export function App(): React.JSX.Element {
           onTabChange={setMobileTab}
           selectedClusterKey={selectedClusterKey}
           onSelectCluster={setSelectedClusterKey}
+          sheetOpen={mobileSheetOpen}
+          onSheetOpenChange={setMobileSheetOpen}
           map={map}
         />
       )}
@@ -170,6 +195,18 @@ export function App(): React.JSX.Element {
         onUpdate={planner.updateSpotById}
         onSaveBase={planner.updateBase}
         onDelete={planner.deleteSpotById}
+      />
+
+      <CreateTripModal
+        open={createTripOpen}
+        client={planner.client}
+        onClose={() => setCreateTripOpen(false)}
+        onCreate={planner.createTrip}
+        onCreated={(trip) => {
+          setCreateTripOpen(false);
+          planner.selectTrip(trip.id);
+        }}
+        layout={isDesktop ? 'desktop' : 'mobile'}
       />
     </div>
   );

@@ -370,12 +370,12 @@ describe('Travel Route Planner API (e2e)', () => {
 
     // Rename cluster
     const renameRes = await request(app.getHttpServer())
-      .put(`/trips/${trip.id}/clusters/trung-tam`)
+      .put(`/trips/${trip.id}/clusters/cluster-1`)
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ customName: 'Trung tâm (Ngày 1)' })
       .expect(200);
     expect(renameRes.body).toEqual({
-      clusterKey: 'trung-tam',
+      clusterKey: 'cluster-1',
       customName: 'Trung tâm (Ngày 1)',
     });
 
@@ -415,14 +415,63 @@ describe('Travel Route Planner API (e2e)', () => {
       .expect(201);
     const imported = importRes.body as {
       id: string;
+      title: string;
       baseName: string | null;
       baseLat: number | null;
       spots: Array<{ visited: boolean }>;
     };
     expect(imported.id).not.toBe(trip.id);
+    expect(imported.title).toBe('Đà Lạt 3N2Đ (2)');
     expect(imported.baseName).toBe('Khách sạn: Chợ Đà Lạt');
     expect(imported.baseLat).toBe(11.9404);
     expect(imported.spots.some((spot) => spot.visited)).toBe(true);
+  });
+
+  it('creates a trip with spots atomically and rejects duplicate titles', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        title: 'Trip có sẵn điểm',
+        base: { lat: 11.9404, lng: 108.4419 },
+        baseName: 'Khách sạn trung tâm',
+        spots: [
+          { name: 'Quán cà phê A', lat: 11.9428, lng: 108.4374, category: 'cafe' },
+          { name: 'Điểm ngắm cảnh B', lat: 11.95, lng: 108.45, category: 'landmark' },
+        ],
+      })
+      .expect(201);
+
+    const created = createRes.body as {
+      id: string;
+      title: string;
+      baseName: string | null;
+      spots: Array<{ name: string; sortOrder: number; category: string }>;
+    };
+    expect(created.title).toBe('Trip có sẵn điểm');
+    expect(created.baseName).toBe('Khách sạn trung tâm');
+    expect(created.spots).toHaveLength(2);
+    expect(created.spots.map((spot) => spot.sortOrder)).toEqual([0, 1]);
+    expect(created.spots[0]?.name).toBe('Quán cà phê A');
+    expect(created.spots[0]?.category).toBe('cafe');
+
+    const duplicateRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'trip có sẵn điểm' })
+      .expect(409);
+    expect((duplicateRes.body as { message: string }).message).toBe(
+      MessageCode.TRIP_DUPLICATE_TITLE,
+    );
+
+    const renameRes = await request(app.getHttpServer())
+      .patch(`/trips/${created.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'Đà Lạt 3N2Đ' })
+      .expect(409);
+    expect((renameRes.body as { message: string }).message).toBe(
+      MessageCode.TRIP_DUPLICATE_TITLE,
+    );
   });
 
   it('blocks SSRF URLs on POST /geo/resolve-link', async () => {

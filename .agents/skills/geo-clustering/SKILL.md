@@ -21,8 +21,8 @@ description: Use when implementing or modifying geospatial math, DBSCAN or corri
     - Group unclustered singletons into a single `"outliers"` cluster labeled `"Điểm lẻ"` (never drop spots).
   - **Corridor mode (`clusterByCorridor(spots, base, sectorDeg, coreRadiusKm)`):**
     - Default `sectorDeg = 30`, `coreRadiusKm = Math.min(epsKm, 1.5)`.
-    - Spots within `coreRadiusKm` of `base` go into `"core"` (`"Gần khách sạn"`).
-    - Outer spots are grouped by circular bearing from `base` using `angularDiffDeg` against cluster seed/mean angle within `sectorDeg`.
+    - Spots within `coreRadiusKm` of `base` go into `"core"` (`"Gần điểm xuất phát"`).
+    - Outer spots are grouped by circular bearing from `base` using `angularDiffDeg` against cluster seed/mean angle within `sectorDeg`; each bucket is named `Tuyến <compass>` via `compassDirectionLabel` (suffixed `1`/`2` on label collisions).
   - **Manual override & naming:**
     - Respect `spot.manualClusterId` after auto-clustering (overrides the computed key).
     - Resolve display names from `ClusterMeta` (`clusterKey -> customName`) with deterministic Vietnamese fallback labels.

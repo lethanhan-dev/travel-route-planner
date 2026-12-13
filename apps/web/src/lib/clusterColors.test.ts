@@ -3,6 +3,7 @@ import { CORE_CLUSTER_KEY, OUTLIER_CLUSTER_KEY, type Cluster } from '@travel-pla
 import {
   BASE_COLOR,
   CLUSTER_PALETTE,
+  CORE_COLOR,
   OUTLIER_COLOR,
   baseTone,
   categoryColor,
@@ -53,8 +54,15 @@ describe('cluster palette', () => {
 
   it('renders badge labels from the key and falls back to the position', () => {
     expect(clusterBadgeLabel('cluster-3', 1)).toBe('3');
-    expect(clusterBadgeLabel(CORE_CLUSTER_KEY, 1)).toBe('1');
+    expect(clusterBadgeLabel(CORE_CLUSTER_KEY, 1)).toBe('★');
     expect(clusterBadgeLabel(OUTLIER_CLUSTER_KEY, 4)).toBe('?');
+  });
+
+  it('gives the corridor core cluster its own violet tone', () => {
+    expect(CORE_COLOR).toBe('#6D28D9');
+    expect(colorForKey(CORE_CLUSTER_KEY)).toBe(CORE_COLOR);
+    expect(colorForKey(CORE_CLUSTER_KEY)).not.toBe(colorForKey('cluster-1'));
+    expect(toneForKey(CORE_CLUSTER_KEY).color).toBe(CORE_COLOR);
   });
 
   it('produces rgba() strings for the soft tone', () => {

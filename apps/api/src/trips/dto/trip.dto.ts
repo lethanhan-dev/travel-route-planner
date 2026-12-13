@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -54,6 +55,46 @@ export class TripSettingsDto {
   coreRadiusKm?: number;
 }
 
+export class SpotInputDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  name!: string;
+
+  @IsLatitude()
+  @Type(() => Number)
+  lat!: number;
+
+  @IsLongitude()
+  @Type(() => Number)
+  lng!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  visited?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  manualClusterId?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Type(() => Number)
+  sortOrder?: number;
+}
+
 export class CreateTripDto {
   @IsString()
   @MinLength(1)
@@ -74,6 +115,13 @@ export class CreateTripDto {
   @ValidateNested()
   @Type(() => GeoPointDto)
   base?: GeoPointDto;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => SpotInputDto)
+  spots?: SpotInputDto[];
 
   @IsOptional()
   @ValidateNested()
@@ -115,46 +163,6 @@ export class SeedDalatDto {
   @MinLength(1)
   @MaxLength(120)
   title?: string;
-}
-
-export class SpotInputDto {
-  @IsString()
-  @MinLength(1)
-  @MaxLength(160)
-  name!: string;
-
-  @IsLatitude()
-  @Type(() => Number)
-  lat!: number;
-
-  @IsLongitude()
-  @Type(() => Number)
-  lng!: number;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  category?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(1000)
-  notes?: string | null;
-
-  @IsOptional()
-  @IsBoolean()
-  visited?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(60)
-  manualClusterId?: string | null;
-
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Type(() => Number)
-  sortOrder?: number;
 }
 
 export class ClusterMetaInputDto {

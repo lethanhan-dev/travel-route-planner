@@ -1,15 +1,27 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Check,
+  ChevronDown,
+  Crosshair,
   Loader2,
   MapPin,
   Search,
   Trash2,
 } from 'lucide-react';
-import { SpotCategory, parseMapLink, type GeoSearchResult, type Spot } from '@travel-planner/shared';
+import {
+  MessageCode,
+  SpotCategory,
+  parseMapLink,
+  type GeoPoint,
+  type GeoSearchResult,
+  type Spot,
+} from '@travel-planner/shared';
 import type { ApiClient } from '../lib/api';
 import { describeApiError } from '../lib/api';
 import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
+import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
+import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
 import type { BaseDraft, SpotDraft } from '../hooks/useTripPlanner';
 
@@ -108,6 +120,10 @@ export function SpotModal({
   const [results, setResults] = useState<GeoSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);
+  const [showManual, setShowManual] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  const pickedFromMap = mode === 'create' && initialPoint !== null;
 
   useEffect(() => {
     if (!open) {
@@ -116,6 +132,7 @@ export function SpotModal({
     setError(null);
     setQuery('');
     setResults([]);
+    setShowManual(false);
     if (mode === 'base') {
       setForm(toBaseForm(baseName, base));
       return;
@@ -126,6 +143,28 @@ export function SpotModal({
     }
     setForm(toForm(spot));
   }, [open, mode, spot, baseName, base, initialPoint, initialName]);
+
+  const useCurrentLocation = async (): Promise<void> => {
+    setLocating(true);
+    setError(null);
+    try {
+      const point: GeoPoint = await requestCurrentLocation();
+      setForm((current) => ({
+        ...current,
+        lat: String(point.lat),
+        lng: String(point.lng),
+        name: mode === 'base' ? t('startingPoint.gpsName') : current.name,
+      }));
+    } catch (caught) {
+      setError(
+        caught instanceof GeolocationError
+          ? translateMessage(caught.code)
+          : translateMessage(MessageCode.GEO_LOCATION_UNAVAILABLE),
+      );
+    } finally {
+      setLocating(false);
+    }
+  };
 
   useEffect(() => {
     if (!open || query.trim().length < 2) {
@@ -210,7 +249,8 @@ export function SpotModal({
   const applyResult = (result: GeoSearchResult): void => {
     setForm((current) => ({
       ...current,
-      name: current.name.trim().length > 0 ? current.name : result.name,
+      // Base picks always adopt the searched name; a spot keeps what the user typed.
+      name: mode === 'base' || current.name.trim().length === 0 ? result.name : current.name,
       lat: String(result.lat),
       lng: String(result.lng),
     }));
@@ -379,31 +419,88 @@ export function SpotModal({
         </label>
 
         <div className="grid grid-cols-2 gap-2">
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.latLabel')}</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              required
-              value={form.lat}
-              onChange={(event) => setForm((current) => ({ ...current, lat: event.currentTarget.value }))}
-              placeholder="11.9404"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.lngLabel')}</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              required
-              value={form.lng}
-              onChange={(event) => setForm((current) => ({ ...current, lng: event.currentTarget.value }))}
-              placeholder="108.4419"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
-            />
-          </label>
+          <button
+            type="button"
+            onClick={() => void useCurrentLocation()}
+            disabled={locating}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crosshair className="h-3.5 w-3.5" />}
+            {t('startingPoint.useGps')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowManual((current) => !current)}
+            aria-expanded={showManual}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50"
+          >
+            <ChevronDown className={`h-3.5 w-3.5 transition ${showManual ? 'rotate-180' : ''}`} />
+            {t('spotModal.manualCoordsToggle')}
+          </button>
         </div>
+
+        {showManual ? (
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.latLabel')}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                required
+                value={form.lat}
+                onChange={(event) => setForm((current) => ({ ...current, lat: event.currentTarget.value }))}
+                placeholder="11.9404"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-400">{t('spotModal.lngLabel')}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                required
+                value={form.lng}
+                onChange={(event) => setForm((current) => ({ ...current, lng: event.currentTarget.value }))}
+                placeholder="108.4419"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm tabular-nums text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/15"
+              />
+            </label>
+          </div>
+        ) : (
+          <div
+            className={`flex items-center gap-2 rounded-xl px-3 py-2 ring-1 ${
+              validCoordinates
+                ? 'bg-emerald-50 ring-emerald-100'
+                : 'bg-slate-50 ring-slate-200'
+            }`}
+          >
+            {validCoordinates ? (
+              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            ) : (
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            )}
+            <p
+              className={`min-w-0 flex-1 truncate text-[11.5px] font-semibold ${
+                validCoordinates ? 'text-emerald-700' : 'text-slate-600'
+              }`}
+            >
+              {validCoordinates
+                ? t(pickedFromMap ? 'spotModal.pickedFromMap' : 'spotModal.coordsReady')
+                : t('spotModal.noCoordsYet')}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowManual(true)}
+              className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold underline underline-offset-2 transition ${
+                validCoordinates
+                  ? 'text-emerald-700 decoration-emerald-300 hover:text-emerald-800'
+                  : 'text-slate-600 decoration-slate-300 hover:text-slate-800'
+              }`}
+            >
+              {t('common.edit')}
+            </button>
+          </div>
+        )}
 
         {mode !== 'base' ? (
           <div>

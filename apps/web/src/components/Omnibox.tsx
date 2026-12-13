@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, MapPin, Plus, Search } from 'lucide-react';
 import { parseMapLink, type GeoPoint, type GeoSearchResult } from '@travel-planner/shared';
@@ -20,21 +20,7 @@ export interface OmniboxProps {
   onCreate?: () => void;
   onError?: (message: string) => void;
   placeholder?: string;
-  /** Bind the global ⌘K / Ctrl+K shortcut to this input. */
-  hotkey?: boolean;
   className?: string;
-}
-
-function isMacPlatform(): boolean {
-  if (typeof navigator === 'undefined') {
-    return false;
-  }
-  return /mac|iphone|ipad/i.test(navigator.platform);
-}
-
-/** Human readable shortcut hint for the current platform. */
-export function hotkeyHint(): string {
-  return isMacPlatform() ? '⌘K' : 'Ctrl+K';
 }
 
 function resultKey(result: GeoSearchResult, index: number): string {
@@ -48,7 +34,6 @@ export function Omnibox({
   onCreate,
   onError,
   placeholder,
-  hotkey = false,
   className = '',
 }: OmniboxProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -58,24 +43,6 @@ export function Omnibox({
   const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const shortcut = useMemo(hotkeyHint, []);
-
-  useEffect(() => {
-    if (!hotkey) {
-      return;
-    }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) {
-        return;
-      }
-      event.preventDefault();
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hotkey]);
 
   const report = useCallback(
     (message: string) => {
@@ -212,17 +179,11 @@ export function Omnibox({
             }}
             placeholder={resolvedPlaceholder}
             aria-label={resolvedPlaceholder}
-            className={`w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2 pl-9 ${
-              hotkey ? 'pr-14' : 'pr-9'
-            } text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/15`}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2 pl-9 pr-9 text-[13px] text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/15"
           />
           <span className="pointer-events-none absolute right-2.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-600" />
-            ) : hotkey ? (
-              <kbd className="hidden rounded border border-slate-200 bg-white px-1 py-0.5 text-[10px] font-semibold text-slate-400 md:inline-block">
-                {shortcut}
-              </kbd>
             ) : null}
           </span>
         </div>

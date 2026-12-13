@@ -123,6 +123,8 @@ export interface SliderProps {
   max: number;
   step: number;
   suffix?: string;
+  /** Short helper line rendered under the track. */
+  hint?: string;
   onChange: (value: number) => void;
 }
 
@@ -133,6 +135,7 @@ export function Slider({
   max,
   step,
   suffix = '',
+  hint,
   onChange,
 }: SliderProps): React.JSX.Element {
   return (
@@ -153,6 +156,7 @@ export function Slider({
         onChange={(event) => onChange(Number(event.currentTarget.value))}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-brand-600"
       />
+      {hint ? <span className="mt-1 block text-[11px] leading-snug text-slate-400">{hint}</span> : null}
     </label>
   );
 }

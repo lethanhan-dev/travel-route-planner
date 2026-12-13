@@ -1,9 +1,19 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import L from 'leaflet';
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet';
-import { Building2, ExternalLink, MapPin, Pencil } from 'lucide-react';
-import type { Cluster, RoutePlan, Spot } from '@travel-planner/shared';
+import {
+  Circle,
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  TileLayer,
+  Tooltip,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
+import { Building2, ExternalLink, Eye, EyeOff, MapPin, Pencil } from 'lucide-react';
+import { ClusteringAlgorithm, type Cluster, type RoutePlan, type Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { i18n } from '../i18n';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
@@ -18,19 +28,9 @@ const OSM_ATTRIBUTION =
 const DEFAULT_CENTER: L.LatLngTuple = [11.9404, 108.4419];
 const DEFAULT_ZOOM = 13;
 
-const BASE_PILL_WIDTH = 190;
-const BASE_PILL_HEIGHT = 36;
+const BASE_PIN_SIZE = 32;
 
 const STRAIGHT_DASH = '9 8';
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function googleMapsSpotUrl(spot: Spot): string {
   return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
@@ -38,20 +38,20 @@ function googleMapsSpotUrl(spot: Spot): string {
 
 /* ------------------------------------------------------------------ icons */
 
-function buildBaseIcon(label: string): L.DivIcon {
+/** Compact 32×32 base pin; the label is shown through a Leaflet tooltip. */
+function buildBaseIcon(): L.DivIcon {
   const color = baseTone().color;
   return L.divIcon({
     className: 'map-pin',
     html:
       `<div class="map-pin__base" style="background:${color}">` +
-      '<span class="map-pin__base-icon"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" ' +
       'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg></span>' +
-      `<span class="map-pin__base-label">${escapeHtml(label)}</span>` +
+      '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>' +
       '</div>',
-    iconSize: [BASE_PILL_WIDTH, BASE_PILL_HEIGHT],
-    iconAnchor: [BASE_PILL_WIDTH / 2, BASE_PILL_HEIGHT / 2],
-    popupAnchor: [0, -(BASE_PILL_HEIGHT / 2)],
+    iconSize: [BASE_PIN_SIZE, BASE_PIN_SIZE],
+    iconAnchor: [BASE_PIN_SIZE / 2, BASE_PIN_SIZE / 2],
+    popupAnchor: [0, -(BASE_PIN_SIZE / 2)],
   });
 }
 
@@ -92,17 +92,32 @@ function MapViewport({
   points,
   focusLat,
   focusLng,
+  focusSeq,
+  focusZoom,
+  focusedSpotId,
+  getMarker,
 }: {
   fitKey: string;
   points: L.LatLngTuple[];
   focusLat: number | null;
   focusLng: number | null;
+  focusSeq: number;
+  focusZoom: number;
+  focusedSpotId: string | null;
+  getMarker: (spotId: string) => L.Marker | null;
 }): null {
   const map = useMap();
   const pointsRef = useRef(points);
   pointsRef.current = points;
+  const getMarkerRef = useRef(getMarker);
+  getMarkerRef.current = getMarker;
+  const skipInitialFitRef = useRef(focusLat !== null && focusLng !== null);
 
   useEffect(() => {
+    if (skipInitialFitRef.current) {
+      skipInitialFitRef.current = false;
+      return;
+    }
     const current = pointsRef.current;
     const first = current[0];
     if (!first) {
@@ -120,13 +135,38 @@ function MapViewport({
     if (focusLat === null || focusLng === null) {
       return;
     }
-    map.flyTo([focusLat, focusLng], Math.max(map.getZoom(), 14), { duration: 0.6 });
-  }, [focusLat, focusLng, map]);
+    map.stop();
+    map.flyTo([focusLat, focusLng], Math.max(map.getZoom(), focusZoom), { duration: 0.45 });
+    if (!focusedSpotId) {
+      return;
+    }
+    let opened = false;
+    const openMarkerPopup = (): void => {
+      if (opened) {
+        return;
+      }
+      opened = true;
+      getMarkerRef.current(focusedSpotId)?.openPopup();
+    };
+    map.once('moveend', openMarkerPopup);
+    const fallbackTimer = window.setTimeout(openMarkerPopup, 520);
+    return () => {
+      map.off('moveend', openMarkerPopup);
+      window.clearTimeout(fallbackTimer);
+    };
+    // `focusSeq` lets a repeated request for the same target re-run the fly.
+  }, [focusLat, focusLng, focusSeq, focusZoom, focusedSpotId, map]);
 
   return null;
 }
 
 /* ------------------------------------------------------------------- view */
+
+export interface MapFocusSpot {
+  spotId: string;
+  /** Bumped on every request so repeated clicks re-focus the same spot. */
+  seq: number;
+}
 
 export interface MapViewProps {
   planner: TripPlanner;
@@ -134,6 +174,8 @@ export interface MapViewProps {
   onRequestCreateAt: (lat: number, lng: number) => void;
   onSelectCluster?: (clusterKey: string) => void;
   focusClusterKey?: string | null;
+  /** Spot the sidebar asked to reveal on the map. */
+  focusSpot?: MapFocusSpot | null;
   className?: string;
 }
 
@@ -143,15 +185,17 @@ export function MapView({
   onRequestCreateAt,
   onSelectCluster,
   focusClusterKey = null,
+  focusSpot = null,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
   const { base, activeTrip, clusters, settings, routeMode, pinsEnabled } = planner;
+  const [showBase, setShowBase] = useState(true);
+  const markerRefs = useRef(new Map<string, L.Marker | null>());
 
-  const baseIcon = useMemo(
-    () => buildBaseIcon(activeTrip?.baseName ?? t('common.base')),
-    [activeTrip?.baseName, t],
-  );
+  const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+
+  const baseIcon = useMemo(() => buildBaseIcon(), []);
 
   const orderedByCluster = useMemo(() => {
     const map = new Map<string, Spot[]>();
@@ -186,7 +230,15 @@ export function MapView({
 
   const fitKey = `${activeTrip?.id ?? 'none'}|${settings.algorithm}|${fitPoints.length}`;
 
+  const focusedSpot = useMemo(
+    () => (focusSpot ? planner.spotById.get(focusSpot.spotId) ?? null : null),
+    [focusSpot, planner.spotById],
+  );
+
   const focusPoint = useMemo(() => {
+    if (focusedSpot) {
+      return { lat: focusedSpot.lat, lng: focusedSpot.lng };
+    }
     if (!focusClusterKey) {
       return null;
     }
@@ -199,7 +251,10 @@ export function MapView({
     }
     const firstSpot = firstSpotOf(cluster, planner);
     return firstSpot ? { lat: firstSpot.lat, lng: firstSpot.lng } : null;
-  }, [focusClusterKey, clusters, planner]);
+  }, [focusedSpot, focusClusterKey, clusters, planner]);
+
+  const focusSeq = focusSpot?.seq ?? 0;
+  const focusZoom = focusedSpot ? 16 : 14;
 
   const polylines = useMemo(
     () =>
@@ -234,7 +289,27 @@ export function MapView({
           points={fitPoints}
           focusLat={focusPoint?.lat ?? null}
           focusLng={focusPoint?.lng ?? null}
+          focusSeq={focusSeq}
+          focusZoom={focusZoom}
+          focusedSpotId={focusedSpot?.id ?? null}
+          getMarker={(spotId) => markerRefs.current.get(spotId) ?? null}
         />
+
+        {isCorridor && base ? (
+          <Circle
+            center={[base.lat, base.lng]}
+            radius={settings.coreRadiusKm * 1000}
+            interactive={false}
+            pathOptions={{
+              color: '#7C3AED',
+              weight: 1.5,
+              opacity: 0.55,
+              dashArray: '6 6',
+              fillColor: '#7C3AED',
+              fillOpacity: 0.06,
+            }}
+          />
+        ) : null}
 
         {polylines.map(({ cluster, style, route, positions }) => (
           <Polyline
@@ -251,8 +326,11 @@ export function MapView({
           />
         ))}
 
-        {base ? (
-          <Marker position={[base.lat, base.lng]} icon={baseIcon} zIndexOffset={600}>
+        {base && showBase ? (
+          <Marker position={[base.lat, base.lng]} icon={baseIcon} zIndexOffset={250}>
+            <Tooltip direction="top" offset={[0, -14]} opacity={1} className="map-tooltip">
+              {activeTrip?.baseName ?? t('common.base')}
+            </Tooltip>
             <Popup
               className="map-popup"
               closeButton={false}
@@ -267,9 +345,15 @@ export function MapView({
                 <p className="mt-0.5 text-sm font-semibold text-slate-900">
                   {activeTrip?.baseName ?? t('common.unnamed')}
                 </p>
-                <p className="mt-1 text-[11px] tabular-nums text-slate-500">
-                  {base.lat.toFixed(5)}, {base.lng.toFixed(5)}
-                </p>
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${base.lat},${base.lng}`}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 transition hover:text-emerald-700"
+                >
+                  {t('map.openGoogleMaps')}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </Popup>
           </Marker>
@@ -284,15 +368,18 @@ export function MapView({
               position={[spot.lat, spot.lng]}
               icon={spotIcons.get(spot.id) ?? buildSpotIcon(index + 1, style.color, spot.visited === true)}
               zIndexOffset={300 + index}
+              ref={(instance) => {
+                markerRefs.current.set(spot.id, instance);
+              }}
               eventHandlers={{ click: () => onSelectCluster?.(cluster.key) }}
             >
               <Popup
-              className="map-popup"
-              closeButton={false}
-              autoPan
-              autoPanPaddingTopLeft={[16, 110]}
-              autoPanPaddingBottomRight={[16, 24]}
-            >
+                className="map-popup"
+                closeButton={false}
+                autoPan
+                autoPanPaddingTopLeft={[16, 110]}
+                autoPanPaddingBottomRight={[16, 24]}
+              >
                 <div className="px-4 py-3">
                   <div className="flex items-start justify-between gap-2">
                     <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-900">
@@ -357,20 +444,33 @@ export function MapView({
               ]}
             />
           </div>
-          <button
-            type="button"
-            onClick={() => planner.setPinsEnabled(!pinsEnabled)}
-            aria-pressed={pinsEnabled}
-            title={t('map.pinTooltip')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-semibold shadow-lg ring-1 transition ${
-              pinsEnabled
-                ? 'bg-brand-600 text-white ring-brand-700/30'
-                : 'bg-white/95 text-slate-600 ring-slate-900/10 hover:text-slate-900'
-            }`}
-          >
-            <MapPin className="h-3.5 w-3.5" />
-            {pinsEnabled ? t('map.pinningLabel') : t('map.clickToPin')}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => planner.setPinsEnabled(!pinsEnabled)}
+              aria-pressed={pinsEnabled}
+              title={t('map.pinTooltip')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-semibold shadow-lg ring-1 transition ${
+                pinsEnabled
+                  ? 'bg-brand-600 text-white ring-brand-700/30'
+                  : 'bg-white/95 text-slate-600 ring-slate-900/10 hover:text-slate-900'
+              }`}
+            >
+              <MapPin className="h-3.5 w-3.5" />
+              {pinsEnabled ? t('map.pinningLabel') : t('map.clickToPin')}
+            </button>
+            {base ? (
+              <button
+                type="button"
+                onClick={() => setShowBase(!showBase)}
+                aria-pressed={showBase}
+                title={showBase ? t('map.hideBase') : t('map.showBase')}
+                className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl bg-white/95 text-slate-600 shadow-lg ring-1 ring-slate-900/10 transition hover:text-slate-900"
+              >
+                {showBase ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              </button>
+            ) : null}
+          </div>
           {planner.routesLoading ? (
             <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
               {t('map.routingLoading')}
