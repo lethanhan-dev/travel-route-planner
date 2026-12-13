@@ -22,6 +22,8 @@ describe('category filters', () => {
       'categories.filters.food',
       'categories.filters.cafe',
       'categories.filters.stay',
+      'categories.filters.shopping',
+      'categories.filters.other',
     ]);
     expect(CATEGORY_FILTERS[0]?.id).toBe(ALL_CATEGORY_FILTER_ID);
   });
@@ -73,6 +75,32 @@ describe('category filters', () => {
     expect(counts.food).toBe(1);
     expect(counts.cafe).toBe(1);
     expect(counts.stay).toBe(1);
+    expect(counts.shopping).toBe(1);
+    expect(counts.other).toBe(0);
+  });
+
+  it('keeps `All` equal to the sum of the category pills', () => {
+    const spots = [
+      spot(SpotCategory.LANDMARK),
+      spot(SpotCategory.NATURE),
+      spot(SpotCategory.FOOD),
+      spot(SpotCategory.CAFE),
+      spot(SpotCategory.LODGING),
+      spot(SpotCategory.SHOPPING),
+      spot(SpotCategory.OTHER),
+    ];
+    const counts = countByCategory(spots);
+    const sum = CATEGORY_FILTERS.filter((filter) => filter.categories !== null).reduce(
+      (total, filter) => total + (counts[filter.id] ?? 0),
+      0,
+    );
+    expect(sum).toBe(counts.all);
+  });
+
+  it('matches shopping and other spots with their own pills', () => {
+    expect(matchesCategoryFilter(spot(SpotCategory.SHOPPING), 'shopping')).toBe(true);
+    expect(matchesCategoryFilter(spot(SpotCategory.OTHER), 'other')).toBe(true);
+    expect(matchesCategoryFilter(spot(SpotCategory.OTHER), 'shopping')).toBe(false);
   });
 
   it('falls back to "Tất cả" for an unknown filter id', () => {

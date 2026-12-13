@@ -14,7 +14,7 @@ export const OUTLIER_CLUSTER_KEY = 'outliers';
 export const CORE_CLUSTER_KEY = 'core';
 export const CLUSTER_KEY_PREFIX = 'cluster-';
 export const OUTLIER_CLUSTER_NAME = 'Điểm lẻ';
-export const CORE_CLUSTER_NAME = 'Gần khách sạn';
+export const CORE_CLUSTER_NAME = 'Gần điểm xuất phát';
 
 export enum ClusteringAlgorithm {
   DBSCAN = 'dbscan',

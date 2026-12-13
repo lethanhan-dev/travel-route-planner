@@ -32,6 +32,7 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
   - Render numbered circular markers (`1, 2, 3...`) in visit order (`orderedSpots(cluster)`) with cluster colors; keep fallback straight polylines open (`base -> s1 -> s2`, no loop-back to `base`).
 - **Cluster colors (`lib/clusterColors.ts`):**
   - Map `cluster-1` → index `0` (`#0D9488`), `cluster-2` → index `1` (`#EA580C`), `cluster-3` → index `2` (`#4F46E5`), wrapping modulo palette size.
+  - `core` (corridor starting group) is special-cased: `CORE_COLOR = '#6D28D9'` and badge `'★'`, so it never clashes with `cluster-1`'s teal `'1'`.
   - For custom manual cluster keys (e.g. Da Lat seed `trung-tam`, `trai-mat`, `tuyen-lam`), resolve color & numeric badge from position in the trip's cluster list so they never collapse to gray `?`.
 - **UI, i18n & Encoding Conventions:**
   - **No hardcoded user-facing strings** in components, hooks, or libs: put all copy in `src/i18n/locales/vi.json` and `en.json` with identical key trees; use `useTranslation()` in React components and `i18n.t()` / `translateMessage()` in non-React helpers/toasts.
@@ -39,7 +40,7 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
   - Keep `vi.json` clean UTF-8 (verify zero mojibake); expose the `VI | EN` `LanguageSwitcher` in `AuthView`, `TripSidebar`, and `MobileLayout`.
   - Desktop & Mobile List cluster headers show distance + duration; **Mobile Map bottom sheet** heading shows cluster badge, name, count, and distance (duration only on sub-line with visited count).
   - Spot popup `Sửa` button uses `Pencil` icon; both Desktop and Mobile List expose the `⋮` spot menu (edit / delete / move cluster).
-  - Only show `⌘K` / `Ctrl+K` shortcut hints when `hotkey` is enabled (desktop), not on cramped mobile inputs.
+  - Clicking empty map canvas clears the highlighted cluster (never opens `SpotModal`); the map's bottom-right stack holds zoom `+` / `−` and Fit-all.
 
 ## 4. Verification Checklist
 1. `pnpm --filter web typecheck`

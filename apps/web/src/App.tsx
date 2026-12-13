@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
 import type { Spot } from '@travel-planner/shared';
@@ -6,10 +6,12 @@ import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { AuthView } from './components/AuthView';
-import { MapView } from './components/MapView';
+import { MapView, type MapFocusSpot } from './components/MapView';
 import { MobileLayout } from './components/MobileLayout';
 import { TripSidebar } from './components/TripSidebar';
 import { SpotModal, type SpotModalMode } from './components/SpotModal';
+import { CreateTripModal } from './components/CreateTripModal';
+import { EditTripModal } from './components/EditTripModal';
 import { ToastBanner, Spinner } from './components/common';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
@@ -50,11 +52,22 @@ export function App(): React.JSX.Element {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
   const [modal, setModal] = useState<ModalState>(CLOSED_MODAL);
+  const [createTripOpen, setCreateTripOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
   const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
+  const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
+  const [focusSpot, setFocusSpot] = useState<MapFocusSpot | null>(null);
+  const [editingTripId, setEditingTripId] = useState<string | null>(null);
+  const focusSeqRef = useRef(0);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
+
+  const handleFocusSpot = useCallback((spotId: string) => {
+    focusSeqRef.current += 1;
+    setFocusSpot({ spotId, seq: focusSeqRef.current });
+  }, []);
 
   const { toast, dismissToast } = planner;
 
@@ -76,8 +89,6 @@ export function App(): React.JSX.Element {
     () => ({
       onEditSpot: (spot) => setModal({ open: true, mode: 'edit', spot, point: null, name: null }),
       onCreateSpot: () => setModal({ open: true, mode: 'create', spot: null, point: null, name: null }),
-      onCreateSpotAt: (lat, lng) =>
-        setModal({ open: true, mode: 'create', spot: null, point: { lat, lng }, name: null }),
       onCreateSpotFromPick: (pick: OmniboxPick) =>
         setModal({
           open: true,
@@ -94,12 +105,40 @@ export function App(): React.JSX.Element {
         }
       },
       onFocusCluster: (clusterKey) => {
+        setFocusSpot(null);
         setSelectedClusterKey(clusterKey);
         setFocusClusterKey(clusterKey);
+        setHighlightedClusterKey(clusterKey);
       },
+      onFocusSpot: (spotId) => {
+        const owner = planner.clusters.find((candidate) => candidate.spotIds.includes(spotId));
+        if (owner) {
+          setSelectedClusterKey(owner.key);
+          setHighlightedClusterKey(owner.key);
+        }
+        setFocusClusterKey(null);
+        handleFocusSpot(spotId);
+        setMobileSheetOpen(false);
+        setMobileTab('map');
+      },
+      onOpenCreateTrip: () => setCreateTripOpen(true),
+      onEditTrip: (trip) => setEditingTripId(trip.id),
     }),
-    [planner],
+    [planner, handleFocusSpot],
   );
+
+  const clearClusterFocus = useCallback(() => {
+    setHighlightedClusterKey(null);
+    setFocusClusterKey(null);
+  }, []);
+
+  useEffect(() => {
+    setHighlightedClusterKey(null);
+    setFocusClusterKey(null);
+    setFocusSpot(null);
+  }, [planner.activeTripId]);
+
+  const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
 
   if (status === 'loading') {
     return (
@@ -119,9 +158,11 @@ export function App(): React.JSX.Element {
     <MapView
       planner={planner}
       onEditSpot={handlers.onEditSpot}
-      onRequestCreateAt={handlers.onCreateSpotAt}
       onSelectCluster={(clusterKey) => setSelectedClusterKey(clusterKey)}
+      onClearFocusCluster={clearClusterFocus}
       focusClusterKey={focusClusterKey}
+      highlightedClusterKey={highlightedClusterKey}
+      focusSpot={focusSpot}
     />
   );
 
@@ -129,7 +170,11 @@ export function App(): React.JSX.Element {
     <div className="h-full bg-slate-100">
       {isDesktop ? (
         <div className="flex h-full">
-          <TripSidebar planner={planner} handlers={handlers} />
+          <TripSidebar
+            planner={planner}
+            handlers={handlers}
+            highlightedClusterKey={highlightedClusterKey}
+          />
           <main className="relative min-w-0 flex-1">{map}</main>
         </div>
       ) : (
@@ -140,6 +185,9 @@ export function App(): React.JSX.Element {
           onTabChange={setMobileTab}
           selectedClusterKey={selectedClusterKey}
           onSelectCluster={setSelectedClusterKey}
+          sheetOpen={mobileSheetOpen}
+          onSheetOpenChange={setMobileSheetOpen}
+          highlightedClusterKey={highlightedClusterKey}
           map={map}
         />
       )}
@@ -170,6 +218,26 @@ export function App(): React.JSX.Element {
         onUpdate={planner.updateSpotById}
         onSaveBase={planner.updateBase}
         onDelete={planner.deleteSpotById}
+      />
+
+      <CreateTripModal
+        open={createTripOpen}
+        client={planner.client}
+        onClose={() => setCreateTripOpen(false)}
+        onCreate={planner.createTrip}
+        onCreated={(trip) => {
+          setCreateTripOpen(false);
+          planner.selectTrip(trip.id);
+        }}
+        layout={isDesktop ? 'desktop' : 'mobile'}
+      />
+
+      <EditTripModal
+        open={editingTrip !== null}
+        trip={editingTrip}
+        client={planner.client}
+        onClose={() => setEditingTripId(null)}
+        onSave={planner.updateTrip}
       />
     </div>
   );

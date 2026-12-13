@@ -161,6 +161,8 @@ export interface CreateTripPayload {
   title: string;
   description?: string;
   baseName?: string | null;
+  base?: { lat: number; lng: number } | null;
+  spots?: SpotPayload[];
 }
 
 export interface TripSettingsPayload {
@@ -173,6 +175,11 @@ export interface TripSettingsPayload {
 export interface BasePayload {
   baseName?: string | null;
   base?: { lat: number; lng: number } | null;
+}
+
+export interface UpdateTripPayload extends BasePayload {
+  title?: string;
+  description?: string;
 }
 
 export interface SpotPayload {
@@ -244,7 +251,7 @@ export interface ApiClient {
   listTrips: () => Promise<Trip[]>;
   createTrip: (payload: CreateTripPayload) => Promise<Trip>;
   getTrip: (tripId: string) => Promise<Trip>;
-  updateTrip: (tripId: string, payload: CreateTripPayload & BasePayload) => Promise<Trip>;
+  updateTrip: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: (title?: string) => Promise<Trip>;
   importTrip: (payload: unknown) => Promise<Trip>;

@@ -24,14 +24,27 @@ export interface ClusterCardProps {
   cluster: Cluster;
   variant?: ClusterVariant;
   defaultOpen?: boolean;
+  /** When set, every other cluster card is dimmed. */
+  highlightedClusterKey?: string | null;
   onEditSpot: (spot: Spot) => void;
   onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onFocusCluster?: (clusterKey: string) => void;
+  /** Pans the map to the spot and opens its popup. */
+  onFocusSpot?: (spotId: string) => void;
 }
 
-interface MenuAnchor {
+export interface SpotMenuAnchor {
   left: number;
   top: number;
+}
+
+/** Computes a fixed viewport anchor for the spot `⋮` menu, keeping it inside the screen. */
+export function anchorSpotMenu(rect: DOMRect): SpotMenuAnchor {
+  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 220 : rect.bottom + 4;
+  return {
+    left: Math.max(8, rect.right - 188),
+    top: Math.max(8, Math.min(rect.bottom + 4, maxTop)),
+  };
 }
 
 function closeOnBackdrop(handler: () => void, label: string): React.JSX.Element {
@@ -50,28 +63,31 @@ export function ClusterCard({
   cluster,
   variant = 'desktop',
   defaultOpen = false,
+  highlightedClusterKey = null,
   onEditSpot,
   onOpenMaps,
   onFocusCluster,
+  onFocusSpot,
 }: ClusterCardProps): React.JSX.Element {
   const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(cluster.name);
-  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const [menu, setMenu] = useState<SpotMenuAnchor | null>(null);
   const [moveTarget, setMoveTarget] = useState<Spot | null>(null);
 
   const style = useMemo(
     () => styleForClusterKey(cluster.key, planner.clusters),
     [cluster.key, planner.clusters],
   );
-  const spots = useMemo(() => planner.spotsOfCluster(cluster), [planner, cluster]);
+  const spots = useMemo(() => planner.orderedSpots(cluster), [planner, cluster]);
   const route = planner.routeOfCluster(cluster.key);
   const counter = visitedCounter(spots);
   const maps = useMemo(() => planner.googleMapsFor(cluster), [planner, cluster]);
   const distance = formatKm(route?.totalDistanceKm ?? null);
   const duration = formatDuration(route?.totalDurationMin ?? null);
   const compact = variant === 'mobile';
+  const dimmed = highlightedClusterKey !== null && highlightedClusterKey !== cluster.key;
 
   const commitRename = (): void => {
     const trimmed = draftName.trim();
@@ -84,14 +100,15 @@ export function ClusterCard({
   };
 
   const openMenu = (event: React.MouseEvent<HTMLButtonElement>, spot: Spot): void => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    setMenu({ left: Math.max(8, rect.right - 188), top: rect.bottom + 4 });
+    setMenu(anchorSpotMenu(event.currentTarget.getBoundingClientRect()));
     setMoveTarget(spot);
   };
 
   return (
     <section
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-opacity ${
+        dimmed ? 'opacity-45' : ''
+      }`}
       style={{ borderLeftColor: style.color, borderLeftWidth: 3 }}
     >
       <header className="flex items-center gap-2 px-2.5 py-2">
@@ -184,7 +201,14 @@ export function ClusterCard({
                 </label>
                 <button
                   type="button"
-                  onClick={() => onEditSpot(spot)}
+                  onClick={() => {
+                    if (onFocusSpot) {
+                      onFocusSpot(spot.id);
+                      return;
+                    }
+                    onEditSpot(spot);
+                  }}
+                  title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
                   className="min-w-0 flex-1 text-left"
                 >
                   <span
@@ -241,96 +265,123 @@ export function ClusterCard({
       ) : null}
 
       {menu && moveTarget ? (
-        <>
-          {closeOnBackdrop(() => {
+        <SpotOptionsMenu
+          planner={planner}
+          spot={moveTarget}
+          currentClusterKey={cluster.key}
+          anchor={menu}
+          onEditSpot={onEditSpot}
+          onClose={() => {
             setMenu(null);
             setMoveTarget(null);
-          }, t('common.closeMenu'))}
-          <div
-            role="menu"
-            style={{ position: 'fixed', left: menu.left, top: menu.top }}
-            className="z-[1050] w-[188px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
-          >
-            <p className="truncate px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              {moveTarget.name}
-            </p>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onEditSpot(moveTarget);
-                setMenu(null);
-                setMoveTarget(null);
-              }}
-              className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-slate-600 transition hover:bg-slate-50"
-            >
-              <Pencil className="h-3 w-3" />
-              {t('cluster.editSpot')}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                void planner.deleteSpotById(moveTarget.id);
-                setMenu(null);
-                setMoveTarget(null);
-              }}
-              className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-rose-600 transition hover:bg-rose-50"
-            >
-              <Trash2 className="h-3 w-3" />
-              {t('cluster.deleteSpot')}
-            </button>
-            <div className="my-1 border-t border-slate-100" />
-            <p className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-              <ArrowRightLeft className="h-2.5 w-2.5" />
-              {t('cluster.moveCluster')}
-            </p>
-            <div className="max-h-40 overflow-y-auto thin-scrollbar">
-              {planner.clusters
-                .filter((candidate) => candidate.key !== cluster.key)
-                .map((candidate) => {
-                  const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
-                  return (
-                    <button
-                      key={candidate.key}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        void planner.moveSpotToCluster(moveTarget, candidate.key);
-                        setMenu(null);
-                        setMoveTarget(null);
-                      }}
-                      className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-600 transition hover:bg-slate-50"
-                    >
-                      <span
-                        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                        style={{ background: candidateStyle.color }}
-                      >
-                        {candidateStyle.badge}
-                      </span>
-                      <span className="truncate">{candidate.name}</span>
-                    </button>
-                  );
-                })}
-              {moveTarget.manualClusterId ? (
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+export interface SpotOptionsMenuProps {
+  planner: TripPlanner;
+  spot: Spot;
+  currentClusterKey: string;
+  anchor: SpotMenuAnchor;
+  onEditSpot: (spot: Spot) => void;
+  onClose: () => void;
+}
+
+/** Floating `⋮` menu for editing, deleting, or moving a spot across clusters. */
+export function SpotOptionsMenu({
+  planner,
+  spot,
+  currentClusterKey,
+  anchor,
+  onEditSpot,
+  onClose,
+}: SpotOptionsMenuProps): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <>
+      {closeOnBackdrop(onClose, t('common.closeMenu'))}
+      <div
+        role="menu"
+        style={{ position: 'fixed', left: anchor.left, top: anchor.top }}
+        className="z-[1050] w-[188px] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl"
+      >
+        <p className="truncate px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          {spot.name}
+        </p>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onEditSpot(spot);
+            onClose();
+          }}
+          className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-slate-600 transition hover:bg-slate-50"
+        >
+          <Pencil className="h-3 w-3" />
+          {t('cluster.editSpot')}
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            void planner.deleteSpotById(spot.id);
+            onClose();
+          }}
+          className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-rose-600 transition hover:bg-rose-50"
+        >
+          <Trash2 className="h-3 w-3" />
+          {t('cluster.deleteSpot')}
+        </button>
+        <div className="my-1 border-t border-slate-100" />
+        <p className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+          <ArrowRightLeft className="h-2.5 w-2.5" />
+          {t('cluster.moveCluster')}
+        </p>
+        <div className="max-h-40 overflow-y-auto thin-scrollbar">
+          {planner.clusters
+            .filter((candidate) => candidate.key !== currentClusterKey)
+            .map((candidate) => {
+              const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
+              return (
                 <button
+                  key={candidate.key}
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    void planner.moveSpotToCluster(moveTarget, null);
-                    setMenu(null);
-                    setMoveTarget(null);
+                    void planner.moveSpotToCluster(spot, candidate.key);
+                    onClose();
                   }}
-                  className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-500 transition hover:bg-slate-50"
+                  className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-600 transition hover:bg-slate-50"
                 >
-                  <Check className="h-3 w-3" />
-                  {t('cluster.clearManualCluster')}
+                  <span
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                    style={{ background: candidateStyle.color }}
+                  >
+                    {candidateStyle.badge}
+                  </span>
+                  <span className="truncate">{candidate.name}</span>
                 </button>
-              ) : null}
-            </div>
-          </div>
-        </>
-      ) : null}
-    </section>
+              );
+            })}
+          {spot.manualClusterId ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                void planner.moveSpotToCluster(spot, null);
+                onClose();
+              }}
+              className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] text-slate-500 transition hover:bg-slate-50"
+            >
+              <Check className="h-3 w-3" />
+              {t('cluster.clearManualCluster')}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </>
   );
 }

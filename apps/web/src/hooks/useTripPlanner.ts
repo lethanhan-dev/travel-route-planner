@@ -22,7 +22,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { i18n } from '../i18n';
-import { describeApiError, type ApiClient, type SpotPayload } from '../lib/api';
+import { describeApiError, type ApiClient, type CreateTripPayload, type SpotPayload, type UpdateTripPayload } from '../lib/api';
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
 import { filterSpotsByCategory } from '../lib/categories';
 
@@ -76,20 +76,20 @@ export interface PlannerSnapshot {
   toast: Toast | null;
   hasBase: boolean;
   base: GeoPoint | null;
-  pinsEnabled: boolean;
+  hasManualClusters: boolean;
 }
 
 export interface PlannerActions {
   client: ApiClient;
   reload: () => Promise<void>;
   selectTrip: (tripId: string) => void;
-  createTrip: (title: string) => Promise<void>;
+  createTrip: (payload: CreateTripPayload) => Promise<Trip>;
+  updateTrip: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: () => Promise<void>;
   setSettings: (patch: Partial<PlannerSettings>) => void;
   setRouteMode: (mode: RouteMode) => void;
   setCategoryFilter: (id: string) => void;
-  setPinsEnabled: (enabled: boolean) => void;
   dismissToast: () => void;
   notify: (message: string, kind?: ToastKind) => void;
   createSpot: (draft: SpotDraft) => Promise<Spot | null>;
@@ -99,6 +99,7 @@ export interface PlannerActions {
   moveSpotToCluster: (spot: Spot, clusterKey: string | null) => Promise<void>;
   renameCluster: (clusterKey: string, name: string) => Promise<void>;
   updateBase: (draft: BaseDraft) => Promise<void>;
+  clearManualClusters: () => Promise<void>;
   exportTrip: (format: ExportFormat) => Promise<void>;
   importTrip: () => Promise<void>;
   orderedSpots: (cluster: Cluster) => Spot[];
@@ -111,6 +112,12 @@ export type TripPlanner = PlannerSnapshot & PlannerActions;
 
 const SETTINGS_DEBOUNCE_MS = 350;
 const ROUTE_DEBOUNCE_MS = 350;
+
+/** Slider bounds mirrored by the settings panel. */
+export const MIN_CORE_RADIUS_KM = 0.5;
+export const MAX_CORE_RADIUS_KM = 10;
+export const MIN_SECTOR_DEG = 15;
+export const MAX_SECTOR_DEG = 120;
 
 function settingsFromTrip(trip: Trip | null): PlannerSettings {
   return {
@@ -162,6 +169,14 @@ function clampEps(value: number): number {
   return Math.min(Math.max(value, MIN_EPS_KM), MAX_EPS_KM);
 }
 
+function clampCoreRadius(value: number): number {
+  return Math.min(Math.max(value, MIN_CORE_RADIUS_KM), MAX_CORE_RADIUS_KM);
+}
+
+function clampSector(value: number): number {
+  return Math.min(Math.max(value, MIN_SECTOR_DEG), MAX_SECTOR_DEG);
+}
+
 export function useTripPlanner(): TripPlanner {
   const { client, status } = useAuth();
 
@@ -170,7 +185,6 @@ export function useTripPlanner(): TripPlanner {
   const [settings, setSettingsState] = useState<PlannerSettings>(() => settingsFromTrip(null));
   const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [pinsEnabled, setPinsEnabled] = useState(false);
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesLoading, setRoutesLoading] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -261,8 +275,11 @@ export function useTripPlanner(): TripPlanner {
       if (patch.epsKm !== undefined) {
         next.epsKm = clampEps(patch.epsKm);
       }
+      if (patch.coreRadiusKm !== undefined) {
+        next.coreRadiusKm = clampCoreRadius(patch.coreRadiusKm);
+      }
       if (patch.sectorDeg !== undefined) {
-        next.sectorDeg = Math.min(Math.max(patch.sectorDeg, 5), 180);
+        next.sectorDeg = clampSector(patch.sectorDeg);
       }
       return next;
     });
@@ -397,15 +414,20 @@ export function useTripPlanner(): TripPlanner {
   }, []);
 
   const createTrip = useCallback(
-    async (title: string) => {
+    async (payload: CreateTripPayload): Promise<Trip> => {
       setSaving(true);
       try {
-        const created = await client.createTrip({ title: title.trim() });
+        const created = await client.createTrip({
+          ...payload,
+          title: payload.title.trim(),
+        });
         setTrips((current) => upsertTrip(current, created));
         setActiveTripId(created.id);
         notify(i18n.t('toasts.tripCreated'), 'success');
+        return created;
       } catch (caught) {
         notify(describeApiError(caught), 'error');
+        throw caught;
       } finally {
         setSaving(false);
       }
@@ -640,7 +662,6 @@ export function useTripPlanner(): TripPlanner {
       setSaving(true);
       try {
         const updated = await client.updateTrip(activeTripId, {
-          title: activeTrip?.title ?? i18n.t('toasts.defaultTripTitle'),
           baseName: draft.name.trim().length > 0 ? draft.name.trim() : null,
           base: { lat: draft.lat, lng: draft.lng },
         });
@@ -652,8 +673,73 @@ export function useTripPlanner(): TripPlanner {
         setSaving(false);
       }
     },
-    [activeTrip?.title, activeTripId, client, notify],
+    [activeTripId, client, notify],
   );
+
+  /** Saves trip metadata; rethrows so the modal can render inline API errors. */
+  const updateTrip = useCallback(
+    async (tripId: string, payload: UpdateTripPayload) => {
+      setSaving(true);
+      try {
+        const updated = await client.updateTrip(tripId, payload);
+        setTrips((current) => upsertTrip(current, updated));
+        notify(i18n.t('toasts.tripUpdated'), 'success');
+        return updated;
+      } catch (caught) {
+        throw new Error(describeApiError(caught));
+      } finally {
+        setSaving(false);
+      }
+    },
+    [client, notify],
+  );
+
+  const hasManualClusters = useMemo(
+    () => spots.some((spot) => (spot.manualClusterId ?? '').trim().length > 0),
+    [spots],
+  );
+
+  /** Clears every manual cluster pin so auto-clustering takes over again. */
+  const clearManualClusters = useCallback(async () => {
+    if (!activeTripId) {
+      return;
+    }
+    const pinned = spots.filter((spot) => (spot.manualClusterId ?? '').trim().length > 0);
+    if (pinned.length === 0) {
+      return;
+    }
+    const previous = spots;
+    setSaving(true);
+    setTrips((current) =>
+      current.map((trip) =>
+        trip.id === activeTripId
+          ? {
+              ...trip,
+              spots: trip.spots.map((spot) =>
+                (spot.manualClusterId ?? '').trim().length > 0
+                  ? { ...spot, manualClusterId: null }
+                  : spot,
+              ),
+            }
+          : trip,
+      ),
+    );
+    try {
+      await Promise.all(
+        pinned.map((spot) => client.updateSpot(activeTripId, spot.id, { manualClusterId: null })),
+      );
+      notify(i18n.t('toasts.manualClustersCleared'), 'success');
+    } catch (caught) {
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === activeTripId ? { ...trip, spots: previous } : trip,
+        ),
+      );
+      notify(describeApiError(caught), 'error');
+    } finally {
+      setSaving(false);
+    }
+  }, [activeTripId, client, notify, spots]);
 
   /* -------------------------------------------------------- export / import */
 
@@ -748,17 +834,17 @@ export function useTripPlanner(): TripPlanner {
     toast,
     hasBase: base !== null,
     base,
-    pinsEnabled,
+    hasManualClusters,
     client,
     reload: () => loadTrips(activeTripId),
     selectTrip,
     createTrip,
+    updateTrip,
     deleteTrip,
     seedDalat,
     setSettings,
     setRouteMode,
     setCategoryFilter,
-    setPinsEnabled,
     dismissToast,
     notify,
     createSpot,
@@ -768,6 +854,7 @@ export function useTripPlanner(): TripPlanner {
     moveSpotToCluster,
     renameCluster,
     updateBase,
+    clearManualClusters,
     exportTrip,
     importTrip,
     orderedSpots,

@@ -14,7 +14,9 @@ const RAD_TO_DEG = 180 / Math.PI;
 /** Normalizes any angle into `[0, 360)`. */
 export function normalizeDeg(deg: number): number {
   const wrapped = deg % 360;
-  return wrapped < 0 ? wrapped + 360 : wrapped;
+  const positive = wrapped < 0 ? wrapped + 360 : wrapped;
+  // Float cancellation can land a hair below 360; wrap it back to 0.
+  return positive >= 360 - 1e-9 ? 0 : positive;
 }
 
 /** Reduces a Euclidean difference between two angles to the range `(-180, 180]`. */
@@ -59,6 +61,51 @@ export function angularDiffDeg(a: number, b: number): number {
 /** Arithmetic mean of two bearings that is wrap-around safe. */
 export function meanBearingDeg(a: number, b: number): number {
   return normalizeDeg(a + normalizeSignedDeg(b - a) / 2);
+}
+
+/**
+ * Great-circle destination from `origin` along `bearingDeg` for `distanceKm`.
+ * Returned coordinates are rounded to 6 decimals (~11 cm).
+ */
+export function destinationPoint(
+  origin: GeoPoint,
+  bearingDeg: number,
+  distanceKm: number,
+): GeoPoint {
+  const angular = Math.max(0, Number.isFinite(distanceKm) ? distanceKm : 0) / EARTH_RADIUS_KM;
+  const bearing = (Number.isFinite(bearingDeg) ? bearingDeg : 0) * DEG_TO_RAD;
+  const lat1 = origin.lat * DEG_TO_RAD;
+  const lng1 = origin.lng * DEG_TO_RAD;
+
+  const sinLat2 =
+    Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing);
+  const lat2 = Math.asin(Math.min(1, Math.max(-1, sinLat2)));
+  const lng2 =
+    lng1 +
+    Math.atan2(
+      Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
+      Math.cos(angular) - Math.sin(lat1) * sinLat2,
+    );
+
+  return {
+    lat: roundTo(lat2 * RAD_TO_DEG, 6),
+    lng: roundTo(normalizeSignedDeg(lng2 * RAD_TO_DEG), 6),
+  };
+}
+
+/** Vector mean of bearings; `0` for an empty set or a vanishing resultant. */
+export function circularMeanBearingDeg(bearings: readonly number[]): number {
+  let sumSin = 0;
+  let sumCos = 0;
+  for (const bearing of bearings) {
+    const rad = (Number.isFinite(bearing) ? bearing : 0) * DEG_TO_RAD;
+    sumSin += Math.sin(rad);
+    sumCos += Math.cos(rad);
+  }
+  if (Math.abs(sumSin) < 1e-12 && Math.abs(sumCos) < 1e-12) {
+    return 0;
+  }
+  return normalizeDeg(Math.atan2(sumSin, sumCos) * RAD_TO_DEG);
 }
 
 export function isValidGeoPoint(value: unknown): value is GeoPoint {

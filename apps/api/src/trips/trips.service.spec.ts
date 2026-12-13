@@ -1,5 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
-import { ClusteringAlgorithm, ExportFormat } from '@travel-planner/shared';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ClusteringAlgorithm, ExportFormat, MessageCode } from '@travel-planner/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { UTF8_BOM } from './trip-export.js';
@@ -55,8 +55,8 @@ function createTripsService() {
   };
   const prisma = {
     trip: {
-      findMany: vi.fn(),
-      findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -129,6 +129,7 @@ describe('TripsService', () => {
             lat: 11.96,
             lng: 108.46,
             visited: true,
+            manualClusterId: 'cluster-2',
           },
         ],
         clusterMeta: [{ clusterKey: 'c1', customName: 'Cụm 1' }],
@@ -151,6 +152,7 @@ describe('TripsService', () => {
         expect.objectContaining({
           name: 'Spot A',
           visited: true,
+          manualClusterId: 'cluster-2',
         }),
       ],
     });
@@ -170,5 +172,94 @@ describe('TripsService', () => {
     const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as { data: unknown[] };
     expect(spotCall.data).toHaveLength(8);
     expect(metaCall.data).toHaveLength(3);
+  });
+
+  it('seeds Da Lat spots without manual cluster pins', async () => {
+    const { service, tx } = createTripsService();
+    await service.seedDalat(USER, {});
+
+    const spotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    for (const spot of spotCall.data) {
+      expect(spot).not.toHaveProperty('manualClusterId');
+    }
+    const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+      data: Array<{ clusterKey: string }>;
+    };
+    expect(metaCall.data.map((entry) => entry.clusterKey)).toEqual([
+      'cluster-1',
+      'cluster-2',
+      'cluster-3',
+    ]);
+  });
+
+  it('rejects creating a trip with a duplicate title', async () => {
+    const { service, prisma } = createTripsService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-existing' });
+
+    await expect(
+      service.create(USER, { title: 'Đà Lạt 2N1Đ' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.create(USER, { title: '  Đà Lạt 2N1Đ  ' })).rejects.toThrow(
+      MessageCode.TRIP_DUPLICATE_TITLE,
+    );
+  });
+
+  it('rejects renaming a trip to a title used by another trip', async () => {
+    const { service, prisma } = createTripsService();
+    prisma.trip.findFirst
+      .mockResolvedValueOnce(sampleTrip())
+      .mockResolvedValueOnce({ id: 'trip-other' });
+
+    await expect(
+      service.update(USER, 'trip-1', { title: 'Đà Lạt 2N1Đ' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('creates a trip together with its spots atomically', async () => {
+    const { service, tx } = createTripsService();
+
+    await service.create(USER, {
+      title: 'Trip with spots',
+      spots: [
+        { name: 'Spot A', lat: 11.96, lng: 108.46 },
+        { name: 'Spot B', lat: 11.97, lng: 108.47, category: 'food', visited: true },
+      ],
+    });
+
+    const spotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(spotCall.data).toHaveLength(2);
+    expect(spotCall.data[0]).toEqual(
+      expect.objectContaining({ name: 'Spot A', tripId: 'trip-new', sortOrder: 0 }),
+    );
+    expect(spotCall.data[1]).toEqual(
+      expect.objectContaining({
+        name: 'Spot B',
+        tripId: 'trip-new',
+        category: 'food',
+        visited: true,
+        sortOrder: 1,
+      }),
+    );
+  });
+
+  it('auto-numbers seeded and imported trip titles', async () => {
+    const { service, prisma, tx } = createTripsService();
+    prisma.trip.findMany
+      .mockResolvedValueOnce([{ title: 'Đà Lạt 2N1Đ' }])
+      .mockResolvedValueOnce([{ title: 'Đà Lạt 3N2Đ' }]);
+
+    await service.seedDalat(USER, {});
+    expect(tx.trip.create).toHaveBeenNthCalledWith(1, {
+      data: expect.objectContaining({ title: 'Đà Lạt 2N1Đ (2)' }),
+    });
+
+    await service.import(USER, { version: 1, trip: { title: 'Đà Lạt 3N2Đ' } });
+    expect(tx.trip.create).toHaveBeenNthCalledWith(2, {
+      data: expect.objectContaining({ title: 'Đà Lạt 3N2Đ (2)' }),
+    });
   });
 });
