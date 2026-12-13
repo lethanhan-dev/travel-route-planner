@@ -1,0 +1,49 @@
+# Lessons Learned — Travel Route Planner
+
+Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. Read before debugging related areas.
+
+## Database & Deployment (`prisma`, `supabase`, `render`, `docker`)
+
+### [2026-12-13] `PrismaPg` + `pg` v8.16 fails TLS with Supabase Pooler `sslmode=require` (`apps/api`, `supabase`)
+- **Symptom:** `prisma migrate deploy` succeeded, yet runtime `GET /health` reported `database: "disconnected"`.
+- **Root Cause:** Node `pg` v8.16 treats `?sslmode=require` strictly (`verify-full`), triggering `SELF_SIGNED_CERT_IN_CHAIN` against Supabase's pooler certificate.
+- **Prevention:** In [prisma.service.ts](../apps/api/src/prisma/prisma.service.ts), strip `sslmode=require` from `connectionString` and pass `ssl: { rejectUnauthorized: false }` to `new PrismaPg(...)` (leaving non-SSL local URLs unchanged).
+
+### [2026-12-13] Supavisor `ECIRCUITBREAKER` after rotating DB password (`supabase`, `render`)
+- **Symptom:** `prisma migrate deploy` failed with `FATAL: (ECIRCUITBREAKER) too many authentication failures, new connections are temporarily blocked`.
+- **Root Cause:** Old running Render container and `/health` pings kept sending the previous password right after rotation, triggering Supavisor's temporary auth block.
+- **Prevention:** Wait out `blocked until` in Supabase Pooler Logs (or temporarily Suspend the Render service 5–10 minutes), ensure passwords use alphanumeric chars (or URL-encode `@` as `%40`), and trigger Manual Deploy once unblocked.
+
+### [2026-12-13] Supabase `public` tables created with RLS disabled (`supabase`, `security`)
+- **Symptom:** Supabase flagged all 5 Prisma tables (`_prisma_migrations`, `users`, `trips`, `spots`, `cluster_meta`) as `rls_disabled` (exposed via public PostgREST anon key).
+- **Root Cause:** Prisma migrations create tables without `ENABLE ROW LEVEL SECURITY`.
+- **Prevention:** Enable RLS on every new table (with no permissive policies) since NestJS connects as `postgres` and bypasses RLS while PostgREST anon access stays blocked.
+
+### [2026-12-12] Docker Compose project name collision with sibling repo (`infra/docker`)
+- **Symptom:** `docker compose -f infra/docker/docker-compose.yml up -d` recreated `ai-workspace-postgres` from the sibling repo.
+- **Root Cause:** Without a top-level `name:`, Docker Compose derived the project name from the folder name (`docker`), matching `ai-workspace-saas/infra/docker`.
+- **Prevention:** Keep `name: travel-route-planner` at the top of [docker-compose.yml](../infra/docker/docker-compose.yml).
+
+### [2026-12-12] `.dockerignore` must use `**/node_modules` for pnpm workspaces (`docker`, `apps/api`)
+- **Symptom:** Docker build stage failed with `Cannot find module '/app/packages/shared/node_modules/typescript/bin/tsc'`.
+- **Root Cause:** `node_modules` at `.dockerignore` root did not exclude nested workspace `packages/shared/node_modules` symlinks copied from Windows.
+- **Prevention:** Keep `**/node_modules` and `**/dist` in [.dockerignore](../.dockerignore) so Linux workspace binaries link cleanly inside the container.
+
+## Backend API & Shared (`apps/api`, `packages/shared`)
+
+### [2026-12-12] Build `@travel-planner/shared` before typechecking `apps/api` (`monorepo`)
+- **Symptom:** `pnpm --filter api typecheck` threw `TS2307: Cannot find module '@travel-planner/shared'`.
+- **Root Cause:** `apps/api` resolves `@travel-planner/shared` types from `packages/shared/dist/index.d.ts`.
+- **Prevention:** Run `pnpm --filter @travel-planner/shared build` (or `pnpm build`) before running API typecheck/lint standalone.
+
+### [2026-12-12] OSRM `?geometries=geojson` returns an object, not a JSON string (`apps/api/src/geo`)
+- **Symptom:** OSRM route geometry always decoded to `[]`.
+- **Root Cause:** `decodeGeoJsonLine()` ran `JSON.parse()` unconditionally on `route.geometry`, which OSRM already returns as `{ type: 'LineString', coordinates }`.
+- **Prevention:** Handle both object and string shapes in `decodeGeoJsonLine()` and keep Haversine fallback from duplicating stop `0`.
+
+## Frontend (`apps/web`)
+
+### [2026-12-12] `react-leaflet@5` + Tailwind CSS v4 stacking and popup overlap (`apps/web`)
+- **Symptom:** Map markers/popups layered inconsistently and top-right popups slid under the floating OSRM toggle.
+- **Root Cause:** Overriding `.leaflet-pane { z-index: auto; }` broke Leaflet's internal pane ordering, and default popups lacked top padding for floating controls.
+- **Prevention:** Use `.leaflet-container { isolation: isolate; z-index: 0; }`, opaque `#ffffff` popup wrapper, `L.divIcon` markers (no default PNG assets), and `autoPanPaddingTopLeft={[16, 110]}` on `<Popup>`.
