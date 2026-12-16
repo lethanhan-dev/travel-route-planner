@@ -214,9 +214,9 @@ export function Slider({
 }: SliderProps): React.JSX.Element {
   return (
     <label className="block select-none">
-      <span className="mb-1 flex items-center justify-between text-[11px] font-medium text-slate-500">
+      <span className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-700">
         <span>{label}</span>
-        <span className="font-semibold text-slate-700">
+        <span className="text-slate-900">
           {value}
           {suffix}
         </span>
@@ -230,7 +230,7 @@ export function Slider({
         onChange={(event) => onChange(Number(event.currentTarget.value))}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-brand-600"
       />
-      {hint ? <span className="mt-1 block text-[11px] leading-snug text-slate-400">{hint}</span> : null}
+      {hint ? <span className="mt-1 block text-[11px] leading-snug text-slate-500">{hint}</span> : null}
     </label>
   );
 }

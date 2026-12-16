@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Spot } from '@travel-planner/shared';
 import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
@@ -55,11 +55,13 @@ export function App(): React.JSX.Element {
   const [createTripOpen, setCreateTripOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
+  const [mobileClusterOpen, setMobileClusterOpen] = useState(false);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
   const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
   const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
   const [focusSpot, setFocusSpot] = useState<MapFocusSpot | null>(null);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const focusSeqRef = useRef(0);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
@@ -80,10 +82,24 @@ export function App(): React.JSX.Element {
   }, [toast, dismissToast]);
 
   useEffect(() => {
+    const key = planner.lastMutatedSpot?.clusterKey ?? null;
+    if (key !== null) {
+      setSelectedClusterKey(key);
+    }
+  }, [planner.lastMutatedSpot]);
+
+  useEffect(() => {
     if (isDesktop) {
       setMobileTab('map');
+      setMobileClusterOpen(false);
     }
   }, [isDesktop]);
+
+  useEffect(() => {
+    if (mobileTab !== 'map') {
+      setMobileClusterOpen(false);
+    }
+  }, [mobileTab]);
 
   const handlers = useMemo<PlannerHandlers>(
     () => ({
@@ -163,6 +179,13 @@ export function App(): React.JSX.Element {
       focusClusterKey={focusClusterKey}
       highlightedClusterKey={highlightedClusterKey}
       focusSpot={focusSpot}
+      showMobileClusterToggle={!isDesktop && mobileTab === 'map'}
+      mobileClusterOpen={mobileClusterOpen}
+      onToggleMobileCluster={() => setMobileClusterOpen((value) => !value)}
+      hideBottomControls={
+        !isDesktop && mobileTab === 'map' && (mobileSheetOpen || mobileClusterOpen)
+      }
+      mobileBottomInset={!isDesktop}
     />
   );
 
@@ -170,12 +193,37 @@ export function App(): React.JSX.Element {
     <div className="h-full bg-slate-100">
       {isDesktop ? (
         <div className="flex h-full">
-          <TripSidebar
-            planner={planner}
-            handlers={handlers}
-            highlightedClusterKey={highlightedClusterKey}
-          />
-          <main className="relative min-w-0 flex-1">{map}</main>
+          <div
+            aria-hidden={sidebarCollapsed}
+            className={`shrink-0 overflow-hidden transition-[width] duration-200 ease-out ${
+              sidebarCollapsed ? 'w-0' : 'w-[380px]'
+            }`}
+          >
+            <TripSidebar
+              planner={planner}
+              handlers={handlers}
+              highlightedClusterKey={highlightedClusterKey}
+            />
+          </div>
+          <main className="relative min-w-0 flex-1">
+            {map}
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((value) => !value)}
+              aria-expanded={!sidebarCollapsed}
+              aria-label={
+                sidebarCollapsed ? t('sidebar.expandPanel') : t('sidebar.collapsePanel')
+              }
+              title={sidebarCollapsed ? t('sidebar.expandPanel') : t('sidebar.collapsePanel')}
+              className="absolute left-0 top-1/2 z-[1000] flex h-12 w-6 -translate-y-1/2 items-center justify-center rounded-r-xl bg-white/95 text-slate-600 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition hover:bg-white hover:text-slate-900"
+            >
+              {sidebarCollapsed ? (
+                <ChevronRight className="h-4 w-4" />
+              ) : (
+                <ChevronLeft className="h-4 w-4" />
+              )}
+            </button>
+          </main>
         </div>
       ) : (
         <MobileLayout
@@ -187,6 +235,8 @@ export function App(): React.JSX.Element {
           onSelectCluster={setSelectedClusterKey}
           sheetOpen={mobileSheetOpen}
           onSheetOpenChange={setMobileSheetOpen}
+          clusterDrawerOpen={mobileClusterOpen}
+          onClusterDrawerOpenChange={setMobileClusterOpen}
           highlightedClusterKey={highlightedClusterKey}
           map={map}
         />
@@ -218,6 +268,7 @@ export function App(): React.JSX.Element {
         onUpdate={planner.updateSpotById}
         onSaveBase={planner.updateBase}
         onDelete={planner.deleteSpotById}
+        previewCluster={planner.previewClusterForSpot}
       />
 
       <CreateTripModal

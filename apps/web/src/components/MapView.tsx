@@ -15,6 +15,7 @@ import {
 } from 'react-leaflet';
 import {
   Building2,
+  Compass,
   ExternalLink,
   Eye,
   EyeOff,
@@ -22,25 +23,31 @@ import {
   Minus,
   Pencil,
   Plus,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ClusteringAlgorithm,
   CORE_CLUSTER_KEY,
   OUTLIER_CLUSTER_KEY,
+  POI_MIN_ZOOM,
+  SpotCategory,
   bearingDeg,
   circularMeanBearingDeg,
   destinationPoint,
   haversineKm,
   type Cluster,
   type GeoPoint,
+  type MapPoi,
   type RoutePlan,
   type Spot,
 } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { i18n } from '../i18n';
+import { describeApiError } from '../lib/api';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format';
+import { clampPoiBbox, filterExistingPois, findNearestCluster, type PoiBounds } from '../lib/poi';
 import { Segmented } from './common';
 
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -60,6 +67,74 @@ const SECTOR_ARC_STEPS = 16;
 
 function googleMapsSpotUrl(spot: Spot): string {
   return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+}
+
+/* --------------------------------------------------------------- poi layer */
+
+const POI_ACCENT: Record<string, string> = {
+  landmark: '#0D9488',
+  food: '#EA580C',
+  cafe: '#92400E',
+  nature: '#16A34A',
+  lodging: '#2563EB',
+  shopping: '#DB2777',
+  other: '#64748B',
+};
+
+const POI_SVG: Record<string, string> = {
+  landmark:
+    '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>' +
+    '<path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>' +
+    '<path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>' +
+    '<path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  food:
+    '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/>' +
+    '<path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
+  cafe:
+    '<path d="M10 2v2"/><path d="M14 2v2"/>' +
+    '<path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>' +
+    '<path d="M6 2v2"/>',
+  nature:
+    '<path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"/>' +
+    '<path d="M12 22v-3"/>',
+  lodging:
+    '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/>' +
+    '<path d="M2 17h20"/><path d="M6 8v9"/>',
+  shopping:
+    '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>' +
+    '<path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  other:
+    '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/>' +
+    '<circle cx="12" cy="10" r="3"/>',
+};
+
+const POI_FILTER_CATEGORIES: readonly SpotCategory[] = [
+  SpotCategory.FOOD,
+  SpotCategory.CAFE,
+  SpotCategory.LODGING,
+  SpotCategory.LANDMARK,
+  SpotCategory.NATURE,
+  SpotCategory.SHOPPING,
+];
+
+function poiAccent(category: string): string {
+  return POI_ACCENT[category] ?? POI_ACCENT.other ?? '#64748B';
+}
+
+function buildPoiIcon(category: string, color: string): L.DivIcon {
+  const svg = POI_SVG[category] ?? POI_SVG.other ?? '';
+  return L.divIcon({
+    className: 'map-pin',
+    html:
+      `<div class="map-pin__poi" style="background:${color}">` +
+      '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" ' +
+      'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      `${svg}</svg>` +
+      '</div>',
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+    popupAnchor: [0, -12],
+  });
 }
 
 /* ------------------------------------------------------------------ icons */
@@ -120,11 +195,79 @@ function MapHandle({ onReady }: { onReady: (map: L.Map) => void }): null {
   useEffect(() => {
     onReadyRef.current(map);
   }, [map]);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+
+  return null;
+}
+
+interface PoiViewport {
+  zoom: number;
+  bounds: PoiBounds;
+}
+
+/** Reports the current viewport on mount and on every pan/zoom while mounted. */
+function MapPoiWatcher({
+  onViewport,
+}: {
+  onViewport: (viewport: PoiViewport) => void;
+}): null {
+  const map = useMap();
+  const onViewportRef = useRef(onViewport);
+  onViewportRef.current = onViewport;
+
+  useEffect(() => {
+    let popupOpen = false;
+    const report = (): void => {
+      if (popupOpen) {
+        return;
+      }
+      const bounds = map.getBounds();
+      onViewportRef.current({
+        zoom: map.getZoom(),
+        bounds: {
+          south: bounds.getSouth(),
+          west: bounds.getWest(),
+          north: bounds.getNorth(),
+          east: bounds.getEast(),
+        },
+      });
+    };
+    const onPopupOpen = (): void => {
+      popupOpen = true;
+    };
+    const onPopupClose = (): void => {
+      popupOpen = false;
+    };
+    report();
+    map.on('moveend', report);
+    map.on('zoomend', report);
+    map.on('popupopen', onPopupOpen);
+    map.on('popupclose', onPopupClose);
+    return () => {
+      map.off('moveend', report);
+      map.off('zoomend', report);
+      map.off('popupopen', onPopupOpen);
+      map.off('popupclose', onPopupClose);
+    };
+  }, [map]);
+
   return null;
 }
 
 function MapViewport({
   fitKey,
+  tripId,
+  pauseAutoFit,
   points,
   focusLat,
   focusLng,
@@ -134,6 +277,8 @@ function MapViewport({
   getMarker,
 }: {
   fitKey: string;
+  tripId: string | null;
+  pauseAutoFit: boolean;
   points: L.LatLngTuple[];
   focusLat: number | null;
   focusLng: number | null;
@@ -148,10 +293,18 @@ function MapViewport({
   const getMarkerRef = useRef(getMarker);
   getMarkerRef.current = getMarker;
   const skipInitialFitRef = useRef(focusLat !== null && focusLng !== null);
+  const lastTripIdRef = useRef<string | null>(tripId);
+  const pauseAutoFitRef = useRef(pauseAutoFit);
+  pauseAutoFitRef.current = pauseAutoFit;
 
   useEffect(() => {
+    const sameTrip = lastTripIdRef.current === tripId;
+    lastTripIdRef.current = tripId;
     if (skipInitialFitRef.current) {
       skipInitialFitRef.current = false;
+      return;
+    }
+    if (pauseAutoFitRef.current && sameTrip) {
       return;
     }
     const current = pointsRef.current;
@@ -165,7 +318,7 @@ function MapViewport({
       return;
     }
     map.fitBounds(L.latLngBounds(current).pad(0.18), { animate: false });
-  }, [fitKey, map]);
+  }, [fitKey, map, tripId]);
 
   useEffect(() => {
     if (focusLat === null || focusLng === null) {
@@ -214,6 +367,16 @@ export interface MapViewProps {
   highlightedClusterKey?: string | null;
   /** Spot the sidebar asked to reveal on the map. */
   focusSpot?: MapFocusSpot | null;
+  /** Hides the bottom-left zoom/fit controls (e.g. while the mobile sheet is open). */
+  hideBottomControls?: boolean;
+  /** Gives popups extra bottom clearance on mobile so the bottom sheet doesn't clip them. */
+  mobileBottomInset?: boolean;
+  /** Shows the compact clustering toggle pill in the top-right controls (mobile map). */
+  showMobileClusterToggle?: boolean;
+  /** Whether the mobile clustering drawer is currently open. */
+  mobileClusterOpen?: boolean;
+  /** Toggles the mobile clustering drawer from the map pill. */
+  onToggleMobileCluster?: () => void;
   className?: string;
 }
 
@@ -225,6 +388,11 @@ export function MapView({
   focusClusterKey = null,
   highlightedClusterKey = null,
   focusSpot = null,
+  hideBottomControls = false,
+  mobileBottomInset = false,
+  showMobileClusterToggle = false,
+  mobileClusterOpen = false,
+  onToggleMobileCluster,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -233,14 +401,26 @@ export function MapView({
   const markerRefs = useRef(new Map<string, L.Marker | null>());
   const mapRef = useRef<L.Map | null>(null);
 
-  const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+  /* ------------------------------------------------------------ poi explorer */
+  const [exploreEnabled, setExploreEnabled] = useState(false);
+  const [poiViewport, setPoiViewport] = useState<PoiViewport | null>(null);
+  const [availablePois, setAvailablePois] = useState<MapPoi[]>([]);
+  const [poiLoading, setPoiLoading] = useState(false);
+  const [poiFetched, setPoiFetched] = useState(false);
+  const [poiError, setPoiError] = useState<string | null>(null);
+  const [poiCategory, setPoiCategory] = useState('all');
+  const [addingPoiId, setAddingPoiId] = useState<string | null>(null);
 
-  /* ------------------------------------------------- transient corridor overlay */
-  const [corridorOverlayVisible, setCorridorOverlayVisible] = useState(false);
+  const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+  const popupBottomInset: [number, number] = mobileBottomInset ? [16, 190] : [16, 24];
+
+  /* ------------------------------------------------- transient clustering overlay */
+  const [overlayVisible, setOverlayVisible] = useState(false);
   const overlayTimerRef = useRef<number | null>(null);
   const overlayStateRef = useRef({
     tripId: null as string | null,
     algorithm: settings.algorithm,
+    epsKm: settings.epsKm,
     coreRadiusKm: settings.coreRadiusKm,
     sectorDeg: settings.sectorDeg,
   });
@@ -249,22 +429,27 @@ export function MapView({
     const previous = overlayStateRef.current;
     const tripId = activeTrip?.id ?? null;
     const sameTrip = previous.tripId !== null && previous.tripId === tripId;
+    const epsChanged = sameTrip && previous.epsKm !== settings.epsKm;
     const radiusChanged = sameTrip && previous.coreRadiusKm !== settings.coreRadiusKm;
     const sectorChanged = sameTrip && previous.sectorDeg !== settings.sectorDeg;
     const algorithmChanged = previous.algorithm !== settings.algorithm;
     const enteringCorridor =
       algorithmChanged && settings.algorithm === ClusteringAlgorithm.CORRIDOR && sameTrip;
+    const enteringDbscan =
+      algorithmChanged && settings.algorithm === ClusteringAlgorithm.DBSCAN && sameTrip;
 
     overlayStateRef.current = {
       tripId,
       algorithm: settings.algorithm,
+      epsKm: settings.epsKm,
       coreRadiusKm: settings.coreRadiusKm,
       sectorDeg: settings.sectorDeg,
     };
 
     const shouldShow =
-      settings.algorithm === ClusteringAlgorithm.CORRIDOR &&
-      (radiusChanged || sectorChanged || enteringCorridor);
+      (settings.algorithm === ClusteringAlgorithm.CORRIDOR &&
+        (radiusChanged || sectorChanged || enteringCorridor)) ||
+      (settings.algorithm === ClusteringAlgorithm.DBSCAN && (epsChanged || enteringDbscan));
 
     if (overlayTimerRef.current !== null) {
       window.clearTimeout(overlayTimerRef.current);
@@ -272,16 +457,22 @@ export function MapView({
     }
 
     if (!shouldShow) {
-      setCorridorOverlayVisible(false);
+      setOverlayVisible(false);
       return;
     }
 
-    setCorridorOverlayVisible(true);
+    setOverlayVisible(true);
     overlayTimerRef.current = window.setTimeout(() => {
       overlayTimerRef.current = null;
-      setCorridorOverlayVisible(false);
+      setOverlayVisible(false);
     }, CORRIDOR_OVERLAY_MS);
-  }, [activeTrip?.id, settings.algorithm, settings.coreRadiusKm, settings.sectorDeg]);
+  }, [
+    activeTrip?.id,
+    settings.algorithm,
+    settings.coreRadiusKm,
+    settings.epsKm,
+    settings.sectorDeg,
+  ]);
 
   useEffect(
     () => () => {
@@ -293,7 +484,7 @@ export function MapView({
     [],
   );
 
-  const overlayActive = isCorridor && base !== null && corridorOverlayVisible;
+  const overlayActive = isCorridor && base !== null && overlayVisible;
 
   const baseIcon = useMemo(() => buildBaseIcon(), []);
 
@@ -316,6 +507,114 @@ export function MapView({
     }
     return spotMap;
   }, [clusters, orderedByCluster]);
+
+  const poiIcons = useMemo(() => {
+    const icons = new Map<string, L.DivIcon>();
+    for (const category of Object.keys(POI_ACCENT)) {
+      icons.set(category, buildPoiIcon(category, poiAccent(category)));
+    }
+    return icons;
+  }, []);
+
+  const candidatePois = useMemo(
+    () => filterExistingPois(availablePois, activeTrip?.spots ?? []),
+    [availablePois, activeTrip?.spots],
+  );
+
+  const visiblePois = useMemo(() => {
+    if (poiCategory === 'all') {
+      return candidatePois;
+    }
+    return candidatePois.filter((poi) => poi.category === poiCategory);
+  }, [candidatePois, poiCategory]);
+
+  const poiCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const poi of candidatePois) {
+      counts[poi.category] = (counts[poi.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [candidatePois]);
+
+  useEffect(() => {
+    if (!exploreEnabled) {
+      setPoiViewport(null);
+      setAvailablePois([]);
+      setPoiError(null);
+      setPoiLoading(false);
+      setPoiFetched(false);
+      return;
+    }
+    if (!poiViewport || poiViewport.zoom < POI_MIN_ZOOM) {
+      setAvailablePois([]);
+      setPoiError(null);
+      setPoiLoading(false);
+      setPoiFetched(false);
+      return;
+    }
+    const controller = new AbortController();
+    setPoiLoading(true);
+    setPoiFetched(false);
+    setPoiError(null);
+    const timer = window.setTimeout(() => {
+      const clamped = clampPoiBbox(poiViewport.bounds);
+      void planner.client
+        .listPois(
+          {
+            south: clamped.south,
+            west: clamped.west,
+            north: clamped.north,
+            east: clamped.east,
+          },
+          controller.signal,
+        )
+        .then((raw) => {
+          setAvailablePois(raw);
+          setPoiFetched(true);
+        })
+        .catch((caught: unknown) => {
+          if (caught instanceof DOMException && caught.name === 'AbortError') {
+            return;
+          }
+          setPoiError(describeApiError(caught));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setPoiLoading(false);
+          }
+        });
+    }, 600);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [exploreEnabled, poiViewport, planner.client]);
+
+  const addPoi = useCallback(
+    async (poi: MapPoi, manualClusterId: string | null) => {
+      if (!planner.activeTrip) {
+        return;
+      }
+      setAddingPoiId(poi.id);
+      try {
+        const created = await planner.createSpot({
+          name: poi.name,
+          lat: poi.lat,
+          lng: poi.lng,
+          category: poi.category,
+          notes: poi.address ?? '',
+          manualClusterId,
+        });
+        if (created) {
+          mapRef.current?.closePopup();
+        }
+      } finally {
+        setAddingPoiId(null);
+      }
+    },
+    [planner],
+  );
 
   const fitPoints = useMemo<L.LatLngTuple[]>(() => {
     const points: L.LatLngTuple[] = [];
@@ -356,19 +655,25 @@ export function MapView({
   const focusSeq = focusSpot?.seq ?? 0;
   const focusZoom = focusedSpot ? 16 : 14;
 
-  const polylines = useMemo(
-    () =>
-      clusters
-        .map((cluster) => ({
-          cluster,
-          style: styleForClusterKey(cluster.key, clusters),
-          route: planner.routeOfCluster(cluster.key),
-        }))
-        .map((entry) => ({ ...entry, positions: buildPolylinePositions(entry.route, entry.cluster, planner) }))
-        .filter((entry) => entry.positions.length >= 2),
-    // `planner` is already a fresh object each render; narrow deps keep this cheap.
-    [clusters, planner],
-  );
+  const polylines = useMemo(() => {
+    // While real road routes are being computed for updated clusters, suppress
+    // stale routes and dashed straight-line fallbacks so the map never flashes
+    // straight lines in road-route mode.
+    if (routeMode === 'osrm' && planner.routesLoading) {
+      return [];
+    }
+    return clusters
+      .map((cluster) => ({
+        cluster,
+        style: styleForClusterKey(cluster.key, clusters),
+        route: planner.routeOfCluster(cluster.key),
+      }))
+      .map((entry) => ({
+        ...entry,
+        positions: buildPolylinePositions(entry.route, entry.cluster, planner),
+      }))
+      .filter((entry) => entry.positions.length >= 2);
+  }, [clusters, planner, routeMode]);
 
   /** Annular sector wedges describing each outer corridor bucket. */
   const corridorWedges = useMemo(() => {
@@ -462,6 +767,8 @@ export function MapView({
         />
         <MapViewport
           fitKey={fitKey}
+          tripId={activeTrip?.id ?? null}
+          pauseAutoFit={exploreEnabled}
           points={fitPoints}
           focusLat={focusPoint?.lat ?? null}
           focusLng={focusPoint?.lng ?? null}
@@ -470,6 +777,9 @@ export function MapView({
           focusedSpotId={focusedSpot?.id ?? null}
           getMarker={(spotId) => markerRefs.current.get(spotId) ?? null}
         />
+        {exploreEnabled ? (
+          <MapPoiWatcher onViewport={(viewport) => setPoiViewport(viewport)} />
+        ) : null}
 
         {overlayActive && base ? (
           <Circle
@@ -486,6 +796,32 @@ export function MapView({
             }}
           />
         ) : null}
+
+        {overlayVisible && settings.algorithm === ClusteringAlgorithm.DBSCAN
+          ? clusters.flatMap((cluster) => {
+              const color =
+                cluster.key === OUTLIER_CLUSTER_KEY
+                  ? OUTLIER_COLOR
+                  : styleForClusterKey(cluster.key, clusters).color;
+              const ordered = orderedByCluster.get(cluster.key) ?? [];
+              return ordered.map((spot) => (
+                <Circle
+                  key={`eps-${spot.id}`}
+                  center={[spot.lat, spot.lng]}
+                  radius={(settings.epsKm * 1000) / 2}
+                  interactive={false}
+                  pathOptions={{
+                    color,
+                    weight: 1.25,
+                    opacity: 0.5,
+                    dashArray: '5 5',
+                    fillColor: color,
+                    fillOpacity: 0.06,
+                  }}
+                />
+              ));
+            })
+          : null}
 
         {corridorWedges.map((wedge) => (
           <Polygon
@@ -528,10 +864,10 @@ export function MapView({
               closeButton={false}
               autoPan
               autoPanPaddingTopLeft={[16, 110]}
-              autoPanPaddingBottomRight={[16, 24]}
+              autoPanPaddingBottomRight={popupBottomInset}
             >
               <div className="px-4 py-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-500">
+                <p className="text-[11px] font-semibold text-violet-700">
                   {t('map.basePopupHeader')}
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-slate-900">
@@ -572,7 +908,7 @@ export function MapView({
                 closeButton={false}
                 autoPan
                 autoPanPaddingTopLeft={[16, 110]}
-                autoPanPaddingBottomRight={[16, 24]}
+                autoPanPaddingBottomRight={popupBottomInset}
               >
                 <div className="px-4 py-3">
                   <div className="flex items-start justify-between gap-2">
@@ -622,6 +958,96 @@ export function MapView({
             </Marker>
           ));
         })}
+
+        {visiblePois.map((poi) => {
+          const nearest = findNearestCluster(
+            { lat: poi.lat, lng: poi.lng },
+            clusters,
+            planner.spotById,
+          );
+          return (
+            <Marker
+              key={`poi-${poi.id}`}
+              position={[poi.lat, poi.lng]}
+              icon={poiIcons.get(poi.category) ?? buildPoiIcon(poi.category, poiAccent(poi.category))}
+              zIndexOffset={100}
+            >
+              <Tooltip direction="top" offset={[0, -12]} opacity={1} className="map-tooltip">
+                {poi.name}
+              </Tooltip>
+              <Popup
+                className="map-popup"
+                closeButton={false}
+                autoPan
+                autoPanPaddingTopLeft={[16, 160]}
+                autoPanPaddingBottomRight={popupBottomInset}
+              >
+                <div className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-900">
+                      {poi.name}
+                    </p>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {categoryLabel(poi.category)}
+                    </span>
+                  </div>
+                  {poi.address ? (
+                    <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+                      {poi.address}
+                    </p>
+                  ) : null}
+                  {base ? (
+                    <span
+                      className="mt-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-slate-600"
+                      style={{ background: withAlpha(OUTLIER_COLOR, 0.12) }}
+                    >
+                      <Building2 className="h-3 w-3" />
+                      {t('map.distanceFromBase', { distance: formatDistanceFromBase(poi, base) })}
+                    </span>
+                  ) : null}
+                  <div className="mt-2.5 space-y-1.5 border-t border-slate-100 pt-2.5">
+                    {activeTrip ? (
+                      <>
+                        {nearest ? (
+                          <button
+                            type="button"
+                            disabled={addingPoiId === poi.id}
+                            onClick={() => void addPoi(poi, nearest.cluster.key)}
+                            className="w-full rounded-xl bg-brand-600 px-3 py-2 text-left text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+                          >
+                            <span className="block">
+                              {addingPoiId === poi.id ? t('poi.adding') : t('poi.addToNearestCluster')}
+                            </span>
+                            <span className="block text-[10px] font-medium text-white/80">
+                              {nearest.cluster.name} · {formatKm(nearest.distanceKm)}
+                            </span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={addingPoiId === poi.id}
+                          onClick={() => void addPoi(poi, null)}
+                          className="w-full rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-200 disabled:opacity-60"
+                        >
+                          {addingPoiId === poi.id ? t('poi.adding') : t('poi.addToMainList')}
+                        </button>
+                      </>
+                    ) : null}
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${poi.lat},${poi.lng}`}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 transition hover:text-emerald-700"
+                    >
+                      {t('map.openGoogleMaps')}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
       </MapContainer>
 
       <div className="pointer-events-none absolute inset-0 z-[1000]">
@@ -650,15 +1076,114 @@ export function MapView({
                 {showBase ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
               </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => setExploreEnabled((value) => !value)}
+              aria-pressed={exploreEnabled}
+              title={t('poi.exploreToggleTitle')}
+              className={`inline-flex h-[34px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold shadow-lg ring-1 transition ${
+                exploreEnabled
+                  ? 'bg-brand-600 text-white ring-brand-700'
+                  : 'bg-white/95 text-slate-700 ring-slate-900/10 hover:text-slate-900'
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>{t('poi.exploreToggle')}</span>
+            </button>
+            {showMobileClusterToggle ? (
+              <button
+                type="button"
+                onClick={onToggleMobileCluster}
+                aria-pressed={mobileClusterOpen}
+                aria-label={t('settings.toggleAria')}
+                className={`inline-flex h-[34px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold shadow-lg ring-1 transition ${
+                  mobileClusterOpen
+                    ? 'bg-brand-600 text-white ring-brand-700'
+                    : 'bg-white/95 text-slate-700 ring-slate-900/10 hover:text-slate-900'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>{t('settings.heading')}</span>
+              </button>
+            ) : null}
           </div>
           {planner.routesLoading ? (
             <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
               {t('map.routingLoading')}
             </span>
           ) : null}
+          {exploreEnabled && poiViewport !== null && poiViewport.zoom < POI_MIN_ZOOM ? (
+            <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
+              {t('poi.zoomInHint')}
+            </span>
+          ) : null}
+          {exploreEnabled && poiLoading ? (
+            <span className="rounded-full bg-brand-600/90 px-2.5 py-1 text-[10px] font-semibold text-white">
+              {t('poi.loading')}
+            </span>
+          ) : null}
+          {exploreEnabled && poiError ? (
+            <span className="rounded-full bg-rose-600/90 px-2.5 py-1 text-[10px] font-semibold text-white">
+              {poiError}
+            </span>
+          ) : null}
+          {exploreEnabled &&
+          poiFetched &&
+          poiViewport !== null &&
+          poiViewport.zoom >= POI_MIN_ZOOM &&
+          candidatePois.length === 0 &&
+          !poiLoading &&
+          !poiError ? (
+            <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
+              {t('poi.empty')}
+            </span>
+          ) : null}
+          {exploreEnabled &&
+          poiViewport !== null &&
+          poiViewport.zoom >= POI_MIN_ZOOM &&
+          candidatePois.length > 0 ? (
+            <div className="max-w-[calc(100vw-24px)] overflow-x-auto no-scrollbar">
+              <div role="group" aria-label={t('poi.categoryFilterAria')} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPoiCategory('all')}
+                  aria-pressed={poiCategory === 'all'}
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                    poiCategory === 'all'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-white/95 text-slate-600 ring-1 ring-slate-900/10 hover:text-slate-900'
+                  }`}
+                >
+                  {t('poi.allCategories')}
+                  <span className="ml-1 opacity-70">{candidatePois.length}</span>
+                </button>
+                {POI_FILTER_CATEGORIES.map((category) => {
+                  const active = poiCategory === category;
+                  return (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={() => setPoiCategory(category)}
+                      aria-pressed={active}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                        active
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white/95 text-slate-600 ring-1 ring-slate-900/10 hover:text-slate-900'
+                      }`}
+                    >
+                      {categoryLabel(category)}
+                      <span className="ml-1 opacity-70">{poiCounts[category] ?? 0}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
         </div>
 
-        <div className="pointer-events-auto absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur md:bottom-4 md:left-auto md:right-3">
+        <div className={`absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
+          hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
+        }`}>
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}

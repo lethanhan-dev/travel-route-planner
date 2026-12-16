@@ -33,6 +33,8 @@ export interface ClusterSettingsProps {
   hasManualClusters?: boolean;
   onClearManualClusters?: () => void;
   compact?: boolean;
+  /** Omits the helper hint lines so the control stays ultra-compact. */
+  hideHints?: boolean;
 }
 
 /** `DBSCAN | Corridor` toggle plus the per-mode distance sliders. */
@@ -42,6 +44,7 @@ export function ClusterSettings({
   hasManualClusters = false,
   onClearManualClusters,
   compact = false,
+  hideHints = false,
 }: ClusterSettingsProps): React.JSX.Element {
   const { t } = useTranslation();
   const corridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
@@ -72,12 +75,12 @@ export function ClusterSettings({
             max={MAX_CORE_RADIUS_KM}
             step={0.5}
             suffix=" km"
-            hint={t('settings.hintCoreRadius')}
+            hint={hideHints ? undefined : t('settings.hintCoreRadius')}
             value={settings.coreRadiusKm}
             onChange={(coreRadiusKm) => onChange({ coreRadiusKm })}
           />
           <div className="space-y-1">
-            <p className="text-[11px] font-semibold text-slate-600">
+            <p className="text-xs font-semibold text-slate-700">
               {t('settings.sectorAngle')}
             </p>
             <Segmented
@@ -91,9 +94,11 @@ export function ClusterSettings({
                 { value: 'wide', label: t('settings.sectorWide') },
               ]}
             />
-            <p className="px-0.5 text-[11px] leading-snug text-slate-500">
-              {sectorHint}
-            </p>
+            {hideHints ? null : (
+              <p className="px-0.5 text-[11px] leading-snug text-slate-500">
+                {sectorHint}
+              </p>
+            )}
           </div>
         </>
       ) : (
@@ -103,7 +108,7 @@ export function ClusterSettings({
           max={MAX_EPS_KM}
           step={0.5}
           suffix=" km"
-          hint={t('settings.hintClusterRadius')}
+          hint={hideHints ? undefined : t('settings.hintClusterRadius')}
           value={settings.epsKm}
           onChange={(epsKm) => onChange({ epsKm })}
         />

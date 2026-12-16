@@ -25,6 +25,7 @@ import { i18n } from '../i18n';
 import { describeApiError, type ApiClient, type CreateTripPayload, type SpotPayload, type UpdateTripPayload } from '../lib/api';
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
 import { filterSpotsByCategory } from '../lib/categories';
+import { styleForClusterKey } from '../lib/clusterColors';
 
 export type RouteMode = 'osrm' | 'straight';
 
@@ -41,12 +42,34 @@ export interface SpotDraft {
   lng: number;
   category: SpotCategory;
   notes: string;
+  manualClusterId?: string | null;
 }
 
 export interface BaseDraft {
   name: string;
   lat: number;
   lng: number;
+}
+
+export interface ClusterPreview {
+  key: string;
+  name: string;
+  color: string;
+  badge: string;
+}
+
+export interface MutatedSpotNotice {
+  spotId: string;
+  clusterKey: string | null;
+  kind: 'added' | 'updated';
+  seq: number;
+}
+
+/** Describes how a trip's spot list changed while editing. */
+export interface TripSpotsDiff {
+  added: SpotPayload[];
+  removedIds: string[];
+  updatedCategories: Array<{ id: string; category: SpotCategory }>;
 }
 
 export type ToastKind = 'success' | 'error' | 'info';
@@ -77,6 +100,7 @@ export interface PlannerSnapshot {
   hasBase: boolean;
   base: GeoPoint | null;
   hasManualClusters: boolean;
+  lastMutatedSpot: MutatedSpotNotice | null;
 }
 
 export interface PlannerActions {
@@ -84,7 +108,7 @@ export interface PlannerActions {
   reload: () => Promise<void>;
   selectTrip: (tripId: string) => void;
   createTrip: (payload: CreateTripPayload) => Promise<Trip>;
-  updateTrip: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
+  updateTrip: (tripId: string, payload: UpdateTripPayload, spotDiff?: TripSpotsDiff) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: () => Promise<void>;
   setSettings: (patch: Partial<PlannerSettings>) => void;
@@ -106,6 +130,13 @@ export interface PlannerActions {
   spotsOfCluster: (cluster: Cluster) => Spot[];
   googleMapsFor: (cluster: Cluster) => { url: string; waypointCount: number; warnings: MessageRef[] };
   routeOfCluster: (clusterKey: string) => RoutePlan | null;
+  previewClusterForSpot: (draft: {
+    id?: string;
+    lat: number;
+    lng: number;
+    category?: SpotCategory;
+    manualClusterId?: string | null;
+  }) => ClusterPreview | null;
 }
 
 export type TripPlanner = PlannerSnapshot & PlannerActions;
@@ -186,6 +217,7 @@ export function useTripPlanner(): TripPlanner {
   const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
+  const [routesKey, setRoutesKey] = useState('');
   const [routesLoading, setRoutesLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -194,6 +226,20 @@ export function useTripPlanner(): TripPlanner {
 
   const toastIdRef = useRef(0);
   const skipSettingsSyncRef = useRef(true);
+  const mutatedSeqRef = useRef(0);
+  const [lastMutatedSpot, setLastMutatedSpot] = useState<MutatedSpotNotice | null>(null);
+
+  useEffect(() => {
+    if (!lastMutatedSpot) {
+      return;
+    }
+    const timer = window.setTimeout(() => setLastMutatedSpot(null), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [lastMutatedSpot]);
+
+  useEffect(() => {
+    setLastMutatedSpot(null);
+  }, [activeTripId]);
 
   const notify = useCallback((message: string, kind: ToastKind = 'info') => {
     toastIdRef.current += 1;
@@ -222,6 +268,40 @@ export function useTripPlanner(): TripPlanner {
   );
 
   const spotById = useMemo(() => new Map(spots.map((spot) => [spot.id, spot])), [spots]);
+
+  const previewClusterForSpot = useCallback(
+    (draft: {
+      id?: string;
+      lat: number;
+      lng: number;
+      category?: SpotCategory;
+      manualClusterId?: string | null;
+    }): ClusterPreview | null => {
+      const previewId = draft.id ?? '__preview__';
+      const synthetic: Spot = {
+        id: previewId,
+        tripId: activeTripId ?? '',
+        name: '',
+        lat: draft.lat,
+        lng: draft.lng,
+        category: draft.category ?? SpotCategory.LANDMARK,
+        sortOrder: 0,
+        manualClusterId: draft.manualClusterId ?? null,
+      };
+      const exists = draft.id !== undefined && spots.some((spot) => spot.id === draft.id);
+      const candidateSpots: Spot[] = exists
+        ? spots.map((spot) => (spot.id === draft.id ? synthetic : spot))
+        : [...spots, synthetic];
+      const nextClusters = clusterSpots(candidateSpots, base, settings, clusterMeta);
+      const found = nextClusters.find((cluster) => cluster.spotIds.includes(previewId));
+      if (!found) {
+        return null;
+      }
+      const style = styleForClusterKey(found.key, nextClusters);
+      return { key: found.key, name: found.name, color: style.color, badge: style.badge };
+    },
+    [spots, base, settings, clusterMeta, activeTripId],
+  );
 
   /* ---------------------------------------------------------------- loading */
 
@@ -327,6 +407,7 @@ export function useTripPlanner(): TripPlanner {
 
   const clusterSignature = signatureOf(clusters);
   const baseKey = base ? `${base.lat.toFixed(5)},${base.lng.toFixed(5)}` : 'none';
+  const routeInputKey = `${routeMode}|${baseKey}|${clusterSignature}`;
 
   useEffect(() => {
     const current = clustersRef.current;
@@ -335,6 +416,7 @@ export function useTripPlanner(): TripPlanner {
 
     if (current.length === 0) {
       setRoutes({});
+      setRoutesKey(routeInputKey);
       setRoutesLoading(false);
       return;
     }
@@ -350,6 +432,7 @@ export function useTripPlanner(): TripPlanner {
         next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
       }
       setRoutes(next);
+      setRoutesKey(routeInputKey);
       setRoutesLoading(false);
       return;
     }
@@ -392,6 +475,7 @@ export function useTripPlanner(): TripPlanner {
             next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
           });
           setRoutes(next);
+          setRoutesKey(routeInputKey);
         })
         .finally(() => {
           if (!cancelled) {
@@ -405,7 +489,7 @@ export function useTripPlanner(): TripPlanner {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [clusterSignature, routeMode, baseKey, client]);
+  }, [clusterSignature, routeInputKey, routeMode, baseKey, client]);
 
   /* ----------------------------------------------------------------- trips */
 
@@ -440,11 +524,9 @@ export function useTripPlanner(): TripPlanner {
       setSaving(true);
       try {
         await client.deleteTrip(tripId);
-        setTrips((current) => {
-          const next = current.filter((trip) => trip.id !== tripId);
-          setActiveTripId((active) => (active === tripId ? next[0]?.id ?? null : active));
-          return next;
-        });
+        const fallbackId = trips.filter((trip) => trip.id !== tripId)[0]?.id ?? null;
+        setTrips((current) => current.filter((trip) => trip.id !== tripId));
+        setActiveTripId((active) => (active === tripId ? fallbackId : active));
         notify(i18n.t('toasts.tripDeleted'), 'success');
       } catch (caught) {
         notify(describeApiError(caught), 'error');
@@ -452,7 +534,7 @@ export function useTripPlanner(): TripPlanner {
         setSaving(false);
       }
     },
-    [client, notify],
+    [client, notify, trips],
   );
 
   const seedDalat = useCallback(async () => {
@@ -483,19 +565,42 @@ export function useTripPlanner(): TripPlanner {
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
       };
+      if (draft.manualClusterId !== undefined) {
+        payload.manualClusterId = draft.manualClusterId;
+      }
       try {
         const created = await client.createSpot(activeTripId, payload);
         setTrips((current) =>
           current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, created) : trip)),
         );
-        notify(i18n.t('toasts.spotAdded', { name: created.name }), 'success');
+        const nextSpots = activeTrip ? replaceSpot(activeTrip, created).spots : [created];
+        const targetCluster =
+          clusterSpots(nextSpots, base, settings, clusterMeta).find((cluster) =>
+            cluster.spotIds.includes(created.id),
+          ) ?? null;
+        mutatedSeqRef.current += 1;
+        setLastMutatedSpot({
+          spotId: created.id,
+          clusterKey: targetCluster?.key ?? null,
+          kind: 'added',
+          seq: mutatedSeqRef.current,
+        });
+        notify(
+          targetCluster
+            ? i18n.t('toasts.spotAddedToCluster', {
+                name: created.name,
+                cluster: targetCluster.name,
+              })
+            : i18n.t('toasts.spotAdded', { name: created.name }),
+          'success',
+        );
         return created;
       } catch (caught) {
         notify(describeApiError(caught), 'error');
         return null;
       }
     },
-    [activeTripId, client, notify],
+    [activeTripId, activeTrip, base, settings, clusterMeta, client, notify],
   );
 
   const updateSpotById = useCallback(
@@ -510,19 +615,54 @@ export function useTripPlanner(): TripPlanner {
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
       };
+      const prevSpots = activeTrip?.spots ?? [];
+      const prevCluster =
+        clusterSpots(prevSpots, base, settings, clusterMeta).find((cluster) =>
+          cluster.spotIds.includes(spotId),
+        ) ?? null;
       try {
         const updated = await client.updateSpot(activeTripId, spotId, payload);
         setTrips((current) =>
           current.map((trip) => (trip.id === activeTripId ? replaceSpot(trip, updated) : trip)),
         );
-        notify(i18n.t('toasts.spotUpdated'), 'success');
+        const nextSpots = activeTrip ? replaceSpot(activeTrip, updated).spots : [updated];
+        const nextCluster =
+          clusterSpots(nextSpots, base, settings, clusterMeta).find((cluster) =>
+            cluster.spotIds.includes(updated.id),
+          ) ?? null;
+        mutatedSeqRef.current += 1;
+        setLastMutatedSpot({
+          spotId: updated.id,
+          clusterKey: nextCluster?.key ?? null,
+          kind: 'updated',
+          seq: mutatedSeqRef.current,
+        });
+        if (nextCluster && prevCluster && nextCluster.key !== prevCluster.key) {
+          notify(
+            i18n.t('toasts.spotUpdatedMovedCluster', {
+              name: updated.name,
+              cluster: nextCluster.name,
+            }),
+            'success',
+          );
+        } else if (nextCluster) {
+          notify(
+            i18n.t('toasts.spotUpdatedInCluster', {
+              name: updated.name,
+              cluster: nextCluster.name,
+            }),
+            'success',
+          );
+        } else {
+          notify(i18n.t('toasts.spotUpdated'), 'success');
+        }
         return updated;
       } catch (caught) {
         notify(describeApiError(caught), 'error');
         return null;
       }
     },
-    [activeTripId, client, notify],
+    [activeTripId, activeTrip, base, settings, clusterMeta, client, notify],
   );
 
   const deleteSpotById = useCallback(
@@ -678,13 +818,38 @@ export function useTripPlanner(): TripPlanner {
 
   /** Saves trip metadata; rethrows so the modal can render inline API errors. */
   const updateTrip = useCallback(
-    async (tripId: string, payload: UpdateTripPayload) => {
+    async (tripId: string, payload: UpdateTripPayload, spotDiff?: TripSpotsDiff) => {
       setSaving(true);
       try {
+        // Persist the trip first so a `409 TRIP_DUPLICATE_TITLE` surfaces before
+        // any spot mutation is applied.
         const updated = await client.updateTrip(tripId, payload);
-        setTrips((current) => upsertTrip(current, updated));
+        const hasSpotChanges =
+          spotDiff !== undefined &&
+          (spotDiff.removedIds.length > 0 ||
+            spotDiff.updatedCategories.length > 0 ||
+            spotDiff.added.length > 0);
+
+        if (!spotDiff || !hasSpotChanges) {
+          setTrips((current) => upsertTrip(current, updated));
+          notify(i18n.t('toasts.tripUpdated'), 'success');
+          return updated;
+        }
+
+        await Promise.all([
+          ...spotDiff.removedIds.map((id) => client.deleteSpot(tripId, id)),
+          ...spotDiff.updatedCategories.map(({ id, category }) =>
+            client.updateSpot(tripId, id, { category }),
+          ),
+        ]);
+        for (const spot of spotDiff.added) {
+          await client.createSpot(tripId, spot);
+        }
+
+        const refreshed = await client.getTrip(tripId);
+        setTrips((current) => upsertTrip(current, refreshed));
         notify(i18n.t('toasts.tripUpdated'), 'success');
-        return updated;
+        return refreshed;
       } catch (caught) {
         throw new Error(describeApiError(caught));
       } finally {
@@ -815,6 +980,8 @@ export function useTripPlanner(): TripPlanner {
 
   const setRouteMode = useCallback((mode: RouteMode) => setRouteModeState(mode), []);
 
+  const routesStale = clusters.length > 0 && routeMode === 'osrm' && routesKey !== routeInputKey;
+
   return {
     trips,
     activeTrip,
@@ -826,7 +993,7 @@ export function useTripPlanner(): TripPlanner {
     settings,
     routeMode,
     routes,
-    routesLoading,
+    routesLoading: routesLoading || routesStale,
     categoryFilter,
     loading,
     saving,
@@ -835,6 +1002,7 @@ export function useTripPlanner(): TripPlanner {
     hasBase: base !== null,
     base,
     hasManualClusters,
+    lastMutatedSpot,
     client,
     reload: () => loadTrips(activeTripId),
     selectTrip,
@@ -861,5 +1029,6 @@ export function useTripPlanner(): TripPlanner {
     spotsOfCluster,
     googleMapsFor,
     routeOfCluster,
+    previewClusterForSpot,
   };
 }

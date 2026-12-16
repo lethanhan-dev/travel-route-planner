@@ -13,27 +13,47 @@ description: Use when creating, modifying, or debugging Vite, React 19, Tailwind
 - **Stack:** Vite + `@vitejs/plugin-react` + React 19 + strict TypeScript (no `any`, no `@ts-ignore`) + Tailwind CSS v4 (`@tailwindcss/vite`) + `react-leaflet@5` + `leaflet` + `lucide-react` + `i18next` + `react-i18next` + `oxlint` + `vitest`.
 - **Layout:**
   - `i18n/`: `index.ts` (`i18next` init, `AppLocale`, `setAppLocale`, `getAppLocale`, `translateMessage`), `i18next.d.ts` (typed resources), `locales/vi.json`, `locales/en.json`, `i18n.test.ts` (key parity + full `MessageCode` coverage). Default locale `'vi'`, persisted under `travel-route-planner.locale`, synced to `<html lang>`.
-  - `lib/`: pure typed modules (`api.ts`, `password-strength.ts`, `clusterColors.ts`, `categories.ts`, `format.ts`, `download.ts`) with colocated `*.test.ts`.
+  - `lib/`: pure typed modules (`api.ts`, `password-strength.ts`, `clusterColors.ts`, `categories.ts`, `format.ts`, `download.ts`, `poi.ts`, `batchSpots.ts`, `geolocation.ts`) with colocated `*.test.ts`.
   - `lib/api.ts`: every fetch sends `credentials: 'include'`; a `401` triggers one single-flight `POST /auth/refresh` and one retry before calling `onUnauthorized`. Requests flagged `preserveSession` (change-password) keep the session on `401` even if refresh fails. `describeApiError` translates `MessageCode` values via `translateMessage`.
   - `contexts/AuthContext.tsx`: access token persisted in `localStorage`, hydrated via `GET /auth/me` and a silent `POST /auth/refresh` fallback on boot; all `travel-route-planner.*` keys except `travel-route-planner.locale` are purged on logout/register.
   - `components/AccountModal.tsx`: display-name edit, change password, and "Đăng xuất tất cả thiết bị"; opened from the user menu in `TripSidebar.tsx` / `MobileLayout.tsx`.
   - Production builds default to the same-origin `/api` prefix rewritten by `apps/web/vercel.json` so the `trp_refresh` cookie stays first-party.
-  - `hooks/useTripPlanner.ts`: active trip state, instant client-side clustering via `@travel-planner/shared` (`clusterSpots`), debounced `PUT /trips/:id/settings` & per-cluster `POST /geo/route` with `AbortController`, local `buildHaversineRoute` for straight-line mode, optimistic `visited` toggle.
-  - `components/`: `MapView.tsx`, `TripSidebar.tsx` (`>= 768px`), `MobileLayout.tsx` (`< 768px`), `ClusterCard.tsx`, `Omnibox.tsx`, `SpotModal.tsx`, `AuthView.tsx`, `common.tsx`.
+  - `hooks/useTripPlanner.ts`: active trip state, instant client-side clustering via `@travel-planner/shared` (`clusterSpots`), `previewClusterForSpot`, `lastMutatedSpot` (4s auto-clear + cluster-aware toasts), debounced `PUT /trips/:id/settings` & per-cluster `POST /geo/route` with `AbortController`, local `buildHaversineRoute` for straight-line mode, optimistic `visited` toggle.
+  - `components/`: `ErrorBoundary.tsx` (wraps `AuthProvider`/`App` in `main.tsx`), `MapView.tsx`, `TripSidebar.tsx` (`>= 768px`, collapsible `w-[380px]` ↔ `w-0` with left-edge toggle tab), `MobileLayout.tsx` (`< 768px`, dedicated top-left Trip Switcher dropdown vs top-right User Menu, live on-map clustering drawer, 1-line jump-to-map clustering button in List tab), `ClusterCard.tsx`, `ClusterSettings.tsx`, `Omnibox.tsx`, `SpotModal.tsx`, `CreateTripModal.tsx`, `EditTripModal.tsx`, `TripSpotsEditor.tsx`, `AccountModal.tsx`, `AuthView.tsx`, `common.tsx`.
 
 ## 3. Proven Patterns & Pitfalls (Learned in Repo)
 - **Leaflet + Tailwind CSS v4 stacking:**
   - Import `'leaflet/dist/leaflet.css'` in `src/main.tsx`.
   - Set `.leaflet-container { isolation: isolate; z-index: 0; }` — **never** override `.leaflet-pane { z-index: auto; }`, which breaks Leaflet's internal `tile < overlay < marker < popup` pane order.
-  - Place app floating controls, dropdowns, and modals at `z-[1000]`–`z-[1050]` and give `<Popup>` `autoPanPaddingTopLeft={[16, 110]}` so popups pan clear of top-right floating controls.
+  - Enforce a strict 5-tier z-index hierarchy: Leaflet container (`z-0`, `isolation: isolate`) < Map floating controls & bottom sheet (`z-[1000]`) < Headers & Dropdowns (`z-[1050]`, including `<header>` in `MobileLayout`) < Modals (`z-[1100]`) < Toasts (`z-[1200]`).
+  - Attach a `ResizeObserver` on `map.getContainer()` inside `MapHandle` calling `map.invalidateSize({ animate: false })` so collapsing/expanding the desktop sidebar never leaves grey unrendered tile strips.
+  - Give standard `<Popup>` `autoPanPaddingTopLeft={[16, 110]}` and POI `<Popup>` `autoPanPaddingTopLeft={[16, 160]}` (clearing the 3-row top-right controls + POI category pills).
   - Set `.map-popup .leaflet-popup-content-wrapper { background: #ffffff; }` for crisp opaque popups.
-- **Custom Leaflet markers (`L.divIcon`):**
+- **Custom Leaflet markers (`L.divIcon`) & Route Rendering:**
   - Always use `L.divIcon` (never default Leaflet PNG marker assets that break under Vite builds) and escape user text with `escapeHtml()` before interpolating into HTML strings.
   - Render numbered circular markers (`1, 2, 3...`) in visit order (`orderedSpots(cluster)`) with cluster colors; keep fallback straight polylines open (`base -> s1 -> s2`, no loop-back to `base`).
+  - Suppress polylines in `MapView` while `routeMode === 'osrm' && routesLoading` (paired with synchronous `routesKey !== routeInputKey` staleness in `useTripPlanner`) so switching clustering modes never flashes stale routes or dashed straight lines.
+  - **Transient clustering visual guides (`2800ms` auto-hide on same-trip mode/slider edit):** Corridor mode renders the violet dashed core radius ring + direction sector wedges; DBSCAN mode renders per-spot dashed circles of radius `epsKm / 2` (two circles touch/overlap iff `haversineKm(A, B) <= epsKm`).
+  - **Mobile Map controls:** hide bottom-right zoom stack and `+` FAB whenever `sheetOpen || clusterDrawerOpen`; mobile `<Popup>` uses bottom inset `[16, 190]`.
 - **Cluster colors (`lib/clusterColors.ts`):**
   - Map `cluster-1` → index `0` (`#0D9488`), `cluster-2` → index `1` (`#EA580C`), `cluster-3` → index `2` (`#4F46E5`), wrapping modulo palette size.
   - `core` (corridor starting group) is special-cased: `CORE_COLOR = '#6D28D9'` and badge `'★'`, so it never clashes with `cluster-1`'s teal `'1'`.
   - For custom manual cluster keys (e.g. Da Lat seed `trung-tam`, `trai-mat`, `tuyen-lam`), resolve color & numeric badge from position in the trip's cluster list so they never collapse to gray `?`.
+- **Toggleable Map POI Explorer layer:**
+  - Default OFF; when ON at `zoom >= 14`, `MapPoiWatcher` debounces (`600ms`) clamped bbox fetches via `GET /geo/pois` (with `AbortController`), skips `moveend` refetches while a popup is open (`popupopen`/`popupclose`), and renders cached `24×24` `L.divIcon` markers (`.map-pin__poi`) at `zIndexOffset=100` filtered against existing trip spots (`<= 30m`).
+  - `MapViewport` uses `pauseAutoFitRef` (`exploreEnabled`) on the same trip so adding a POI preserves zoom; each POI popup offers "Add to nearest cluster" (`manualClusterId`) and "Add to main list" (`manualClusterId: null`).
+- **Design System, Typography & Trip Modal Patterns:**
+  - **Sentence Case labels everywhere** — never use `uppercase tracking-wider text-slate-400` on labels (keep `VI | EN` in `common.tsx` as the sole uppercase exception).
+  - **3-level form & card contrast hierarchy (all modals, sidebar, mobile, auth):**
+    - Labels: `text-xs font-semibold text-slate-700` (`text-brand-700` on Starting Point cards, `text-[11px] font-semibold text-violet-700` on base map popup).
+    - Values / Titles: `text-slate-900 font-semibold` (inputs/textareas: `border-slate-300/90 bg-slate-50/70 text-slate-900 font-medium placeholder:font-normal placeholder:text-slate-400 focus:bg-white focus:border-brand-600 focus:ring-2 focus:ring-brand-500/20`).
+    - Hints / Subtext: `text-slate-500`; unified bordered secondary Cancel buttons (`rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50`).
+  - **Category filter pills (Desktop & Mobile):** hide zero-count pills (`id === 'all' || count > 0 || id === categoryFilter`) and hide the bar when `spots.length === 0 && categoryFilter === 'all'`; active `bg-ink-900 text-white`, inactive with `count > 0` `bg-slate-100 text-slate-700 hover:bg-slate-200/80`; Mobile List uses a single horizontal scrollable row.
+  - **SpotModal & Cluster assignment feedback:**
+    - Gate GPS button to `mode === 'base'` only; adopt named geo search results in `applyResult` (preserving typed name only for raw pasted coordinates); forward `AbortSignal` to `client.searchGeo` and reset `searching`/`resolving` on cleanup/early return; use `parsed.lat`/`parsed.lng` directly when `parsed.kind === 'coordinates'`.
+    - Display live `previewClusterForSpot` badge in `SpotModal` before saving, and emit cluster-aware toasts + `lastMutatedSpot` (4s auto-expand, scroll-into-view, tinted row highlight & badge in `ClusterCard` / Mobile `ClusterSheet`) after saving.
+  - **React 19 event safety:** always capture `const value = event.currentTarget.value` synchronously before calling a functional `setState((prev) => ...)` updater (`event.currentTarget` becomes `null` once DOM dispatch completes), and never nest `setState` calls inside another `setState` updater.
+  - **Trip spot staging (`TripSpotsEditor` + `mergeStagedSpots`):** shared by `CreateTripModal` and `EditTripModal` (`widthClass="max-w-lg"`), offering a 2-mode `Segmented` switcher (`single | batch`) and automatic deduplication by normalized name or `<= 30m` proximity. Import/Export JSON/CSV buttons are currently hidden from UI while API/hook remain available.
 - **UI, i18n & Encoding Conventions:**
   - **No hardcoded user-facing strings** in components, hooks, or libs: put all copy in `src/i18n/locales/vi.json` and `en.json` with identical key trees; use `useTranslation()` in React components and `i18n.t()` / `translateMessage()` in non-React helpers/toasts.
   - Every `MessageCode` in `@travel-planner/shared` must have a matching `messages.<CODE>` entry in both `vi.json` and `en.json` (enforced by `i18n.test.ts`).

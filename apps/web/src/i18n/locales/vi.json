@@ -37,6 +37,8 @@
     "GEO_LOCATION_DENIED": "Bạn đã từ chối quyền truy cập vị trí.",
     "GEO_LOCATION_UNAVAILABLE": "Không lấy được vị trí hiện tại.",
     "GEO_LOCATION_TIMEOUT": "Hết thời gian chờ lấy vị trí.",
+    "GEO_POI_BBOX_INVALID": "Khu vực quá rộng. Hãy phóng to thêm để xem địa điểm xung quanh.",
+    "GEO_POI_UNAVAILABLE": "Dịch vụ địa điểm tạm thời không khả dụng.",
 
     "HTTP_BAD_REQUEST": "Dữ liệu gửi lên không hợp lệ.",
     "HTTP_UNAUTHORIZED": "Phiên đăng nhập đã hết hạn.",
@@ -159,9 +161,13 @@
   },
   "settings": {
     "algorithmAria": "Thuật toán phân cụm",
-    "heading": "Cách gom cụm",
+    "heading": "Gom cụm",
+    "toggleAria": "Tuỳ chỉnh gom cụm",
+    "done": "Xong",
     "dbscan": "Gom gần nhau",
+    "dbscanShort": "Gần nhau",
     "corridor": "Cùng cung đường",
+    "corridorShort": "Cung đường",
     "clusterRadius": "Khoảng cách gom nhóm",
     "sectorAngle": "Độ rộng hướng đi",
     "coreRadius": "Vùng quanh điểm xuất phát",
@@ -197,6 +203,8 @@
     "exportCsv": "Export CSV",
     "expandClusters": "Mở rộng danh sách cụm",
     "collapseClusters": "Thu gọn danh sách cụm",
+    "collapsePanel": "Thu gọn bảng điều khiển",
+    "expandPanel": "Mở bảng điều khiển",
     "editTrip": "Sửa chuyến đi",
     "filteredEmptyTitle": "Không có điểm nào trong mục này",
     "filteredEmptyHint": "Danh mục đang chọn không có địa điểm nào trong chuyến đi này.",
@@ -215,7 +223,9 @@
     "emptyMapHint": "Thêm địa điểm để bắt đầu nhóm cụm và xếp tuyến.",
     "emptyListHint": "Thêm địa điểm hoặc nạp chuyến mẫu Đà Lạt để bắt đầu.",
     "osrmToggle": "Đường thực tế",
-    "sheetTitle": "Cụm {{badge}} · {{name}} ({{count}} điểm) · {{distance}}"
+    "sheetTitle": "{{name}} ({{count}} điểm) · {{distance}}",
+    "editOnMap": "Trên bản đồ",
+    "editClusteringOnMapAria": "Chỉnh gom cụm trực tiếp trên bản đồ"
   },
   "cluster": {
     "straightSuffix": " · đường thẳng",
@@ -229,7 +239,9 @@
     "deleteSpot": "Xoá địa điểm",
     "moveCluster": "Chuyển cụm",
     "clearManualCluster": "Bỏ ghim cụm thủ công",
-    "focusSpotTitle": "Xem địa điểm này trên bản đồ"
+    "focusSpotTitle": "Xem địa điểm này trên bản đồ",
+    "spotAddedBadge": "Mới",
+    "spotUpdatedBadge": "Đã sửa"
   },
   "startingPoint": {
     "label": "Điểm xuất phát",
@@ -263,11 +275,15 @@
     "batchPlaceholder": "Dán mỗi dòng 1 tên quán, link Google Maps hoặc toạ độ…\nVí dụ:\nChợ Đà Lạt\nHồ Tuyền Lâm\nhttps://maps.app.goo.gl/...",
     "batchHint": "Mỗi dòng 1 tên địa điểm, link Google Maps, hoặc toạ độ.",
     "addPasted": "Phân tích & thêm tất cả",
+    "modeSingle": "Thêm từng chỗ",
+    "modeBatch": "Thêm 1 danh sách",
+    "mergedDuplicates": "Đã tự động gộp {{count}} địa điểm trùng.",
+    "spotsModeAria": "Chọn cách thêm địa điểm",
     "removeSpot": "Xoá {{name}}"
   },
   "editTrip": {
     "title": "Sửa chuyến đi",
-    "description": "Cập nhật tên, mô tả và điểm xuất phát của chuyến đi.",
+    "description": "Cập nhật thông tin, điểm xuất phát và danh sách địa điểm.",
     "titleLabel": "Tên chuyến đi",
     "titleRequired": "Vui lòng nhập tên chuyến đi.",
     "descriptionLabel": "Mô tả",
@@ -315,6 +331,8 @@
     "pickedFromMap": "Đã chọn vị trí trên bản đồ",
     "coordsReady": "Đã xác định vị trí",
     "noCoordsYet": "Chưa xác định vị trí — tìm kiếm, dùng GPS hoặc nhập tay.",
+    "noCoordsYetSpot": "Chưa xác định vị trí — tìm kiếm hoặc nhập toạ độ thủ công.",
+    "predictedCluster": "Dự kiến vào cụm:",
     "categoryLabel": "Danh mục",
     "notesLabel": "Ghi chú",
     "notesPlaceholder": "Mẹo nhỏ, giờ mở cửa, món nên thử...",
@@ -326,12 +344,33 @@
       "saveChangesFailed": "Không thể lưu thay đổi."
     }
   },
+  "poi": {
+    "exploreToggle": "Khám phá",
+    "exploreToggleTitle": "Bật/tắt địa điểm xung quanh",
+    "zoomInHint": "Phóng to để xem địa điểm xung quanh",
+    "loading": "Đang tìm địa điểm xung quanh...",
+    "empty": "Chưa có địa điểm nổi bật trong khung hình này",
+    "loadError": "Tạm không tải được địa điểm xung quanh",
+    "allCategories": "Tất cả",
+    "addToNearestCluster": "Thêm vào cụm gần nhất",
+    "addToMainList": "Thêm vào danh sách chính",
+    "adding": "Đang thêm...",
+    "categoryFilterAria": "Lọc địa điểm xung quanh theo danh mục"
+  },
+  "errorBoundary": {
+    "title": "Đã xảy ra lỗi hiển thị",
+    "description": "Trang gặp sự cố bất ngờ. Bạn có thể tải lại để tiếp tục.",
+    "reload": "Tải lại trang"
+  },
   "toasts": {
     "tripCreated": "Đã tạo chuyến đi mới.",
     "tripDeleted": "Đã xoá chuyến đi.",
     "dalatSeeded": "Đã nạp chuyến đi mẫu Đà Lạt.",
     "spotAdded": "Đã thêm “{{name}}”.",
+    "spotAddedToCluster": "Đã thêm “{{name}}” vào cụm “{{cluster}}”.",
     "spotUpdated": "Đã cập nhật địa điểm.",
+    "spotUpdatedMovedCluster": "Đã cập nhật “{{name}}” → chuyển sang cụm “{{cluster}}”.",
+    "spotUpdatedInCluster": "Đã cập nhật “{{name}}” (cụm “{{cluster}}”).",
     "spotDeleted": "Đã xoá địa điểm.",
     "spotMoved": "Đã chuyển địa điểm sang cụm mới.",
     "spotUnpinned": "Đã bỏ ghim cụm thủ công.",

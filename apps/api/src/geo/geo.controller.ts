@@ -1,13 +1,15 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import type {
   GeoSearchResult,
+  MapPoi,
   ResolvedMapLink,
   RoutePlan,
 } from '@travel-planner/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { GeocodingService } from './geocoding.service.js';
-import { ResolveLinkDto, RouteRequestDto, SearchQueryDto } from './dto/geo.dto.js';
+import { PoiQueryDto, ResolveLinkDto, RouteRequestDto, SearchQueryDto } from './dto/geo.dto.js';
 import { LinkResolverService } from './link-resolver.service.js';
+import { PoiService } from './poi.service.js';
 import { RoutingService } from './routing.service.js';
 
 @Controller('geo')
@@ -17,6 +19,7 @@ export class GeoController {
     private readonly linkResolver: LinkResolverService,
     private readonly geocoding: GeocodingService,
     private readonly routing: RoutingService,
+    private readonly poi: PoiService,
   ) {}
 
   @Post('resolve-link')
@@ -36,5 +39,10 @@ export class GeoController {
   @Post('route')
   route(@Body() dto: RouteRequestDto): Promise<RoutePlan> {
     return this.routing.route(dto);
+  }
+
+  @Get('pois')
+  pois(@Query() query: PoiQueryDto): Promise<MapPoi[]> {
+    return this.poi.listPois(query);
   }
 }

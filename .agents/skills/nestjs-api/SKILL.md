@@ -43,6 +43,7 @@ apps/api/src/<feature>/
 - **External Geo Proxies (`src/geo/`):**
   - `GET /geo/search`: Photon API (Vietnam bbox + optional base bias) with Nominatim fallback (`countrycodes=vn`, proper `User-Agent`) and in-memory TTL cache.
   - `POST /geo/route`: OSRM public API with `5s` timeout (`AbortSignal.timeout(5000)`), in-memory cache, and graceful fallback to Haversine polyline/ETA on error/timeout.
+  - `GET /geo/pois`: Photon Reverse API (`/reverse`) as primary with Overpass API mirrors as fallback, bbox validation (`<= 0.15°`), 10-min quantized TTL cache, and in-flight dedup.
 - **Error Handling & Message Codes:** Throw explicit NestJS HTTP exceptions (`BadRequestException`, `UnauthorizedException`, `ConflictException`, `NotFoundException`) with `MessageCode` enum values from `@travel-planner/shared` (never hardcoded Vietnamese prose or raw `Error` / leaked stack traces). DTO `class-validator` decorators must also pass `{ message: MessageCode.VALIDATION_* }` so the frontend translates them via `react-i18next`.
 
 ## 4. Execution Order & Verification

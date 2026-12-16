@@ -129,6 +129,23 @@
   opacity: 0.6;
 }
 
+.map-pin__poi {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.28);
+  transition: transform 140ms ease;
+}
+
+.map-pin__poi:hover {
+  transform: scale(1.12);
+}
+
 .map-pin__base {
   display: flex;
   align-items: center;

@@ -31,6 +31,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Backend API & Shared (`apps/api`, `packages/shared`)
 
+### [2026-12-13] Public Overpass API mirrors unreliable (`502` / DB socket errors) for live POI queries (`apps/api/src/geo`)
+- **Symptom:** `GET /geo/pois` timed out or returned `503 GEO_POI_UNAVAILABLE` in live browser smoke testing (`overpass-api.de` returned `502`, `kumi.systems` returned XML `osm3s_osm_base` socket error).
+- **Root Cause:** Public Overpass instances frequently throttle/overload on multi-clause `nwr` queries across wide city bounding boxes.
+- **Prevention:** Use Photon Reverse API (`GET https://photon.komoot.io/reverse?lat&lon&radius&limit=50&osm_tag=...`) as primary (~0.5–1.5s, 6 categories in one request) with lighter Overpass `nw` mirrors as fallback, backed by a 10-min quantized-bbox `TtlCache` and in-flight deduplication in [poi.service.ts](../apps/api/src/geo/poi.service.ts).
+
 ### [2026-12-13] `prisma migrate dev` aborts in non-TTY shells; `--to-schema-datamodel` is gone in Prisma 7 (`apps/api/prisma`)
 - **Symptom:** `prisma migrate dev --create-only --name auth_upgrade` failed with a non-interactive-environment error, and `migrate diff --to-schema-datamodel` was rejected as an unknown flag.
 - **Root Cause:** `migrate dev` needs a TTY prompt, and Prisma 7 renamed the diff target to `--to-schema`.
@@ -57,6 +62,26 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Prevention:** Handle both object and string shapes in `decodeGeoJsonLine()` and keep Haversine fallback from duplicating stop `0`.
 
 ## Frontend (`apps/web`)
+
+### [2026-12-17] Reading `event.currentTarget.value` inside React 19 functional `setState` updaters crashes (`apps/web`)
+- **Symptom:** Typing or pressing Backspace in `SpotModal` inputs (`name`, `lat`, `lng`, `notes`) threw `Uncaught TypeError: Cannot read properties of null (reading 'value')`, crashing the page to a blank white screen.
+- **Root Cause:** React 19 executes `setForm((current) => ...)` updaters after DOM event dispatch completes (when the browser has already set `event.currentTarget = null`), and the app lacked a top-level `ErrorBoundary`.
+- **Prevention:** Always read `const value = event.currentTarget.value` synchronously before calling any functional `setState` updater, and keep [ErrorBoundary.tsx](../apps/web/src/components/ErrorBoundary.tsx) wrapping `<AuthProvider><App /></AuthProvider>` in [main.tsx](../apps/web/src/main.tsx).
+
+### [2026-12-17] `SpotModal` search pick left spinner stuck and kept stale spot name on edit (`apps/web`)
+- **Symptom:** Picking a search result while editing a spot left the previous spot name unchanged and left the search spinner spinning on an empty input.
+- **Root Cause:** `applyResult` preserved non-empty `current.name` in `edit` mode, and clearing `query` caused the search effect to return early without resetting `searching`/`resolving` or aborting in-flight `searchGeo` calls.
+- **Prevention:** Adopt `result.name` for named search results (only preserving `current.name` for raw pasted coordinates), forward `AbortSignal` to `client.searchGeo`, and reset loading state with a `cancelled` guard on early return and effect cleanup in [SpotModal.tsx](../apps/web/src/components/SpotModal.tsx).
+
+### [2026-12-13] Mobile `<header z-[1000]>` traps dropdowns beneath `MapView` `z-[1000]` floating controls (`apps/web`)
+- **Symptom:** Mobile Trip Switcher and User Menu dropdowns (`z-[1050]`) rendered behind `MapView`'s top-right route/explore buttons (`z-[1000]`).
+- **Root Cause:** `<header>` created its own stacking context at `z-[1000]` earlier in DOM order than `<main>`/`MapView`'s `z-[1000]` overlay, trapping child `z-[1050]` popovers inside `1000`.
+- **Prevention:** Keep a strict 5-tier z-index scale: Map (`z-0`) < Map controls (`z-[1000]`) < Headers & Dropdowns (`z-[1050]`) < Modals (`z-[1100]`) < Toasts (`z-[1200]`).
+
+### [2026-12-13] Switching clustering modes flashed stale road routes and dashed straight lines in Road Route mode (`apps/web`)
+- **Symptom:** Toggling between DBSCAN and Corridor modes briefly showed old cluster polylines and dashed straight-line fallbacks while `"Đang tính tuyến..."` was loading.
+- **Root Cause:** `routesLoading` updated one render after `clusters` changed, and `MapView` fell back to Haversine straight lines for new cluster keys whose OSRM fetch had not returned yet.
+- **Prevention:** Track `routesKey` alongside `routes` in [useTripPlanner.ts](../apps/web/src/hooks/useTripPlanner.ts) for synchronous staleness detection and return `[]` from `MapView`'s `polylines` memo while `routeMode === 'osrm' && routesLoading`.
 
 ### [2026-12-12] `react-leaflet@5` + Tailwind CSS v4 stacking and popup overlap (`apps/web`)
 - **Symptom:** Map markers/popups layered inconsistently and top-right popups slid under the floating OSRM toggle.

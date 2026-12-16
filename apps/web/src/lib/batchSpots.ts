@@ -1,4 +1,4 @@
-import { MessageCode, parseMapLink } from '@travel-planner/shared';
+import { MessageCode, haversineKm, parseMapLink } from '@travel-planner/shared';
 import type { GeoPoint } from '@travel-planner/shared';
 
 /** One successfully resolved line from the bulk paste box. */
@@ -21,6 +21,61 @@ export interface BatchSpotFailure {
 export interface BatchSpotsResult {
   resolved: BatchSpotResult[];
   unresolved: BatchSpotFailure[];
+}
+
+export interface MergeStagedSpotsResult<T> {
+  spots: T[];
+  addedCount: number;
+  mergedCount: number;
+}
+
+/** Lower-cases, trims and collapses inner whitespace so names compare robustly. */
+export function normalizeSpotName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** True when two spots share a normalized name or sit within `thresholdKm`. */
+function isDuplicate<T extends { name: string; lat: number; lng: number }>(
+  a: T,
+  b: T,
+  thresholdKm: number,
+): boolean {
+  if (normalizeSpotName(a.name) === normalizeSpotName(b.name)) {
+    return true;
+  }
+  return haversineKm({ lat: a.lat, lng: a.lng }, { lat: b.lat, lng: b.lng }) <= thresholdKm;
+}
+
+/**
+ * Merges an incoming spot batch into the existing staged list, dropping
+ * duplicates (by normalized name or by `<= thresholdKm` haversine distance)
+ * against both `existing` and earlier `incoming` entries. The first occurrence
+ * always wins — its `id`, `category` and any other fields are preserved. The
+ * result is capped at `maxSpots`.
+ */
+export function mergeStagedSpots<T extends { name: string; lat: number; lng: number }>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  maxSpots = 100,
+  thresholdKm = 0.03,
+): MergeStagedSpotsResult<T> {
+  const spots: T[] = existing.slice(0, maxSpots);
+  let addedCount = 0;
+  let mergedCount = 0;
+
+  for (const candidate of incoming) {
+    if (spots.length >= maxSpots) {
+      break;
+    }
+    if (spots.some((spot) => isDuplicate(spot, candidate, thresholdKm))) {
+      mergedCount += 1;
+      continue;
+    }
+    spots.push(candidate);
+    addedCount += 1;
+  }
+
+  return { spots, addedCount, mergedCount };
 }
 
 /** Resolves a Google Maps shortlink to coordinates (injected for testability). */
