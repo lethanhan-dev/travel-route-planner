@@ -91,12 +91,101 @@ function tieBreak(spot: Spot, inputIndex: number): number {
   return spot.sortOrder * 1_000_000 + inputIndex;
 }
 
+/**
+ * True only when a custom order can meaningfully override Nearest Neighbor:
+ * the cluster has at least two spots, the custom order is non-empty, and at
+ * least two of its unique IDs actually belong to the cluster.
+ */
+export function hasActiveCustomOrder(
+  clusterSpotIds: readonly string[],
+  customOrder?: readonly string[] | null,
+): boolean {
+  if (clusterSpotIds.length < 2) {
+    return false;
+  }
+  if (!customOrder || customOrder.length === 0) {
+    return false;
+  }
+  const present = new Set(clusterSpotIds);
+  const seen = new Set<string>();
+  let matches = 0;
+  for (const id of customOrder) {
+    if (seen.has(id) || !present.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    matches += 1;
+  }
+  return matches >= 2;
+}
+
+function toPoint(spot: Spot): GeoPoint {
+  return { lat: spot.lat, lng: spot.lng };
+}
+
+function computeLegs(ordered: readonly Spot[], base: GeoPoint | null): OrderedRoute {
+  const legKm: number[] = [];
+  let cursor: GeoPoint | null = base;
+  for (const spot of ordered) {
+    legKm.push(cursor ? roundTo(haversineKm(cursor, toPoint(spot)), 3) : 0);
+    cursor = toPoint(spot);
+  }
+  const totalKm = legKm.reduce((sum, value) => sum + value, 0);
+  return { spots: [...ordered], legKm, totalKm: roundTo(totalKm, 3) };
+}
+
+/**
+ * Orders a cluster's spots using a manual custom order when one is active,
+ * otherwise falling back to Nearest Neighbor. Spots not listed in the custom
+ * order are appended via Nearest Neighbor from the last matched spot (or base).
+ */
+export function orderClusterSpots(
+  spots: readonly Spot[],
+  base?: GeoPoint | null,
+  customOrder?: readonly string[] | null,
+): OrderedRoute {
+  if (!hasActiveCustomOrder(spots.map((spot) => spot.id), customOrder)) {
+    return orderRouteNearestNeighbor(spots, base);
+  }
+
+  const byId = new Map(spots.map((spot) => [spot.id, spot]));
+  const seen = new Set<string>();
+  const matched: Spot[] = [];
+  for (const id of customOrder ?? []) {
+    if (seen.has(id)) {
+      continue;
+    }
+    const spot = byId.get(id);
+    if (!spot) {
+      continue;
+    }
+    seen.add(id);
+    matched.push(spot);
+  }
+
+  const matchedIds = new Set(matched.map((spot) => spot.id));
+  const remaining = spots.filter((spot) => !matchedIds.has(spot.id));
+
+  let ordered: Spot[];
+  if (remaining.length > 0) {
+    const lastMatched = matched[matched.length - 1];
+    const anchor = lastMatched ? toPoint(lastMatched) : (base ?? null);
+    const appended = orderRouteNearestNeighbor(remaining, anchor).spots;
+    ordered = [...matched, ...appended];
+  } else {
+    ordered = matched;
+  }
+
+  return computeLegs(ordered, base ?? null);
+}
+
 /** Builds a Haversine-only route plan (the OSRM fallback). */
 export function buildHaversineRoute(
   spots: readonly Spot[],
   base?: GeoPoint | null,
+  customOrder?: readonly string[] | null,
 ): RoutePlan {
-  const ordered = orderRouteNearestNeighbor(spots, base);
+  const ordered = orderClusterSpots(spots, base, customOrder);
   const steps: RouteStep[] = [];
   let cumulativeKm = 0;
 

@@ -81,6 +81,8 @@ export interface Cluster {
 export interface ClusterMetaEntry {
   clusterKey: string;
   customName: string;
+  /** Optional manual visit order of spot IDs inside this cluster (empty = auto Nearest Neighbor). */
+  customOrder?: string[];
 }
 
 export interface Timestamps {

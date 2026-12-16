@@ -14,6 +14,7 @@ description: Use when implementing or modifying geospatial math, DBSCAN or corri
   - `haversineKm(a, b)`: Great-circle distance using Earth radius `R = 6371` km.
   - `bearingDeg(from, to)`: Forward azimuth normalized to `[0, 360)`.
   - `angularDiffDeg(a, b)`: Shortest circular difference in `[0, 180]`.
+  - `destinationPoint(origin, bearingDeg, distanceKm)` & `circularMeanBearingDeg(bearings)`: Used for corridor sector wedge geometry.
 - **`clustering.ts`:**
   - **DBSCAN (`clusterDbscan(spots, epsKm, minPts = 2)`):**
     - `epsKm` clamped/expected in `[0.5, 10]`, default `2.5`.
@@ -31,6 +32,8 @@ description: Use when implementing or modifying geospatial math, DBSCAN or corri
   - Never hardcode user-facing prose in `packages/shared` (e.g. `routing.ts` warnings emit `MessageRef[]` using `MessageCode.ROUTE_*`). Every new `MessageCode` must be added to both `apps/web/src/i18n/locales/vi.json` and `en.json` under `messages`.
 - **`routing.ts`:**
   - `orderRouteNearestNeighbor(spots, base)`: Start at `base` (if set) or the first spot, repeatedly pick the closest unvisited spot by Haversine distance.
+  - `hasActiveCustomOrder(clusterSpotIds, customOrder?)`: Returns `true` only when the cluster has `>= 2` spots and `customOrder` matches `>= 2` unique spot IDs in that cluster.
+  - `orderClusterSpots(spots, base?, customOrder?)`: Preserves matched IDs in `customOrder`, appends remaining unlisted spots via Nearest Neighbor from the last matched spot (or `base`), and computes exact `legKm` / `totalKm`. `buildHaversineRoute` accepts optional `customOrder`.
   - **Haversine ETA fallback:** `roadKm = haversineKm * 1.3`, `durationMin = Math.round((roadKm / 30) * 60)` (30 km/h average urban/mountain speed).
   - `buildGoogleMapsUrl(spots, base)`: Output `https://www.google.com/maps/dir/{lat1},{lng1}/{lat2},{lng2}/...` (emit `MessageRef` warning with `MessageCode.ROUTE_WAYPOINTS_LIMIT` when total waypoints exceed 10).
 - **`mapLinkParser.ts`:**

@@ -36,6 +36,7 @@ apps/api/src/<feature>/
   - Authenticated auth routes: `GET /auth/me`, `PATCH /auth/me`, `POST /auth/change-password`, `POST /auth/logout-all`.
   - All `/trips/*`, `/spots/*`, `/clusters/*`, and `/geo/*` routes require `JwtAuthGuard`.
   - On cross-user access (`trip.userId !== currentUser.id`), throw `NotFoundException` (`404`) so resource existence is never leaked.
+  - **Cluster metadata (`src/clusters/`):** `PUT /trips/:tripId/clusters/:clusterKey` (rename) and `PUT /trips/:tripId/clusters/:clusterKey/order` (`ReorderClusterDto`: `@IsArray`, `@ArrayMaxSize(100)`, `@IsUUID(undefined, { each: true })`) enforce trip ownership (`404 TRIP_NOT_FOUND`), deduplicate `spotIds`, verify all `spotIds` belong to `tripId` (`404 SPOT_NOT_FOUND`), preserve the sibling field (`customName` ↔ `customOrder`), and delete the row when both are empty.
 - **SSRF Protection (`POST /geo/resolve-link`):**
   - Strict hostname allowlist: `maps.app.goo.gl`, `goo.gl`, `www.google.com`, `maps.google.com`.
   - Require `https:` protocol, reject private/loopback IPs and non-allowlisted hosts with `BadRequestException`.

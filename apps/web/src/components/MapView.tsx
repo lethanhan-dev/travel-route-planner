@@ -47,6 +47,7 @@ import { describeApiError } from '../lib/api';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format';
+import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { clampPoiBbox, filterExistingPois, findNearestCluster, type PoiBounds } from '../lib/poi';
 import { Segmented } from './common';
 
@@ -269,22 +270,32 @@ function MapViewport({
   tripId,
   pauseAutoFit,
   points,
-  focusLat,
-  focusLng,
-  focusSeq,
-  focusZoom,
+  focusSpotLat,
+  focusSpotLng,
+  focusSpotSeq,
+  focusSpotZoom,
   focusedSpotId,
+  focusClusterKey,
+  focusClusterSeq,
+  focusClusterPoints,
+  mobileBottomInset,
+  mobileSheetOpen,
   getMarker,
 }: {
   fitKey: string;
   tripId: string | null;
   pauseAutoFit: boolean;
   points: L.LatLngTuple[];
-  focusLat: number | null;
-  focusLng: number | null;
-  focusSeq: number;
-  focusZoom: number;
+  focusSpotLat: number | null;
+  focusSpotLng: number | null;
+  focusSpotSeq: number;
+  focusSpotZoom: number;
   focusedSpotId: string | null;
+  focusClusterKey: string | null;
+  focusClusterSeq: number;
+  focusClusterPoints: L.LatLngTuple[];
+  mobileBottomInset: boolean;
+  mobileSheetOpen: boolean;
   getMarker: (spotId: string) => L.Marker | null;
 }): null {
   const map = useMap();
@@ -292,7 +303,15 @@ function MapViewport({
   pointsRef.current = points;
   const getMarkerRef = useRef(getMarker);
   getMarkerRef.current = getMarker;
-  const skipInitialFitRef = useRef(focusLat !== null && focusLng !== null);
+  const focusClusterPointsRef = useRef(focusClusterPoints);
+  focusClusterPointsRef.current = focusClusterPoints;
+  const mobileBottomInsetRef = useRef(mobileBottomInset);
+  mobileBottomInsetRef.current = mobileBottomInset;
+  const mobileSheetOpenRef = useRef(mobileSheetOpen);
+  mobileSheetOpenRef.current = mobileSheetOpen;
+  const skipInitialFitRef = useRef(
+    (focusSpotLat !== null && focusSpotLng !== null) || focusClusterKey !== null,
+  );
   const lastTripIdRef = useRef<string | null>(tripId);
   const pauseAutoFitRef = useRef(pauseAutoFit);
   pauseAutoFitRef.current = pauseAutoFit;
@@ -321,11 +340,13 @@ function MapViewport({
   }, [fitKey, map, tripId]);
 
   useEffect(() => {
-    if (focusLat === null || focusLng === null) {
+    if (focusSpotLat === null || focusSpotLng === null) {
       return;
     }
     map.stop();
-    map.flyTo([focusLat, focusLng], Math.max(map.getZoom(), focusZoom), { duration: 0.45 });
+    map.flyTo([focusSpotLat, focusSpotLng], Math.max(map.getZoom(), focusSpotZoom), {
+      duration: 0.45,
+    });
     if (!focusedSpotId) {
       return;
     }
@@ -343,8 +364,35 @@ function MapViewport({
       map.off('moveend', openMarkerPopup);
       window.clearTimeout(fallbackTimer);
     };
-    // `focusSeq` lets a repeated request for the same target re-run the fly.
-  }, [focusLat, focusLng, focusSeq, focusZoom, focusedSpotId, map]);
+    // `focusSpotSeq` lets a repeated request for the same target re-run the fly.
+  }, [focusSpotLat, focusSpotLng, focusSpotSeq, focusSpotZoom, focusedSpotId, map]);
+
+  useEffect(() => {
+    if (!focusClusterKey) {
+      return;
+    }
+    const clusterPts = focusClusterPointsRef.current;
+    if (clusterPts.length === 0) {
+      return;
+    }
+    const bounds = L.latLngBounds(clusterPts);
+    if (!bounds.isValid()) {
+      return;
+    }
+    const padding = computeClusterFocusPadding(
+      map.getSize().y,
+      mobileBottomInsetRef.current,
+      mobileSheetOpenRef.current,
+    );
+    map.stop();
+    map.flyToBounds(bounds, {
+      paddingTopLeft: padding.paddingTopLeft,
+      paddingBottomRight: padding.paddingBottomRight,
+      maxZoom: 15,
+      duration: 0.45,
+    });
+    // `focusClusterSeq` lets a repeated request for the same cluster re-run the fly.
+  }, [focusClusterKey, focusClusterSeq, map]);
 
   return null;
 }
@@ -357,13 +405,19 @@ export interface MapFocusSpot {
   seq: number;
 }
 
+export interface MapFocusCluster {
+  clusterKey: string;
+  /** Bumped on every request so repeated selections re-fly the same cluster. */
+  seq: number;
+}
+
 export interface MapViewProps {
   planner: TripPlanner;
   onEditSpot: (spot: Spot) => void;
   onSelectCluster?: (clusterKey: string | null) => void;
   /** Clears the highlighted/dimmed cluster when the canvas or "fit all" is used. */
   onClearFocusCluster?: () => void;
-  focusClusterKey?: string | null;
+  focusCluster?: MapFocusCluster | null;
   highlightedClusterKey?: string | null;
   /** Spot the sidebar asked to reveal on the map. */
   focusSpot?: MapFocusSpot | null;
@@ -371,6 +425,8 @@ export interface MapViewProps {
   hideBottomControls?: boolean;
   /** Gives popups extra bottom clearance on mobile so the bottom sheet doesn't clip them. */
   mobileBottomInset?: boolean;
+  /** Whether the mobile map bottom sheet is currently open (for cluster focus padding). */
+  mobileSheetOpen?: boolean;
   /** Shows the compact clustering toggle pill in the top-right controls (mobile map). */
   showMobileClusterToggle?: boolean;
   /** Whether the mobile clustering drawer is currently open. */
@@ -385,11 +441,12 @@ export function MapView({
   onEditSpot,
   onSelectCluster,
   onClearFocusCluster,
-  focusClusterKey = null,
+  focusCluster = null,
   highlightedClusterKey = null,
   focusSpot = null,
   hideBottomControls = false,
   mobileBottomInset = false,
+  mobileSheetOpen = false,
   showMobileClusterToggle = false,
   mobileClusterOpen = false,
   onToggleMobileCluster,
@@ -635,22 +692,25 @@ export function MapView({
   );
 
   const focusPoint = useMemo(() => {
-    if (focusedSpot) {
-      return { lat: focusedSpot.lat, lng: focusedSpot.lng };
-    }
-    if (!focusClusterKey) {
+    if (!focusedSpot) {
       return null;
     }
-    const cluster = clusters.find((candidate) => candidate.key === focusClusterKey);
+    return { lat: focusedSpot.lat, lng: focusedSpot.lng };
+  }, [focusedSpot]);
+
+  const focusClusterCoords = useMemo<L.LatLngTuple[]>(() => {
+    if (!focusCluster) {
+      return [];
+    }
+    const cluster = clusters.find((candidate) => candidate.key === focusCluster.clusterKey);
     if (!cluster) {
-      return null;
+      return [];
     }
-    if (cluster.centroid) {
-      return { lat: cluster.centroid.lat, lng: cluster.centroid.lng };
-    }
-    const firstSpot = firstSpotOf(cluster, planner);
-    return firstSpot ? { lat: firstSpot.lat, lng: firstSpot.lng } : null;
-  }, [focusedSpot, focusClusterKey, clusters, planner]);
+    return clusterFocusPoints(cluster, orderedByCluster.get(cluster.key) ?? []);
+  }, [focusCluster, clusters, orderedByCluster]);
+
+  const focusClusterKey = focusCluster?.clusterKey ?? null;
+  const focusClusterSeq = focusCluster?.seq ?? 0;
 
   const focusSeq = focusSpot?.seq ?? 0;
   const focusZoom = focusedSpot ? 16 : 14;
@@ -770,11 +830,16 @@ export function MapView({
           tripId={activeTrip?.id ?? null}
           pauseAutoFit={exploreEnabled}
           points={fitPoints}
-          focusLat={focusPoint?.lat ?? null}
-          focusLng={focusPoint?.lng ?? null}
-          focusSeq={focusSeq}
-          focusZoom={focusZoom}
+          focusSpotLat={focusPoint?.lat ?? null}
+          focusSpotLng={focusPoint?.lng ?? null}
+          focusSpotSeq={focusSeq}
+          focusSpotZoom={focusZoom}
           focusedSpotId={focusedSpot?.id ?? null}
+          focusClusterKey={focusClusterKey}
+          focusClusterSeq={focusClusterSeq}
+          focusClusterPoints={focusClusterCoords}
+          mobileBottomInset={mobileBottomInset}
+          mobileSheetOpen={mobileSheetOpen}
           getMarker={(spotId) => markerRefs.current.get(spotId) ?? null}
         />
         {exploreEnabled ? (
@@ -1220,16 +1285,6 @@ export function MapView({
 }
 
 /* ---------------------------------------------------------------- helpers */
-
-function firstSpotOf(cluster: Cluster, planner: TripPlanner): Spot | null {
-  for (const spotId of cluster.spotIds) {
-    const spot = planner.spotById.get(spotId);
-    if (spot) {
-      return spot;
-    }
-  }
-  return null;
-}
 
 function buildPolylinePositions(
   route: RoutePlan | null,

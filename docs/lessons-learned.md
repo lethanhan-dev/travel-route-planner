@@ -31,6 +31,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Backend API & Shared (`apps/api`, `packages/shared`)
 
+### [2026-12-17] Running `pnpm build` / `nest build` crashes an active `start:dev` watch server (`apps/api`)
+- **Symptom:** Running `pnpm build` while `pnpm --filter api start:dev` was active killed the API with `Cannot find module '.../apps/api/dist/main'`.
+- **Root Cause:** `nest build` deletes and recreates `apps/api/dist`, racing with the running `--watch` Node child process.
+- **Prevention:** Check and restart `pnpm --filter api start:dev` after any full `pnpm build` / `nest build` when keeping local dev servers running.
+
 ### [2026-12-13] Public Overpass API mirrors unreliable (`502` / DB socket errors) for live POI queries (`apps/api/src/geo`)
 - **Symptom:** `GET /geo/pois` timed out or returned `503 GEO_POI_UNAVAILABLE` in live browser smoke testing (`overpass-api.de` returned `502`, `kumi.systems` returned XML `osm3s_osm_base` socket error).
 - **Root Cause:** Public Overpass instances frequently throttle/overload on multi-clause `nwr` queries across wide city bounding boxes.
@@ -62,6 +67,26 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Prevention:** Handle both object and string shapes in `decodeGeoJsonLine()` and keep Haversine fallback from duplicating stop `0`.
 
 ## Frontend (`apps/web`)
+
+### [2026-12-17] Pointer drag-and-drop race, jitter, and iOS Safari scroll trap (`apps/web`)
+- **Symptom:** Pointer reorder dropped commits on `pointerup`, jittered as siblings shifted, froze Desktop full-row drags after 5px, and conflicted with iOS vertical scroll if `touch-action: none` toggled dynamically.
+- **Root Cause:** Calling `releasePointerCapture()` before `commit()` can synchronously fire `lostpointercapture` → `cancel()`; reading live rects during transforms oscillates; and iOS WebKit evaluates `touch-action: none` strictly at `pointerdown`.
+- **Prevention:** Always call `commit()` before `releasePointerCapture()`, snapshot resting rects + `scroller.scrollTop` on `pointerdown`, handle active `pointermove` before pending-threshold checks, and apply `touch-none` on a dedicated grab zone inside Mobile Reorder Mode in [usePointerReorder.ts](../apps/web/src/hooks/usePointerReorder.ts).
+
+### [2026-12-17] Dimmed `ClusterCard` faded fixed `⋮` menus and trapped stacking context (`apps/web`)
+- **Symptom:** Opening the `⋮` spot menu inside a dimmed unfocused cluster rendered the dropdown washed-out at 45% opacity while focus stayed stuck on another cluster.
+- **Root Cause:** CSS `opacity < 1` on the parent `<section>` dims all descendants (including `position: fixed` popovers) and creates a stacking context.
+- **Prevention:** Portal `SpotOptionsMenu` to `document.body` via `createPortal` and call `ensureFocused()` on active interactions inside dimmed cards in [ClusterCard.tsx](../apps/web/src/components/ClusterCard.tsx).
+
+### [2026-12-17] Mobile cluster pill taps did not pan the map and `flyTo(centroid)` hid pins behind the sheet (`apps/web`)
+- **Symptom:** Tapping a cluster pill in Mobile `ClusterSheet` switched the sheet without moving the map, and plain `flyTo(centroid)` centered pins under the expanded bottom sheet.
+- **Root Cause:** `ClusterSheet` only updated passive `selectedClusterKey` instead of `handlers.onFocusCluster`, and `MapViewport` lacked a cluster focus `seq` counter and bottom-sheet inset padding.
+- **Prevention:** Wire `ClusterSheet` pill clicks to `handlers.onFocusCluster` (keeping passive `onSelectCluster` for fallback sync), bump a `seq` on every cluster focus, read cluster points via `useRef`, and call `flyToBounds` with clamped padding from [mapFocus.ts](../apps/web/src/lib/mapFocus.ts).
+
+### [2026-12-17] Per-cluster debounce & rollback must isolate state by `clusterKey` (`apps/web`)
+- **Symptom:** Reordering Cluster B while Cluster A's 300ms debounce was pending could cancel Cluster A's settle/rollback or overwrite the pre-burst baseline for offline rollback.
+- **Root Cause:** Using a single scalar `orderSeqRef` across clusters and overwriting `orderBaselineRef` on every click lost the original pre-burst order.
+- **Prevention:** Key `orderTimersRef`, `orderSeqRef`, and `orderBaselineRef` by `clusterKey` in `Map`s inside [useTripPlanner.ts](../apps/web/src/hooks/useTripPlanner.ts), recording the baseline once per burst and clearing it on settle or trip switch.
 
 ### [2026-12-17] Reading `event.currentTarget.value` inside React 19 functional `setState` updaters crashes (`apps/web`)
 - **Symptom:** Typing or pressing Backspace in `SpotModal` inputs (`name`, `lat`, `lng`, `notes`) threw `Uncaught TypeError: Cannot read properties of null (reading 'value')`, crashing the page to a blank white screen.

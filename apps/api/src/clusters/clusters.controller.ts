@@ -16,7 +16,7 @@ import type {
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { CurrentUser, JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { ClustersService } from './clusters.service.js';
-import { ComputeClustersDto, RenameClusterDto } from './dto/cluster.dto.js';
+import { ComputeClustersDto, RenameClusterDto, ReorderClusterDto } from './dto/cluster.dto.js';
 
 @Controller('trips/:tripId')
 @UseGuards(JwtAuthGuard)
@@ -31,6 +31,16 @@ export class ClustersController {
     @Body() dto: RenameClusterDto,
   ): Promise<ClusterMetaEntry> {
     return this.clustersService.rename(user, tripId, clusterKey, dto);
+  }
+
+  @Put('clusters/:clusterKey/order')
+  reorder(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseUUIDPipe) tripId: string,
+    @Param('clusterKey') clusterKey: string,
+    @Body() dto: ReorderClusterDto,
+  ): Promise<ClusterMetaEntry> {
+    return this.clustersService.reorder(user, tripId, clusterKey, dto);
   }
 
   @Post('compute')

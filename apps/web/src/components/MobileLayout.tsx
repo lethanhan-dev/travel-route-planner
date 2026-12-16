@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Crosshair,
+  GripVertical,
   List,
   LogOut,
   Map as MapIcon,
@@ -13,6 +15,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  RotateCcw,
   Settings2,
   Sparkles,
   Trash2,
@@ -20,6 +23,14 @@ import {
 import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
+import {
+  computeRailY,
+  reorderArray,
+  useFlipReorder,
+  usePointerReorder,
+  useTouchLongPress,
+  type ReorderItemMetric,
+} from '../hooks/usePointerReorder';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
@@ -392,7 +403,7 @@ export function MobileLayout({
               cluster={resolvedCluster}
               open={sheetOpen}
               onToggle={() => onSheetOpenChange(!sheetOpen)}
-              onSelectCluster={onSelectCluster}
+              onSelectCluster={handlers.onFocusCluster}
               onOpenMaps={handlers.onOpenMaps}
               onEditSpot={handlers.onEditSpot}
               onFocusSpot={(spotId) => {
@@ -643,11 +654,102 @@ function ClusterSheet({
   const { t } = useTranslation();
   const [menuAnchor, setMenuAnchor] = useState<SpotMenuAnchor | null>(null);
   const [menuSpot, setMenuSpot] = useState<Spot | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [flashRailY, setFlashRailY] = useState<number | null>(null);
+  const [settledSpotId, setSettledSpotId] = useState<string | null>(null);
+  const lastRailYRef = useRef<number>(0);
+  const flashTimerRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
   const style = styleForClusterKey(cluster.key, planner.clusters);
   const spots = planner.orderedSpots(cluster);
   const route = planner.routeOfCluster(cluster.key);
   const counter = visitedCounter(spots);
   const maps = planner.googleMapsFor(cluster);
+
+  const canReorder = spots.length >= 2 && planner.categoryFilter === 'all';
+  const isCustomOrder = planner.hasCustomOrder(cluster);
+
+  useEffect(() => {
+    if (!open || !canReorder) {
+      setReorderMode(false);
+    }
+  }, [open, canReorder]);
+
+  useEffect(() => {
+    setReorderMode(false);
+  }, [cluster.key]);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const moveSpot = (fromIndex: number, toIndex: number): void => {
+    planner.reorderCluster(
+      cluster.key,
+      reorderArray(spots, fromIndex, toIndex).map((spot) => spot.id),
+    );
+  };
+
+  const reorder = usePointerReorder({
+    itemCount: spots.length,
+    enabled: open && canReorder && reorderMode,
+    onMove: moveSpot,
+  });
+
+  const longPress = useTouchLongPress({
+    enabled: open && canReorder && !reorderMode,
+    onTrigger: () => setReorderMode(true),
+  });
+
+  const spotKeys = useMemo(() => spots.map((spot) => spot.id), [spots]);
+
+  useFlipReorder(reorder.listRef, spotKeys, reorder.skipNextFlipRef);
+
+  const moveSpotFromButton = (fromIndex: number, toIndex: number): void => {
+    const list = reorder.listRef.current;
+    let y: number | null = null;
+    if (list) {
+      const listTop = list.getBoundingClientRect().top;
+      const items = Array.from(list.querySelectorAll<HTMLElement>('[data-reorder-item]'));
+      const metrics: ReorderItemMetric[] = items.map((item) => {
+        const rect = item.getBoundingClientRect();
+        return { top: rect.top - listTop, height: rect.height };
+      });
+      y = computeRailY(metrics, fromIndex, toIndex);
+    }
+    if (y !== null) {
+      setFlashRailY(y);
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+      flashTimerRef.current = window.setTimeout(() => {
+        flashTimerRef.current = null;
+        setFlashRailY(null);
+      }, 320);
+    }
+    setSettledSpotId(spots[fromIndex]?.id ?? null);
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      setSettledSpotId(null);
+    }, 450);
+    moveSpot(fromIndex, toIndex);
+  };
+
+  const activeRailY = reorder.railY ?? flashRailY;
+  if (activeRailY !== null) {
+    lastRailYRef.current = activeRailY;
+  }
+  const railRenderY = activeRailY ?? lastRailYRef.current;
 
   const openSpotMenu = (event: React.MouseEvent<HTMLButtonElement>, spot: Spot): void => {
     setMenuAnchor(anchorSpotMenu(event.currentTarget.getBoundingClientRect()));
@@ -684,97 +786,254 @@ function ClusterSheet({
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={open}
-          className="flex w-full items-start gap-2 px-3 pb-2 pt-2 text-left"
-        >
-          <span
-            className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-            style={{ background: style.color }}
+        <div className="flex w-full items-start gap-2 px-3 pb-2 pt-2">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            className="flex min-w-0 flex-1 items-start gap-2 text-left"
           >
-            {style.badge}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-bold leading-snug text-slate-900">
-              {t('mobile.sheetTitle', {
-                name: cluster.name,
-                count: spots.length,
-                distance: formatKm(route?.totalDistanceKm ?? null),
-              })}
+            <span
+              className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+              style={{ background: style.color }}
+            >
+              {style.badge}
             </span>
-            <span className="block truncate text-[11px] leading-snug text-slate-500">
-              {formatDuration(route?.totalDurationMin ?? null)} ·{' '}
-              {t('format.visitedShort', { done: counter.done, total: counter.total })}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-bold leading-snug text-slate-900">
+                {t('mobile.sheetTitle', {
+                  name: cluster.name,
+                  count: spots.length,
+                  distance: formatKm(route?.totalDistanceKm ?? null),
+                })}
+              </span>
+              <span className="block truncate text-[11px] leading-snug text-slate-500">
+                {formatDuration(route?.totalDurationMin ?? null)} ·{' '}
+                {t('format.visitedShort', { done: counter.done, total: counter.total })}
+              </span>
             </span>
-          </span>
-          {open ? (
-            <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
-          ) : (
-            <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
-          )}
-        </button>
+            {open ? (
+              <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
+            ) : (
+              <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
+            )}
+          </button>
+          {open && spots.length >= 2 ? (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setReorderMode((current) => !current);
+              }}
+              disabled={!canReorder}
+              title={!canReorder ? t('cluster.reorderDisabledFiltered') : undefined}
+              className={
+                reorderMode
+                  ? 'mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-300 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100'
+                  : 'mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-40'
+              }
+            >
+              {reorderMode ? (
+                t('cluster.reorderDone')
+              ) : (
+                <>
+                  <ArrowUpDown className="h-3 w-3" />
+                  {t('cluster.reorder')}
+                </>
+              )}
+            </button>
+          ) : null}
+        </div>
 
         {open ? (
-          <div className="max-h-[26vh] overflow-y-auto border-t border-slate-100 thin-scrollbar">
-            <ul className="divide-y divide-slate-50">
-              {spots.map((spot, index) => {
-                const isRecentSpot = spot.id === planner.lastMutatedSpot?.spotId;
-                const recentSpotKind = planner.lastMutatedSpot?.kind ?? null;
-                return (
-                  <li
-                    key={spot.id}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${
-                      isRecentSpot ? 'bg-brand-50/90' : ''
-                    }`}
-                  >
-                    <span className="inline-flex w-4 shrink-0 justify-center text-[10px] font-semibold tabular-nums text-slate-300">
-                      {index + 1}
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={spot.visited === true}
-                      onChange={() => void planner.toggleVisited(spot)}
-                      aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
-                      className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300 accent-brand-600"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => onFocusSpot(spot.id)}
-                      title={t('cluster.focusSpotTitle')}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5">
+          <>
+            {isCustomOrder ? (
+              <div className="flex items-center justify-between gap-2 border-b border-amber-200/70 bg-amber-50/80 px-3 py-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                  {t('cluster.customOrderBadge')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void planner.resetClusterOrder(cluster.key)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {t('cluster.resetOrderShort')}
+                </button>
+              </div>
+            ) : null}
+            <div
+              className={`max-h-[26vh] overflow-y-auto thin-scrollbar ${
+                isCustomOrder ? '' : 'border-t border-slate-100'
+              }`}
+            >
+              <div className="relative">
+                <ul
+                  ref={reorder.listRef}
+                  className={
+                    reorderMode ? 'space-y-1.5 bg-slate-50/90 p-2' : 'divide-y divide-slate-50'
+                  }
+                >
+                {spots.map((spot, index) => {
+                  const isRecentSpot = spot.id === planner.lastMutatedSpot?.spotId;
+                  const recentSpotKind = planner.lastMutatedSpot?.kind ?? null;
+                  const isDragging = reorder.draggingIndex === index;
+                  const isSettled = spot.id === settledSpotId;
+                  const nodeTone =
+                    isDragging || isSettled
+                      ? { backgroundColor: style.color, color: '#ffffff' }
+                      : { backgroundColor: `${style.color}22`, color: style.color };
+                  const longPressProps =
+                    canReorder && !reorderMode ? longPress.handleProps() : undefined;
+
+                  if (reorderMode) {
+                    return (
+                      <li
+                        key={spot.id}
+                        data-reorder-item
+                        data-flip-key={spot.id}
+                        style={reorder.itemStyle(index)}
+                        className={`relative flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-2 py-2 shadow-2xs transition-colors ${
+                          isDragging
+                            ? 'border-brand-400/70 bg-white shadow-lg ring-2 ring-brand-500/30 select-none'
+                            : ''
+                        } ${isSettled ? 'reorder-row-settle' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          {...reorder.handleProps(index)}
+                          aria-label={t('cluster.dragHandleAria', { name: spot.name })}
+                          className="inline-flex shrink-0 touch-none cursor-grab items-center gap-1.5 rounded-lg py-1 pl-1 pr-1.5 transition active:cursor-grabbing active:bg-brand-50/80"
+                        >
+                          <GripVertical
+                            className={`h-4 w-4 ${isDragging ? 'text-brand-600' : 'text-slate-400'}`}
+                          />
+                          <span
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold tabular-nums transition-colors"
+                            style={nodeTone}
+                          >
+                            {index + 1}
+                          </span>
+                        </button>
                         <span
-                          className={`min-w-0 truncate text-[12px] font-medium ${
+                          className={`min-w-0 flex-1 truncate text-[12px] font-medium ${
                             spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-700'
                           }`}
                         >
                           {spot.name}
                         </span>
-                        {isRecentSpot && recentSpotKind ? (
-                          <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
-                            {recentSpotKind === 'updated'
-                              ? t('cluster.spotUpdatedBadge')
-                              : t('cluster.spotAddedBadge')}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(event) => openSpotMenu(event, spot)}
-                      aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
-                      className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        <span className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs">
+                          <button
+                            type="button"
+                            onClick={() => moveSpotFromButton(index, index - 1)}
+                            disabled={index === 0}
+                            aria-label={t('cluster.moveUpAria', { name: spot.name })}
+                            className="inline-flex h-7 w-7 items-center justify-center text-slate-600 transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30"
+                          >
+                            <ChevronUp className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveSpotFromButton(index, index + 1)}
+                            disabled={index === spots.length - 1}
+                            aria-label={t('cluster.moveDownAria', { name: spot.name })}
+                            className="inline-flex h-7 w-7 items-center justify-center text-slate-600 transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30"
+                          >
+                            <ChevronDown className="h-4 w-4" />
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  }
+
+                  return (
+                    <li
+                      key={spot.id}
+                      data-flip-key={spot.id}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${
+                        isRecentSpot ? 'bg-brand-50/90' : ''
+                      }`}
                     >
-                      <MoreVertical className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+                      <span
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold tabular-nums transition-colors"
+                        style={nodeTone}
+                      >
+                        {index + 1}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={spot.visited === true}
+                        onChange={() => void planner.toggleVisited(spot)}
+                        aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
+                        className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300 accent-brand-600"
+                      />
+                      <button
+                        type="button"
+                        {...(longPressProps ?? {})}
+                        onClick={() => {
+                          if (longPressProps && longPress.consumeSuppressedClick()) {
+                            return;
+                          }
+                          onFocusSpot(spot.id);
+                        }}
+                        title={t('cluster.focusSpotTitle')}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`min-w-0 truncate text-[12px] font-medium ${
+                              spot.visited === true
+                                ? 'text-slate-400 line-through'
+                                : 'text-slate-700'
+                            }`}
+                          >
+                            {spot.name}
+                          </span>
+                          {isRecentSpot && recentSpotKind ? (
+                            <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                              {recentSpotKind === 'updated'
+                                ? t('cluster.spotUpdatedBadge')
+                                : t('cluster.spotAddedBadge')}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(event) => openSpotMenu(event, spot)}
+                        aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
+                        className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <MoreVertical className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  );
+                })}
+                </ul>
+                {canReorder ? (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-2 top-0 z-30"
+                    style={{
+                      transform: `translate3d(0, ${railRenderY}px, 0)`,
+                      opacity: activeRailY !== null ? 1 : 0,
+                      transition:
+                        'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
+                    }}
+                  >
+                    <div className="-translate-y-1/2 flex items-center">
+                      <span className="reorder-rail-dot h-2.5 w-2.5 shrink-0 rounded-full border-2 border-white bg-brand-600" />
+                      <span className="reorder-rail-line h-0.5 flex-1 rounded-full" />
+                      <span className="absolute left-1/2 -translate-x-1/2 inline-flex h-4 items-center rounded-full border border-brand-200 bg-brand-50 px-1.5 text-brand-700 shadow-2xs">
+                        <ArrowUpDown className="h-2.5 w-2.5" />
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </>
         ) : null}
 
         {menuAnchor && menuSpot ? (

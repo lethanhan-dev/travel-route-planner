@@ -6,7 +6,7 @@ import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { AuthView } from './components/AuthView';
-import { MapView, type MapFocusSpot } from './components/MapView';
+import { MapView, type MapFocusCluster, type MapFocusSpot } from './components/MapView';
 import { MobileLayout } from './components/MobileLayout';
 import { TripSidebar } from './components/TripSidebar';
 import { SpotModal, type SpotModalMode } from './components/SpotModal';
@@ -57,7 +57,7 @@ export function App(): React.JSX.Element {
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
   const [mobileClusterOpen, setMobileClusterOpen] = useState(false);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
-  const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
+  const [focusCluster, setFocusCluster] = useState<MapFocusCluster | null>(null);
   const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
   const [focusSpot, setFocusSpot] = useState<MapFocusSpot | null>(null);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
@@ -121,9 +121,10 @@ export function App(): React.JSX.Element {
         }
       },
       onFocusCluster: (clusterKey) => {
+        focusSeqRef.current += 1;
         setFocusSpot(null);
         setSelectedClusterKey(clusterKey);
-        setFocusClusterKey(clusterKey);
+        setFocusCluster({ clusterKey, seq: focusSeqRef.current });
         setHighlightedClusterKey(clusterKey);
       },
       onFocusSpot: (spotId) => {
@@ -132,7 +133,7 @@ export function App(): React.JSX.Element {
           setSelectedClusterKey(owner.key);
           setHighlightedClusterKey(owner.key);
         }
-        setFocusClusterKey(null);
+        setFocusCluster(null);
         handleFocusSpot(spotId);
         setMobileSheetOpen(false);
         setMobileTab('map');
@@ -145,12 +146,12 @@ export function App(): React.JSX.Element {
 
   const clearClusterFocus = useCallback(() => {
     setHighlightedClusterKey(null);
-    setFocusClusterKey(null);
+    setFocusCluster(null);
   }, []);
 
   useEffect(() => {
     setHighlightedClusterKey(null);
-    setFocusClusterKey(null);
+    setFocusCluster(null);
     setFocusSpot(null);
   }, [planner.activeTripId]);
 
@@ -176,7 +177,7 @@ export function App(): React.JSX.Element {
       onEditSpot={handlers.onEditSpot}
       onSelectCluster={(clusterKey) => setSelectedClusterKey(clusterKey)}
       onClearFocusCluster={clearClusterFocus}
-      focusClusterKey={focusClusterKey}
+      focusCluster={focusCluster}
       highlightedClusterKey={highlightedClusterKey}
       focusSpot={focusSpot}
       showMobileClusterToggle={!isDesktop && mobileTab === 'map'}
@@ -186,6 +187,7 @@ export function App(): React.JSX.Element {
         !isDesktop && mobileTab === 'map' && (mobileSheetOpen || mobileClusterOpen)
       }
       mobileBottomInset={!isDesktop}
+      mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen}
     />
   );
 

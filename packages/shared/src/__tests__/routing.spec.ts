@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGoogleMapsUrl,
   buildHaversineRoute,
+  hasActiveCustomOrder,
   HAVERSINE_AVG_SPEED_KMH,
   HAVERSINE_ROAD_FACTOR,
   MAX_GOOGLE_WAYPOINTS,
+  orderClusterSpots,
   orderRouteNearestNeighbor,
 } from '../routing.js';
 import type { Spot } from '../types.js';
@@ -88,5 +90,81 @@ describe('routing', () => {
       code: MessageCode.ROUTE_WAYPOINTS_LIMIT,
       params: { count: MAX_GOOGLE_WAYPOINTS + 1, max: MAX_GOOGLE_WAYPOINTS },
     });
+  });
+});
+
+describe('hasActiveCustomOrder', () => {
+  it('is false when the cluster has fewer than two spots', () => {
+    expect(hasActiveCustomOrder(['a'], ['a', 'b'])).toBe(false);
+    expect(hasActiveCustomOrder([], ['a'])).toBe(false);
+  });
+
+  it('is false when the custom order is empty', () => {
+    expect(hasActiveCustomOrder(['a', 'b'], [])).toBe(false);
+    expect(hasActiveCustomOrder(['a', 'b'], null)).toBe(false);
+    expect(hasActiveCustomOrder(['a', 'b'], undefined)).toBe(false);
+  });
+
+  it('is false when fewer than two unique IDs are present in the cluster', () => {
+    expect(hasActiveCustomOrder(['a', 'b'], ['a', 'ghost'])).toBe(false);
+    expect(hasActiveCustomOrder(['a', 'b'], ['a', 'a', 'a'])).toBe(false);
+  });
+
+  it('is true when at least two unique IDs are present', () => {
+    expect(hasActiveCustomOrder(['a', 'b', 'c'], ['c', 'a'])).toBe(true);
+    expect(hasActiveCustomOrder(['a', 'b'], ['b', 'a', 'b'])).toBe(true);
+  });
+});
+
+describe('orderClusterSpots', () => {
+  const spots = [
+    spot('a', 11.0, 108.0),
+    spot('b', 11.1, 108.1),
+    spot('c', 11.2, 108.2),
+    spot('d', 11.3, 108.3),
+  ];
+
+  it('falls back to Nearest Neighbor when no active custom order exists', () => {
+    const ordered = orderClusterSpots([spots[0]!, spots[1]!], BASE, ['a']);
+    expect(ordered.spots.map((item) => item.id)).toEqual(['b', 'a']);
+  });
+
+  it('honours a full custom order', () => {
+    const ordered = orderClusterSpots(spots, null, ['c', 'a', 'b', 'd']);
+    expect(ordered.spots.map((item) => item.id)).toEqual(['c', 'a', 'b', 'd']);
+    expect(ordered.legKm).toHaveLength(4);
+    expect(ordered.legKm[0]).toBe(0);
+    expect(ordered.totalKm).toBeGreaterThan(0);
+  });
+
+  it('deduplicates the custom order preserving first-seen sequence', () => {
+    const ordered = orderClusterSpots(spots, null, ['d', 'd', 'a', 'd']);
+    expect(ordered.spots.map((item) => item.id)).toEqual(['d', 'a', 'b', 'c']);
+  });
+
+  it('appends unlisted spots via Nearest Neighbor from the last matched spot', () => {
+    const ordered = orderClusterSpots(spots, null, ['c', 'a']);
+    expect(ordered.spots.map((item) => item.id)).toEqual(['c', 'a', 'b', 'd']);
+  });
+
+  it('ignores deleted or moved-out spot IDs', () => {
+    const ordered = orderClusterSpots(spots, null, ['ghost', 'a', 'b']);
+    expect(ordered.spots.map((item) => item.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('starts the first leg from the base when one is provided', () => {
+    const ordered = orderClusterSpots([spots[0]!, spots[1]!], BASE, ['b', 'a']);
+    expect(ordered.spots.map((item) => item.id)).toEqual(['b', 'a']);
+    expect(ordered.legKm[0]).toBeCloseTo(
+      orderClusterSpots([spots[1]!], BASE, null).legKm[0] ?? 0,
+      3,
+    );
+  });
+
+  it('respects customOrder when building a Haversine route', () => {
+    const plan = buildHaversineRoute(spots, BASE, ['d', 'c', 'b', 'a']);
+    expect(plan.steps.map((step) => step.spotId)).toEqual(['d', 'c', 'b', 'a']);
+    expect(plan.geometry).toHaveLength(5);
+    expect(plan.geometry[0]).toEqual([BASE.lat, BASE.lng]);
   });
 });

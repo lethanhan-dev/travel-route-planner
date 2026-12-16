@@ -16,7 +16,11 @@ import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapClusterMeta, mapSpot } from '../trips/trip.mapper.js';
 import { RoutingService } from '../geo/routing.service.js';
-import type { ComputeClustersDto, RenameClusterDto } from './dto/cluster.dto.js';
+import type {
+  ComputeClustersDto,
+  RenameClusterDto,
+  ReorderClusterDto,
+} from './dto/cluster.dto.js';
 
 @Injectable()
 export class ClustersService {
@@ -38,6 +42,51 @@ export class ClustersService {
       where: { tripId_clusterKey: { tripId, clusterKey } },
       create: { tripId, clusterKey, customName: dto.customName.trim() },
       update: { customName: dto.customName.trim() },
+    });
+    return mapClusterMeta(saved);
+  }
+
+  /** Saves (or clears) the manual visit order for one cluster key. */
+  async reorder(
+    user: AuthenticatedUser,
+    tripId: string,
+    clusterKey: string,
+    dto: ReorderClusterDto,
+  ): Promise<ClusterMetaEntry> {
+    const trip = await this.requireTrip(user, tripId);
+    const uniqueIds = uniqueInOrder(dto.spotIds);
+
+    const tripSpotIds = new Set(trip.spots.map((spot) => spot.id));
+    for (const id of uniqueIds) {
+      if (!tripSpotIds.has(id)) {
+        throw new NotFoundException(MessageCode.SPOT_NOT_FOUND);
+      }
+    }
+
+    if (uniqueIds.length === 0) {
+      const existing = await this.prisma.clusterMeta.findUnique({
+        where: { tripId_clusterKey: { tripId, clusterKey } },
+      });
+      if (!existing) {
+        return { clusterKey, customName: '', customOrder: [] };
+      }
+      if (existing.customName.trim().length === 0) {
+        await this.prisma.clusterMeta.delete({
+          where: { tripId_clusterKey: { tripId, clusterKey } },
+        });
+        return { clusterKey, customName: '', customOrder: [] };
+      }
+      const updated = await this.prisma.clusterMeta.update({
+        where: { tripId_clusterKey: { tripId, clusterKey } },
+        data: { customOrder: [] },
+      });
+      return mapClusterMeta(updated);
+    }
+
+    const saved = await this.prisma.clusterMeta.upsert({
+      where: { tripId_clusterKey: { tripId, clusterKey } },
+      create: { tripId, clusterKey, customName: '', customOrder: uniqueIds },
+      update: { customOrder: uniqueIds },
     });
     return mapClusterMeta(saved);
   }
@@ -140,4 +189,17 @@ function orderRouteSpots(
 ): Spot[] {
   const ordered = orderRouteNearestNeighbor(spots, base).spots;
   return typeof limit === 'number' ? ordered.slice(0, limit) : ordered;
+}
+
+function uniqueInOrder(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const value of values) {
+    if (seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+    result.push(value);
+  }
+  return result;
 }

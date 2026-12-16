@@ -26,7 +26,11 @@ export function mapSpot(spot: PrismaSpot): Spot {
 }
 
 export function mapClusterMeta(meta: PrismaClusterMeta): ClusterMetaEntry {
-  return { clusterKey: meta.clusterKey, customName: meta.customName };
+  return {
+    clusterKey: meta.clusterKey,
+    customName: meta.customName,
+    customOrder: [...(meta.customOrder ?? [])],
+  };
 }
 
 export function mapTrip(trip: TripWithRelations): Trip {

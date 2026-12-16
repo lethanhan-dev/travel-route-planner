@@ -241,7 +241,16 @@
     "clearManualCluster": "Clear manual cluster pin",
     "focusSpotTitle": "Show this spot on the map",
     "spotAddedBadge": "New",
-    "spotUpdatedBadge": "Updated"
+    "spotUpdatedBadge": "Updated",
+    "customOrderBadge": "Custom order",
+    "resetOrder": "Re-optimize route",
+    "resetOrderShort": "Re-optimize",
+    "reorder": "Reorder",
+    "reorderDone": "Done",
+    "moveUpAria": "Move {{name}} up",
+    "moveDownAria": "Move {{name}} down",
+    "dragHandleAria": "Drag to reorder {{name}}",
+    "reorderDisabledFiltered": "Switch filter to 'All' to reorder spots"
   },
   "startingPoint": {
     "label": "Starting point",
@@ -380,6 +389,7 @@
     "invalidJson": "Invalid JSON file.",
     "imported": "Imported trip from JSON file.",
     "defaultTripTitle": "Trip",
-    "manualClustersCleared": "Reset manual pins for all spots."
+    "manualClustersCleared": "Reset manual pins for all spots.",
+    "orderReset": "Route order re-optimized."
   }
 }

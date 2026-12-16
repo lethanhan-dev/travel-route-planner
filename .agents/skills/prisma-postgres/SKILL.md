@@ -21,7 +21,7 @@ description: Use when editing apps/api/prisma/schema.prisma, creating or reviewi
 - **Required indexes:** PostgreSQL does not auto-index foreign keys.
   - `Trip`: `@@index([userId])` (or `@@index([userId, updatedAt])`)
   - `Spot`: `@@index([tripId])`
-  - `ClusterMeta`: `@@unique([tripId, clusterKey])`
+  - `ClusterMeta`: `@@unique([tripId, clusterKey])`; stores `customName String @default("")` and `customOrder String[] @default([])` so cluster renames and custom spot orders upsert atomically on one row (delete row when both become empty).
 - **Timestamps:** Use `DateTime @db.Timestamptz(3)` for `createdAt` / `updatedAt`.
 - **Auth tables:** `RefreshToken` (`refresh_tokens`) and `AuthToken` (`auth_tokens`) cascade from `User`. `tokenHash` is `@unique` because every lookup is by SHA-256 hash, and `@@index([userId])` / `@@index([userId, type])` support the revoke-all queries.
 - **Strict ownership in queries:** Always filter `Trip` by `{ id: tripId, userId }`, and verify parent `Trip` ownership before reading/writing `Spot` or `ClusterMeta`.

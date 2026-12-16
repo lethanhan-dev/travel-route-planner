@@ -241,7 +241,16 @@
     "clearManualCluster": "Bỏ ghim cụm thủ công",
     "focusSpotTitle": "Xem địa điểm này trên bản đồ",
     "spotAddedBadge": "Mới",
-    "spotUpdatedBadge": "Đã sửa"
+    "spotUpdatedBadge": "Đã sửa",
+    "customOrderBadge": "Thứ tự tuỳ chỉnh",
+    "resetOrder": "Tối ưu lại tuyến",
+    "resetOrderShort": "Tối ưu lại",
+    "reorder": "Sắp xếp",
+    "reorderDone": "Xong",
+    "moveUpAria": "Đưa {{name}} lên trên",
+    "moveDownAria": "Đưa {{name}} xuống dưới",
+    "dragHandleAria": "Kéo để đổi thứ tự {{name}}",
+    "reorderDisabledFiltered": "Chọn 'Tất cả' danh mục để sắp xếp thứ tự"
   },
   "startingPoint": {
     "label": "Điểm xuất phát",
@@ -380,6 +389,7 @@
     "invalidJson": "Tệp JSON không hợp lệ.",
     "imported": "Đã nhập chuyến đi từ tệp JSON.",
     "defaultTripTitle": "Chuyến đi",
-    "manualClustersCleared": "Đã mở khoá gom tự động cho tất cả địa điểm."
+    "manualClustersCleared": "Đã mở khoá gom tự động cho tất cả địa điểm.",
+    "orderReset": "Đã tối ưu lại thứ tự tuyến."
   }
 }
