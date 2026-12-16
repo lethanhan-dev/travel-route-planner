@@ -161,9 +161,13 @@
   },
   "settings": {
     "algorithmAria": "Thuật toán phân cụm",
-    "heading": "Cách gom cụm",
+    "heading": "Gom cụm",
+    "toggleAria": "Tuỳ chỉnh gom cụm",
+    "done": "Xong",
     "dbscan": "Gom gần nhau",
+    "dbscanShort": "Gần nhau",
     "corridor": "Cùng cung đường",
+    "corridorShort": "Cung đường",
     "clusterRadius": "Khoảng cách gom nhóm",
     "sectorAngle": "Độ rộng hướng đi",
     "coreRadius": "Vùng quanh điểm xuất phát",
@@ -219,7 +223,9 @@
     "emptyMapHint": "Thêm địa điểm để bắt đầu nhóm cụm và xếp tuyến.",
     "emptyListHint": "Thêm địa điểm hoặc nạp chuyến mẫu Đà Lạt để bắt đầu.",
     "osrmToggle": "Đường thực tế",
-    "sheetTitle": "Cụm {{badge}} · {{name}} ({{count}} điểm) · {{distance}}"
+    "sheetTitle": "{{name}} ({{count}} điểm) · {{distance}}",
+    "editOnMap": "Trên bản đồ",
+    "editClusteringOnMapAria": "Chỉnh gom cụm trực tiếp trên bản đồ"
   },
   "cluster": {
     "straightSuffix": " · đường thẳng",
@@ -233,7 +239,9 @@
     "deleteSpot": "Xoá địa điểm",
     "moveCluster": "Chuyển cụm",
     "clearManualCluster": "Bỏ ghim cụm thủ công",
-    "focusSpotTitle": "Xem địa điểm này trên bản đồ"
+    "focusSpotTitle": "Xem địa điểm này trên bản đồ",
+    "spotAddedBadge": "Mới",
+    "spotUpdatedBadge": "Đã sửa"
   },
   "startingPoint": {
     "label": "Điểm xuất phát",
@@ -323,6 +331,8 @@
     "pickedFromMap": "Đã chọn vị trí trên bản đồ",
     "coordsReady": "Đã xác định vị trí",
     "noCoordsYet": "Chưa xác định vị trí — tìm kiếm, dùng GPS hoặc nhập tay.",
+    "noCoordsYetSpot": "Chưa xác định vị trí — tìm kiếm hoặc nhập toạ độ thủ công.",
+    "predictedCluster": "Dự kiến vào cụm:",
     "categoryLabel": "Danh mục",
     "notesLabel": "Ghi chú",
     "notesPlaceholder": "Mẹo nhỏ, giờ mở cửa, món nên thử...",
@@ -347,12 +357,20 @@
     "adding": "Đang thêm...",
     "categoryFilterAria": "Lọc địa điểm xung quanh theo danh mục"
   },
+  "errorBoundary": {
+    "title": "Đã xảy ra lỗi hiển thị",
+    "description": "Trang gặp sự cố bất ngờ. Bạn có thể tải lại để tiếp tục.",
+    "reload": "Tải lại trang"
+  },
   "toasts": {
     "tripCreated": "Đã tạo chuyến đi mới.",
     "tripDeleted": "Đã xoá chuyến đi.",
     "dalatSeeded": "Đã nạp chuyến đi mẫu Đà Lạt.",
     "spotAdded": "Đã thêm “{{name}}”.",
+    "spotAddedToCluster": "Đã thêm “{{name}}” vào cụm “{{cluster}}”.",
     "spotUpdated": "Đã cập nhật địa điểm.",
+    "spotUpdatedMovedCluster": "Đã cập nhật “{{name}}” → chuyển sang cụm “{{cluster}}”.",
+    "spotUpdatedInCluster": "Đã cập nhật “{{name}}” (cụm “{{cluster}}”).",
     "spotDeleted": "Đã xoá địa điểm.",
     "spotMoved": "Đã chuyển địa điểm sang cụm mới.",
     "spotUnpinned": "Đã bỏ ghim cụm thủ công.",

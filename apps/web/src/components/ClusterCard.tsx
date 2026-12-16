@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowRightLeft,
@@ -26,6 +26,9 @@ export interface ClusterCardProps {
   defaultOpen?: boolean;
   /** When set, every other cluster card is dimmed. */
   highlightedClusterKey?: string | null;
+  /** Spot id recently added/updated — auto-expands and highlights its row. */
+  recentSpotId?: string | null;
+  recentSpotKind?: 'added' | 'updated' | null;
   onEditSpot: (spot: Spot) => void;
   onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onFocusCluster?: (clusterKey: string) => void;
@@ -64,6 +67,8 @@ export function ClusterCard({
   variant = 'desktop',
   defaultOpen = false,
   highlightedClusterKey = null,
+  recentSpotId = null,
+  recentSpotKind = null,
   onEditSpot,
   onOpenMaps,
   onFocusCluster,
@@ -75,6 +80,20 @@ export function ClusterCard({
   const [draftName, setDraftName] = useState(cluster.name);
   const [menu, setMenu] = useState<SpotMenuAnchor | null>(null);
   const [moveTarget, setMoveTarget] = useState<Spot | null>(null);
+  const recentRowRef = useRef<HTMLLIElement | null>(null);
+  const isRecent = recentSpotId !== null && cluster.spotIds.includes(recentSpotId);
+
+  useEffect(() => {
+    if (isRecent) {
+      setOpen(true);
+    }
+  }, [isRecent]);
+
+  useEffect(() => {
+    if (isRecent && open) {
+      recentRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [isRecent, open]);
 
   const style = useMemo(
     () => styleForClusterKey(cluster.key, planner.clusters),
@@ -131,11 +150,11 @@ export function ClusterCard({
           </span>
           <span className="min-w-0 flex-1">
             {renaming ? null : (
-              <span className="block truncate text-[13px] font-semibold text-slate-800">
+              <span className="block truncate text-[13px] font-semibold text-slate-900">
                 {cluster.name}
               </span>
             )}
-            <span className="block truncate text-[11px] text-slate-400">
+            <span className="block truncate text-[11px] text-slate-500">
               {t('format.spotCount', { count: spots.length })} · {distance} · {duration}
               {route?.source === 'haversine' ? t('cluster.straightSuffix') : ''}
             </span>
@@ -185,8 +204,16 @@ export function ClusterCard({
       {open ? (
         <div className="border-t border-slate-100">
           <ul className="divide-y divide-slate-50">
-            {spots.map((spot, index) => (
-              <li key={spot.id} className="flex items-start gap-1.5 px-2.5 py-1.5">
+            {spots.map((spot, index) => {
+              const isRecentSpot = spot.id === recentSpotId;
+              return (
+              <li
+                key={spot.id}
+                ref={isRecentSpot ? recentRowRef : undefined}
+                className={`flex items-start gap-1.5 px-2.5 py-1.5 transition-colors ${
+                  isRecentSpot ? 'rounded-lg bg-brand-50/90 ring-1 ring-inset ring-brand-200' : ''
+                }`}
+              >
                 <span className="mt-0.5 inline-flex w-4 shrink-0 justify-center text-[10px] font-semibold tabular-nums text-slate-300">
                   {index + 1}
                 </span>
@@ -211,14 +238,23 @@ export function ClusterCard({
                   title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <span
-                    className={`block truncate text-[12.5px] font-medium ${
-                      spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-700'
-                    }`}
-                  >
-                    {spot.name}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={`min-w-0 truncate text-[12.5px] font-medium ${
+                        spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-900'
+                      }`}
+                    >
+                      {spot.name}
+                    </span>
+                    {isRecentSpot && recentSpotKind ? (
+                      <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                        {recentSpotKind === 'updated'
+                          ? t('cluster.spotUpdatedBadge')
+                          : t('cluster.spotAddedBadge')}
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-400">
+                  <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-500">
                     <span
                       className="h-1.5 w-1.5 rounded-full"
                       style={{ background: style.color }}
@@ -238,7 +274,8 @@ export function ClusterCard({
                   <MoreVertical className="h-3.5 w-3.5" />
                 </button>
               </li>
-            ))}
+              );
+            })}
           </ul>
 
           <div className={`flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 ${compact ? 'px-2.5 py-2' : 'px-2.5 py-2'}`}>

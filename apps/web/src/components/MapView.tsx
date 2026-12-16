@@ -23,6 +23,7 @@ import {
   Minus,
   Pencil,
   Plus,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   ClusteringAlgorithm,
@@ -366,6 +367,16 @@ export interface MapViewProps {
   highlightedClusterKey?: string | null;
   /** Spot the sidebar asked to reveal on the map. */
   focusSpot?: MapFocusSpot | null;
+  /** Hides the bottom-left zoom/fit controls (e.g. while the mobile sheet is open). */
+  hideBottomControls?: boolean;
+  /** Gives popups extra bottom clearance on mobile so the bottom sheet doesn't clip them. */
+  mobileBottomInset?: boolean;
+  /** Shows the compact clustering toggle pill in the top-right controls (mobile map). */
+  showMobileClusterToggle?: boolean;
+  /** Whether the mobile clustering drawer is currently open. */
+  mobileClusterOpen?: boolean;
+  /** Toggles the mobile clustering drawer from the map pill. */
+  onToggleMobileCluster?: () => void;
   className?: string;
 }
 
@@ -377,6 +388,11 @@ export function MapView({
   focusClusterKey = null,
   highlightedClusterKey = null,
   focusSpot = null,
+  hideBottomControls = false,
+  mobileBottomInset = false,
+  showMobileClusterToggle = false,
+  mobileClusterOpen = false,
+  onToggleMobileCluster,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -396,13 +412,15 @@ export function MapView({
   const [addingPoiId, setAddingPoiId] = useState<string | null>(null);
 
   const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+  const popupBottomInset: [number, number] = mobileBottomInset ? [16, 190] : [16, 24];
 
-  /* ------------------------------------------------- transient corridor overlay */
-  const [corridorOverlayVisible, setCorridorOverlayVisible] = useState(false);
+  /* ------------------------------------------------- transient clustering overlay */
+  const [overlayVisible, setOverlayVisible] = useState(false);
   const overlayTimerRef = useRef<number | null>(null);
   const overlayStateRef = useRef({
     tripId: null as string | null,
     algorithm: settings.algorithm,
+    epsKm: settings.epsKm,
     coreRadiusKm: settings.coreRadiusKm,
     sectorDeg: settings.sectorDeg,
   });
@@ -411,22 +429,27 @@ export function MapView({
     const previous = overlayStateRef.current;
     const tripId = activeTrip?.id ?? null;
     const sameTrip = previous.tripId !== null && previous.tripId === tripId;
+    const epsChanged = sameTrip && previous.epsKm !== settings.epsKm;
     const radiusChanged = sameTrip && previous.coreRadiusKm !== settings.coreRadiusKm;
     const sectorChanged = sameTrip && previous.sectorDeg !== settings.sectorDeg;
     const algorithmChanged = previous.algorithm !== settings.algorithm;
     const enteringCorridor =
       algorithmChanged && settings.algorithm === ClusteringAlgorithm.CORRIDOR && sameTrip;
+    const enteringDbscan =
+      algorithmChanged && settings.algorithm === ClusteringAlgorithm.DBSCAN && sameTrip;
 
     overlayStateRef.current = {
       tripId,
       algorithm: settings.algorithm,
+      epsKm: settings.epsKm,
       coreRadiusKm: settings.coreRadiusKm,
       sectorDeg: settings.sectorDeg,
     };
 
     const shouldShow =
-      settings.algorithm === ClusteringAlgorithm.CORRIDOR &&
-      (radiusChanged || sectorChanged || enteringCorridor);
+      (settings.algorithm === ClusteringAlgorithm.CORRIDOR &&
+        (radiusChanged || sectorChanged || enteringCorridor)) ||
+      (settings.algorithm === ClusteringAlgorithm.DBSCAN && (epsChanged || enteringDbscan));
 
     if (overlayTimerRef.current !== null) {
       window.clearTimeout(overlayTimerRef.current);
@@ -434,16 +457,22 @@ export function MapView({
     }
 
     if (!shouldShow) {
-      setCorridorOverlayVisible(false);
+      setOverlayVisible(false);
       return;
     }
 
-    setCorridorOverlayVisible(true);
+    setOverlayVisible(true);
     overlayTimerRef.current = window.setTimeout(() => {
       overlayTimerRef.current = null;
-      setCorridorOverlayVisible(false);
+      setOverlayVisible(false);
     }, CORRIDOR_OVERLAY_MS);
-  }, [activeTrip?.id, settings.algorithm, settings.coreRadiusKm, settings.sectorDeg]);
+  }, [
+    activeTrip?.id,
+    settings.algorithm,
+    settings.coreRadiusKm,
+    settings.epsKm,
+    settings.sectorDeg,
+  ]);
 
   useEffect(
     () => () => {
@@ -455,7 +484,7 @@ export function MapView({
     [],
   );
 
-  const overlayActive = isCorridor && base !== null && corridorOverlayVisible;
+  const overlayActive = isCorridor && base !== null && overlayVisible;
 
   const baseIcon = useMemo(() => buildBaseIcon(), []);
 
@@ -768,6 +797,32 @@ export function MapView({
           />
         ) : null}
 
+        {overlayVisible && settings.algorithm === ClusteringAlgorithm.DBSCAN
+          ? clusters.flatMap((cluster) => {
+              const color =
+                cluster.key === OUTLIER_CLUSTER_KEY
+                  ? OUTLIER_COLOR
+                  : styleForClusterKey(cluster.key, clusters).color;
+              const ordered = orderedByCluster.get(cluster.key) ?? [];
+              return ordered.map((spot) => (
+                <Circle
+                  key={`eps-${spot.id}`}
+                  center={[spot.lat, spot.lng]}
+                  radius={(settings.epsKm * 1000) / 2}
+                  interactive={false}
+                  pathOptions={{
+                    color,
+                    weight: 1.25,
+                    opacity: 0.5,
+                    dashArray: '5 5',
+                    fillColor: color,
+                    fillOpacity: 0.06,
+                  }}
+                />
+              ));
+            })
+          : null}
+
         {corridorWedges.map((wedge) => (
           <Polygon
             key={`wedge-${wedge.key}`}
@@ -809,7 +864,7 @@ export function MapView({
               closeButton={false}
               autoPan
               autoPanPaddingTopLeft={[16, 110]}
-              autoPanPaddingBottomRight={[16, 24]}
+              autoPanPaddingBottomRight={popupBottomInset}
             >
               <div className="px-4 py-3">
                 <p className="text-[11px] font-semibold text-violet-700">
@@ -853,7 +908,7 @@ export function MapView({
                 closeButton={false}
                 autoPan
                 autoPanPaddingTopLeft={[16, 110]}
-                autoPanPaddingBottomRight={[16, 24]}
+                autoPanPaddingBottomRight={popupBottomInset}
               >
                 <div className="px-4 py-3">
                   <div className="flex items-start justify-between gap-2">
@@ -925,7 +980,7 @@ export function MapView({
                 closeButton={false}
                 autoPan
                 autoPanPaddingTopLeft={[16, 160]}
-                autoPanPaddingBottomRight={[16, 24]}
+                autoPanPaddingBottomRight={popupBottomInset}
               >
                 <div className="px-4 py-3">
                   <div className="flex items-start justify-between gap-2">
@@ -1035,6 +1090,22 @@ export function MapView({
               <Compass className="h-3.5 w-3.5" />
               <span>{t('poi.exploreToggle')}</span>
             </button>
+            {showMobileClusterToggle ? (
+              <button
+                type="button"
+                onClick={onToggleMobileCluster}
+                aria-pressed={mobileClusterOpen}
+                aria-label={t('settings.toggleAria')}
+                className={`inline-flex h-[34px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold shadow-lg ring-1 transition ${
+                  mobileClusterOpen
+                    ? 'bg-brand-600 text-white ring-brand-700'
+                    : 'bg-white/95 text-slate-700 ring-slate-900/10 hover:text-slate-900'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>{t('settings.heading')}</span>
+              </button>
+            ) : null}
           </div>
           {planner.routesLoading ? (
             <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
@@ -1110,7 +1181,9 @@ export function MapView({
           ) : null}
         </div>
 
-        <div className="pointer-events-auto absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur md:bottom-4 md:left-auto md:right-3">
+        <div className={`absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
+          hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
+        }`}>
           <button
             type="button"
             onClick={() => mapRef.current?.zoomIn()}

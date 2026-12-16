@@ -162,8 +162,12 @@
   "settings": {
     "algorithmAria": "Clustering algorithm",
     "heading": "Clustering",
+    "toggleAria": "Clustering settings",
+    "done": "Done",
     "dbscan": "Nearby",
+    "dbscanShort": "Nearby",
     "corridor": "Same direction",
+    "corridorShort": "Corridor",
     "clusterRadius": "Group radius",
     "sectorAngle": "Direction spread",
     "coreRadius": "Around starting point",
@@ -219,7 +223,9 @@
     "emptyMapHint": "Add spots to start clustering and ordering routes.",
     "emptyListHint": "Add spots or load the Da Lat sample trip to begin.",
     "osrmToggle": "Road route",
-    "sheetTitle": "Cluster {{badge}} · {{name}} ({{count}} spots) · {{distance}}"
+    "sheetTitle": "{{name}} ({{count}} spots) · {{distance}}",
+    "editOnMap": "On map",
+    "editClusteringOnMapAria": "Adjust clustering live on the map"
   },
   "cluster": {
     "straightSuffix": " · straight line",
@@ -233,7 +239,9 @@
     "deleteSpot": "Delete spot",
     "moveCluster": "Move to cluster",
     "clearManualCluster": "Clear manual cluster pin",
-    "focusSpotTitle": "Show this spot on the map"
+    "focusSpotTitle": "Show this spot on the map",
+    "spotAddedBadge": "New",
+    "spotUpdatedBadge": "Updated"
   },
   "startingPoint": {
     "label": "Starting point",
@@ -323,6 +331,8 @@
     "pickedFromMap": "Location picked on map",
     "coordsReady": "Location set",
     "noCoordsYet": "No location yet — search, use GPS, or enter manually.",
+    "noCoordsYetSpot": "No location yet — search or enter coordinates manually.",
+    "predictedCluster": "Predicted cluster:",
     "categoryLabel": "Category",
     "notesLabel": "Notes",
     "notesPlaceholder": "Tips, opening hours, dishes to try...",
@@ -347,12 +357,20 @@
     "adding": "Adding...",
     "categoryFilterAria": "Filter nearby places by category"
   },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "description": "The page hit an unexpected error. Reload to continue.",
+    "reload": "Reload page"
+  },
   "toasts": {
     "tripCreated": "Created new trip.",
     "tripDeleted": "Deleted trip.",
     "dalatSeeded": "Loaded Da Lat sample trip.",
     "spotAdded": "Added “{{name}}”.",
+    "spotAddedToCluster": "Added “{{name}}” to cluster “{{cluster}}”.",
     "spotUpdated": "Updated spot.",
+    "spotUpdatedMovedCluster": "Updated “{{name}}” → moved to cluster “{{cluster}}”.",
+    "spotUpdatedInCluster": "Updated “{{name}}” (cluster “{{cluster}}”).",
     "spotDeleted": "Deleted spot.",
     "spotMoved": "Moved spot to another cluster.",
     "spotUnpinned": "Cleared manual cluster pin.",

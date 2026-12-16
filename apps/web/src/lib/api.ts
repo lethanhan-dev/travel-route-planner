@@ -271,7 +271,7 @@ export interface ApiClient {
   deleteSpot: (tripId: string, spotId: string) => Promise<void>;
   renameCluster: (tripId: string, clusterKey: string, customName: string) => Promise<ClusterMetaEntry>;
   resolveLink: (url: string) => Promise<ResolvedMapLink>;
-  searchGeo: (params: GeoSearchParams) => Promise<GeoSearchResult[]>;
+  searchGeo: (params: GeoSearchParams, signal?: AbortSignal) => Promise<GeoSearchResult[]>;
   route: (stops: RouteStopPayload[], signal?: AbortSignal) => Promise<RoutePlan>;
   listPois: (params: PoiBboxParams, signal?: AbortSignal) => Promise<MapPoi[]>;
 }
@@ -493,8 +493,8 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       ),
     resolveLink: (url) =>
       request<ResolvedMapLink>('/geo/resolve-link', { method: 'POST', body: { url } }),
-    searchGeo: (params) =>
-      request<GeoSearchResult[]>(`/geo/search${buildQuery({ ...params })}`),
+    searchGeo: (params, signal) =>
+      request<GeoSearchResult[]>(`/geo/search${buildQuery({ ...params })}`, { signal }),
     route: (stops, signal) =>
       request<RoutePlan>('/geo/route', { method: 'POST', body: { stops, profile: 'driving' }, signal }),
     listPois: (params, signal) =>

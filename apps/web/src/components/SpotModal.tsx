@@ -23,7 +23,7 @@ import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
-import type { BaseDraft, SpotDraft } from '../hooks/useTripPlanner';
+import type { BaseDraft, ClusterPreview, SpotDraft } from '../hooks/useTripPlanner';
 
 export type SpotModalMode = 'create' | 'edit' | 'base';
 
@@ -43,6 +43,13 @@ export interface SpotModalProps {
   onSaveBase: (draft: BaseDraft) => Promise<void>;
   onDelete?: (spotId: string) => Promise<void>;
   layout?: 'desktop' | 'mobile';
+  previewCluster?: (draft: {
+    id?: string;
+    lat: number;
+    lng: number;
+    category?: SpotCategory;
+    manualClusterId?: string | null;
+  }) => ClusterPreview | null;
 }
 
 const SEARCH_DEBOUNCE_MS = 350;
@@ -111,6 +118,7 @@ export function SpotModal({
   onSaveBase,
   onDelete,
   layout = 'desktop',
+  previewCluster,
 }: SpotModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const [form, setForm] = useState<FormState>(() => toForm(spot));
@@ -169,10 +177,13 @@ export function SpotModal({
   useEffect(() => {
     if (!open || query.trim().length < 2) {
       setResults([]);
-      return;
+      setSearching(false);
+      setResolving(false);
+      return undefined;
     }
     const trimmed = query.trim();
     const direct = parseMapLink(trimmed);
+    let cancelled = false;
 
     if (direct.kind === 'coordinates') {
       setResults([
@@ -191,18 +202,33 @@ export function SpotModal({
       client
         .resolveLink(direct.url)
         .then((resolved) => {
-          setResults([
-            {
-              name: `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
-              displayName: t('spotModal.resolvedCoords'),
-              lat: resolved.lat,
-              lng: resolved.lng,
-              source: 'photon',
-            },
-          ]);
+          if (!cancelled) {
+            setResults([
+              {
+                name: `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
+                displayName: t('spotModal.resolvedCoords'),
+                lat: resolved.lat,
+                lng: resolved.lng,
+                source: 'photon',
+              },
+            ]);
+          }
         })
-        .catch((caught: unknown) => setError(describeApiError(caught)))
-        .finally(() => setResolving(false));
+        .catch((caught: unknown) => {
+          if (!cancelled) {
+            setError(describeApiError(caught));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setResolving(false);
+          }
+        });
+
+      return () => {
+        cancelled = true;
+        setResolving(false);
+      };
     }
 
     if (direct.kind === 'unsupported' && !/^https?:\/\//i.test(trimmed)) {
@@ -210,20 +236,37 @@ export function SpotModal({
       setSearching(true);
       const timer = window.setTimeout(() => {
         client
-          .searchGeo({
-            q: trimmed,
-            lat: base?.lat,
-            lng: base?.lng,
-            limit: 6,
+          .searchGeo(
+            {
+              q: trimmed,
+              lat: base?.lat,
+              lng: base?.lng,
+              limit: 6,
+            },
+            controller.signal,
+          )
+          .then((found) => {
+            if (!cancelled) {
+              setResults(found);
+            }
           })
-          .then((found) => setResults(found))
-          .catch(() => setResults([]))
-          .finally(() => setSearching(false));
+          .catch(() => {
+            if (!cancelled) {
+              setResults([]);
+            }
+          })
+          .finally(() => {
+            if (!cancelled) {
+              setSearching(false);
+            }
+          });
       }, SEARCH_DEBOUNCE_MS);
 
       return () => {
+        cancelled = true;
         window.clearTimeout(timer);
         controller.abort();
+        setSearching(false);
       };
     }
 
@@ -233,6 +276,16 @@ export function SpotModal({
   const parsed = useMemo(() => parseMapLink(`${form.lat},${form.lng}`), [form.lat, form.lng]);
 
   const validCoordinates = parsed.kind === 'coordinates';
+  const predicted =
+    mode !== 'base' && parsed.kind === 'coordinates' && previewCluster
+      ? previewCluster({
+          id: mode === 'edit' ? spot?.id : undefined,
+          lat: parsed.lat,
+          lng: parsed.lng,
+          category: form.category,
+          manualClusterId: mode === 'edit' ? (spot?.manualClusterId ?? null) : null,
+        })
+      : null;
   const title =
     mode === 'base'
       ? t('spotModal.titleBase')
@@ -247,10 +300,15 @@ export function SpotModal({
         : t('spotModal.submitEdit');
 
   const applyResult = (result: GeoSearchResult): void => {
+    const isRawCoordName = parseMapLink(result.name).kind === 'coordinates';
     setForm((current) => ({
       ...current,
-      // Base picks always adopt the searched name; a spot keeps what the user typed.
-      name: mode === 'base' || current.name.trim().length === 0 ? result.name : current.name,
+      // Adopt the searched name unless the user only picked raw pasted
+      // coordinates / a coordinate-only shortlink and had already typed a name.
+      name:
+        !isRawCoordName || mode === 'base' || current.name.trim().length === 0
+          ? result.name
+          : current.name,
       lat: String(result.lat),
       lng: String(result.lng),
     }));
@@ -260,7 +318,7 @@ export function SpotModal({
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (!validCoordinates) {
+    if (parsed.kind !== 'coordinates') {
       setError(t('spotModal.errors.invalidCoords'));
       return;
     }
@@ -272,8 +330,8 @@ export function SpotModal({
       );
       return;
     }
-    const lat = Number(form.lat);
-    const lng = Number(form.lng);
+    const lat = parsed.lat;
+    const lng = parsed.lng;
     setSaving(true);
     setError(null);
     try {
@@ -412,93 +470,148 @@ export function SpotModal({
             required
             maxLength={160}
             value={form.name}
-            onChange={(event) => setForm((current) => ({ ...current, name: event.currentTarget.value }))}
+            onChange={(event) => {
+              const value = event.currentTarget.value;
+              setForm((current) => ({ ...current, name: value }));
+            }}
             placeholder={mode === 'base' ? t('spotModal.hotelNamePlaceholder') : t('spotModal.spotNamePlaceholder')}
             className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => void useCurrentLocation()}
-            disabled={locating}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
-          >
-            {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crosshair className="h-3.5 w-3.5" />}
-            {t('startingPoint.useGps')}
-          </button>
+        {mode === 'base' ? (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => void useCurrentLocation()}
+              disabled={locating}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+            >
+              {locating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crosshair className="h-3.5 w-3.5" />}
+              {t('startingPoint.useGps')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowManual((current) => !current)}
+              aria-expanded={showManual}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              <ChevronDown className={`h-3.5 w-3.5 transition ${showManual ? 'rotate-180' : ''}`} />
+              {t('spotModal.manualCoordsToggle')}
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
             onClick={() => setShowManual((current) => !current)}
             aria-expanded={showManual}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50"
           >
             <ChevronDown className={`h-3.5 w-3.5 transition ${showManual ? 'rotate-180' : ''}`} />
             {t('spotModal.manualCoordsToggle')}
           </button>
-        </div>
+        )}
 
         {showManual ? (
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.latLabel')}</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                required
-                value={form.lat}
-                onChange={(event) => setForm((current) => ({ ...current, lat: event.currentTarget.value }))}
-                placeholder="11.9404"
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.lngLabel')}</span>
-              <input
-                type="text"
-                inputMode="decimal"
-                required
-                value={form.lng}
-                onChange={(event) => setForm((current) => ({ ...current, lng: event.currentTarget.value }))}
-                placeholder="108.4419"
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-            </label>
+          <div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.latLabel')}</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={form.lat}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setForm((current) => ({ ...current, lat: value }));
+                  }}
+                  placeholder="11.9404"
+                  className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.lngLabel')}</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={form.lng}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setForm((current) => ({ ...current, lng: value }));
+                  }}
+                  placeholder="108.4419"
+                  className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              </label>
+            </div>
+            {mode !== 'base' && validCoordinates && predicted ? (
+              <div className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-emerald-800">
+                <span className="shrink-0">{t('spotModal.predictedCluster')}</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-slate-800 ring-1 ring-emerald-200/80">
+                  <span
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                    style={{ background: predicted.color }}
+                  >
+                    {predicted.badge}
+                  </span>
+                  <span className="truncate">{predicted.name}</span>
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : (
           <div
-            className={`flex items-center gap-2 rounded-xl px-3 py-2 ring-1 ${
+            className={`rounded-xl px-3 py-2 ring-1 ${
               validCoordinates
                 ? 'bg-emerald-50 ring-emerald-100'
                 : 'bg-slate-50 ring-slate-200'
             }`}
           >
-            {validCoordinates ? (
-              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-            ) : (
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            )}
-            <p
-              className={`min-w-0 flex-1 truncate text-[11.5px] font-semibold ${
-                validCoordinates ? 'text-emerald-700' : 'text-slate-600'
-              }`}
-            >
-              {validCoordinates
-                ? t(pickedFromMap ? 'spotModal.pickedFromMap' : 'spotModal.coordsReady')
-                : t('spotModal.noCoordsYet')}
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowManual(true)}
-              className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold underline underline-offset-2 transition ${
-                validCoordinates
-                  ? 'text-emerald-700 decoration-emerald-300 hover:text-emerald-800'
-                  : 'text-slate-600 decoration-slate-300 hover:text-slate-800'
-              }`}
-            >
-              {t('common.edit')}
-            </button>
+            <div className="flex items-center gap-2">
+              {validCoordinates ? (
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              ) : (
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              )}
+              <p
+                className={`min-w-0 flex-1 truncate text-[11.5px] font-semibold ${
+                  validCoordinates ? 'text-emerald-700' : 'text-slate-600'
+                }`}
+              >
+                {validCoordinates
+                  ? t(pickedFromMap ? 'spotModal.pickedFromMap' : 'spotModal.coordsReady')
+                  : mode === 'base'
+                    ? t('spotModal.noCoordsYet')
+                    : t('spotModal.noCoordsYetSpot')}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowManual(true)}
+                className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold underline underline-offset-2 transition ${
+                  validCoordinates
+                    ? 'text-emerald-700 decoration-emerald-300 hover:text-emerald-800'
+                    : 'text-slate-600 decoration-slate-300 hover:text-slate-800'
+                }`}
+              >
+                {t('common.edit')}
+              </button>
+            </div>
+            {validCoordinates && predicted ? (
+              <div className="mt-1.5 flex items-center gap-1.5 border-t border-emerald-200/70 pt-1.5 text-[11.5px] text-emerald-800">
+                <span className="shrink-0">{t('spotModal.predictedCluster')}</span>
+                <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-slate-800 ring-1 ring-emerald-200/80">
+                  <span
+                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                    style={{ background: predicted.color }}
+                  >
+                    {predicted.badge}
+                  </span>
+                  <span className="truncate">{predicted.name}</span>
+                </span>
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -534,7 +647,10 @@ export function SpotModal({
               rows={2}
               maxLength={1000}
               value={form.notes}
-              onChange={(event) => setForm((current) => ({ ...current, notes: event.currentTarget.value }))}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setForm((current) => ({ ...current, notes: value }));
+              }}
               placeholder={t('spotModal.notesPlaceholder')}
               className="w-full resize-none rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
             />

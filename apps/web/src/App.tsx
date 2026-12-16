@@ -55,6 +55,7 @@ export function App(): React.JSX.Element {
   const [createTripOpen, setCreateTripOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
+  const [mobileClusterOpen, setMobileClusterOpen] = useState(false);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
   const [focusClusterKey, setFocusClusterKey] = useState<string | null>(null);
   const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
@@ -81,10 +82,24 @@ export function App(): React.JSX.Element {
   }, [toast, dismissToast]);
 
   useEffect(() => {
+    const key = planner.lastMutatedSpot?.clusterKey ?? null;
+    if (key !== null) {
+      setSelectedClusterKey(key);
+    }
+  }, [planner.lastMutatedSpot]);
+
+  useEffect(() => {
     if (isDesktop) {
       setMobileTab('map');
+      setMobileClusterOpen(false);
     }
   }, [isDesktop]);
+
+  useEffect(() => {
+    if (mobileTab !== 'map') {
+      setMobileClusterOpen(false);
+    }
+  }, [mobileTab]);
 
   const handlers = useMemo<PlannerHandlers>(
     () => ({
@@ -164,6 +179,13 @@ export function App(): React.JSX.Element {
       focusClusterKey={focusClusterKey}
       highlightedClusterKey={highlightedClusterKey}
       focusSpot={focusSpot}
+      showMobileClusterToggle={!isDesktop && mobileTab === 'map'}
+      mobileClusterOpen={mobileClusterOpen}
+      onToggleMobileCluster={() => setMobileClusterOpen((value) => !value)}
+      hideBottomControls={
+        !isDesktop && mobileTab === 'map' && (mobileSheetOpen || mobileClusterOpen)
+      }
+      mobileBottomInset={!isDesktop}
     />
   );
 
@@ -213,6 +235,8 @@ export function App(): React.JSX.Element {
           onSelectCluster={setSelectedClusterKey}
           sheetOpen={mobileSheetOpen}
           onSheetOpenChange={setMobileSheetOpen}
+          clusterDrawerOpen={mobileClusterOpen}
+          onClusterDrawerOpenChange={setMobileClusterOpen}
           highlightedClusterKey={highlightedClusterKey}
           map={map}
         />
@@ -244,6 +268,7 @@ export function App(): React.JSX.Element {
         onUpdate={planner.updateSpotById}
         onSaveBase={planner.updateBase}
         onDelete={planner.deleteSpotById}
+        previewCluster={planner.previewClusterForSpot}
       />
 
       <CreateTripModal

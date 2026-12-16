@@ -63,6 +63,16 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Frontend (`apps/web`)
 
+### [2026-12-17] Reading `event.currentTarget.value` inside React 19 functional `setState` updaters crashes (`apps/web`)
+- **Symptom:** Typing or pressing Backspace in `SpotModal` inputs (`name`, `lat`, `lng`, `notes`) threw `Uncaught TypeError: Cannot read properties of null (reading 'value')`, crashing the page to a blank white screen.
+- **Root Cause:** React 19 executes `setForm((current) => ...)` updaters after DOM event dispatch completes (when the browser has already set `event.currentTarget = null`), and the app lacked a top-level `ErrorBoundary`.
+- **Prevention:** Always read `const value = event.currentTarget.value` synchronously before calling any functional `setState` updater, and keep [ErrorBoundary.tsx](../apps/web/src/components/ErrorBoundary.tsx) wrapping `<AuthProvider><App /></AuthProvider>` in [main.tsx](../apps/web/src/main.tsx).
+
+### [2026-12-17] `SpotModal` search pick left spinner stuck and kept stale spot name on edit (`apps/web`)
+- **Symptom:** Picking a search result while editing a spot left the previous spot name unchanged and left the search spinner spinning on an empty input.
+- **Root Cause:** `applyResult` preserved non-empty `current.name` in `edit` mode, and clearing `query` caused the search effect to return early without resetting `searching`/`resolving` or aborting in-flight `searchGeo` calls.
+- **Prevention:** Adopt `result.name` for named search results (only preserving `current.name` for raw pasted coordinates), forward `AbortSignal` to `client.searchGeo`, and reset loading state with a `cancelled` guard on early return and effect cleanup in [SpotModal.tsx](../apps/web/src/components/SpotModal.tsx).
+
 ### [2026-12-13] Mobile `<header z-[1000]>` traps dropdowns beneath `MapView` `z-[1000]` floating controls (`apps/web`)
 - **Symptom:** Mobile Trip Switcher and User Menu dropdowns (`z-[1050]`) rendered behind `MapView`'s top-right route/explore buttons (`z-[1000]`).
 - **Root Cause:** `<header>` created its own stacking context at `z-[1000]` earlier in DOM order than `<main>`/`MapView`'s `z-[1000]` overlay, trapping child `z-[1050]` popovers inside `1000`.
