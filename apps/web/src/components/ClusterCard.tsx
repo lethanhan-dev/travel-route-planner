@@ -1,17 +1,30 @@
 ﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowRightLeft,
+  ArrowUpDown,
   Check,
   ChevronDown,
+  ChevronUp,
   ExternalLink,
+  GripVertical,
   MoreVertical,
   Pencil,
+  RotateCcw,
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
+import {
+  computeRailY,
+  reorderArray,
+  useFlipReorder,
+  usePointerReorder,
+  useTouchLongPress,
+  type ReorderItemMetric,
+} from '../hooks/usePointerReorder';
 import { translateMessage } from '../i18n';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
@@ -80,6 +93,12 @@ export function ClusterCard({
   const [draftName, setDraftName] = useState(cluster.name);
   const [menu, setMenu] = useState<SpotMenuAnchor | null>(null);
   const [moveTarget, setMoveTarget] = useState<Spot | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [flashRailY, setFlashRailY] = useState<number | null>(null);
+  const [settledSpotId, setSettledSpotId] = useState<string | null>(null);
+  const lastRailYRef = useRef<number>(0);
+  const flashTimerRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
   const recentRowRef = useRef<HTMLLIElement | null>(null);
   const isRecent = recentSpotId !== null && cluster.spotIds.includes(recentSpotId);
 
@@ -107,6 +126,101 @@ export function ClusterCard({
   const duration = formatDuration(route?.totalDurationMin ?? null);
   const compact = variant === 'mobile';
   const dimmed = highlightedClusterKey !== null && highlightedClusterKey !== cluster.key;
+  const canReorder = spots.length >= 2 && planner.categoryFilter === 'all';
+  const isCustomOrder = planner.hasCustomOrder(cluster);
+
+  const ensureFocused = (): void => {
+    if (dimmed) {
+      onFocusCluster?.(cluster.key);
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !canReorder) {
+      setReorderMode(false);
+    }
+  }, [open, canReorder]);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+      if (settleTimerRef.current !== null) {
+        window.clearTimeout(settleTimerRef.current);
+      }
+    };
+  }, []);
+
+  const moveSpot = (fromIndex: number, toIndex: number): void => {
+    ensureFocused();
+    planner.reorderCluster(
+      cluster.key,
+      reorderArray(spots, fromIndex, toIndex).map((spot) => spot.id),
+    );
+  };
+
+  const reorder = usePointerReorder({
+    itemCount: spots.length,
+    enabled: open && canReorder && (compact ? reorderMode : true),
+    onMove: moveSpot,
+  });
+
+  const showDimmed = dimmed && reorder.draggingIndex === null && menu === null && !renaming;
+
+  const longPress = useTouchLongPress({
+    enabled: compact && open && canReorder && !reorderMode,
+    onTrigger: () => setReorderMode(true),
+  });
+
+  const spotKeys = useMemo(() => spots.map((spot) => spot.id), [spots]);
+
+  useFlipReorder(reorder.listRef, spotKeys, reorder.skipNextFlipRef);
+
+  useEffect(() => {
+    if (reorder.draggingIndex !== null && dimmed) {
+      onFocusCluster?.(cluster.key);
+    }
+  }, [reorder.draggingIndex, dimmed, onFocusCluster, cluster.key]);
+
+  const moveSpotFromButton = (fromIndex: number, toIndex: number): void => {
+    const list = reorder.listRef.current;
+    let y: number | null = null;
+    if (list) {
+      const listTop = list.getBoundingClientRect().top;
+      const items = Array.from(list.querySelectorAll<HTMLElement>('[data-reorder-item]'));
+      const metrics: ReorderItemMetric[] = items.map((item) => {
+        const rect = item.getBoundingClientRect();
+        return { top: rect.top - listTop, height: rect.height };
+      });
+      y = computeRailY(metrics, fromIndex, toIndex);
+    }
+    if (y !== null) {
+      setFlashRailY(y);
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+      flashTimerRef.current = window.setTimeout(() => {
+        flashTimerRef.current = null;
+        setFlashRailY(null);
+      }, 320);
+    }
+    setSettledSpotId(spots[fromIndex]?.id ?? null);
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+    }
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null;
+      setSettledSpotId(null);
+    }, 450);
+    moveSpot(fromIndex, toIndex);
+  };
+
+  const activeRailY = reorder.railY ?? flashRailY;
+  if (activeRailY !== null) {
+    lastRailYRef.current = activeRailY;
+  }
+  const railRenderY = activeRailY ?? lastRailYRef.current;
 
   const commitRename = (): void => {
     const trimmed = draftName.trim();
@@ -119,6 +233,7 @@ export function ClusterCard({
   };
 
   const openMenu = (event: React.MouseEvent<HTMLButtonElement>, spot: Spot): void => {
+    ensureFocused();
     setMenu(anchorSpotMenu(event.currentTarget.getBoundingClientRect()));
     setMoveTarget(spot);
   };
@@ -126,7 +241,7 @@ export function ClusterCard({
   return (
     <section
       className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-opacity ${
-        dimmed ? 'opacity-45' : ''
+        showDimmed ? 'opacity-45 hover:opacity-90' : ''
       }`}
       style={{ borderLeftColor: style.color, borderLeftWidth: 3 }}
     >
@@ -165,6 +280,34 @@ export function ClusterCard({
             />
           )}
         </button>
+
+        {compact && open && spots.length >= 2 ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              ensureFocused();
+              setReorderMode((current) => !current);
+            }}
+            disabled={!canReorder}
+            title={!canReorder ? t('cluster.reorderDisabledFiltered') : undefined}
+            className={
+              reorderMode
+                ? 'inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-300 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100'
+                : 'inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-40'
+            }
+          >
+            {reorderMode ? (
+              t('cluster.reorderDone')
+            ) : (
+              <>
+                <ArrowUpDown className="h-3 w-3" />
+                {t('cluster.reorder')}
+              </>
+            )}
+          </button>
+        ) : null}
+
         {renaming ? (
           <input
             autoFocus
@@ -189,6 +332,7 @@ export function ClusterCard({
           <button
             type="button"
             onClick={() => {
+              ensureFocused();
               setDraftName(cluster.name);
               setRenaming(true);
             }}
@@ -203,80 +347,269 @@ export function ClusterCard({
 
       {open ? (
         <div className="border-t border-slate-100">
-          <ul className="divide-y divide-slate-50">
+          {isCustomOrder ? (
+            <div className="flex items-center justify-between gap-2 border-b border-amber-200/70 bg-amber-50/80 px-2.5 py-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                {t('cluster.customOrderBadge')}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  ensureFocused();
+                  void planner.resetClusterOrder(cluster.key);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-brand-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50"
+              >
+                <RotateCcw className="h-3 w-3" />
+                {compact ? t('cluster.resetOrderShort') : t('cluster.resetOrder')}
+              </button>
+            </div>
+          ) : null}
+
+          <div className="relative">
+            <ul
+              ref={reorder.listRef}
+              className={
+                compact && reorderMode
+                  ? 'space-y-1.5 bg-slate-50/90 p-2'
+                  : 'divide-y divide-slate-50'
+              }
+            >
             {spots.map((spot, index) => {
               const isRecentSpot = spot.id === recentSpotId;
-              return (
-              <li
-                key={spot.id}
-                ref={isRecentSpot ? recentRowRef : undefined}
-                className={`flex items-start gap-1.5 px-2.5 py-1.5 transition-colors ${
-                  isRecentSpot ? 'rounded-lg bg-brand-50/90 ring-1 ring-inset ring-brand-200' : ''
-                }`}
-              >
-                <span className="mt-0.5 inline-flex w-4 shrink-0 justify-center text-[10px] font-semibold tabular-nums text-slate-300">
-                  {index + 1}
-                </span>
-                <label className="mt-0.5 flex shrink-0 cursor-pointer items-center">
-                  <input
-                    type="checkbox"
-                    checked={spot.visited === true}
-                    onChange={() => void planner.toggleVisited(spot)}
-                    aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
-                    className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onFocusSpot) {
-                      onFocusSpot(spot.id);
-                      return;
-                    }
-                    onEditSpot(spot);
-                  }}
-                  title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
+              const isDragging = reorder.draggingIndex === index;
+              const isSettled = spot.id === settledSpotId;
+              const nodeTone =
+                isDragging || isSettled
+                  ? { backgroundColor: style.color, color: '#ffffff' }
+                  : { backgroundColor: `${style.color}22`, color: style.color };
+              const longPressProps =
+                compact && canReorder && !reorderMode ? longPress.handleProps() : undefined;
+
+              if (compact && reorderMode) {
+                return (
+                  <li
+                    key={spot.id}
+                    data-reorder-item
+                    data-flip-key={spot.id}
+                    style={reorder.itemStyle(index)}
+                    className={`relative flex items-center gap-2 rounded-xl border border-slate-200/90 bg-white px-2 py-2 shadow-2xs transition-colors ${
+                      isDragging
+                        ? 'border-brand-400/70 bg-white shadow-lg ring-2 ring-brand-500/30 select-none'
+                        : ''
+                    } ${isSettled ? 'reorder-row-settle' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      {...reorder.handleProps(index)}
+                      aria-label={t('cluster.dragHandleAria', { name: spot.name })}
+                      className="inline-flex shrink-0 touch-none cursor-grab items-center gap-1.5 rounded-lg py-1 pl-1 pr-1.5 transition active:cursor-grabbing active:bg-brand-50/80"
+                    >
+                      <GripVertical
+                        className={`h-4 w-4 ${isDragging ? 'text-brand-600' : 'text-slate-400'}`}
+                      />
+                      <span
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold tabular-nums transition-colors"
+                        style={nodeTone}
+                      >
+                        {index + 1}
+                      </span>
+                    </button>
                     <span
-                      className={`min-w-0 truncate text-[12.5px] font-medium ${
+                      className={`min-w-0 flex-1 truncate text-[12.5px] font-medium ${
                         spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-900'
                       }`}
                     >
                       {spot.name}
                     </span>
-                    {isRecentSpot && recentSpotKind ? (
-                      <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
-                        {recentSpotKind === 'updated'
-                          ? t('cluster.spotUpdatedBadge')
-                          : t('cluster.spotAddedBadge')}
-                      </span>
+                    <span className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs">
+                      <button
+                        type="button"
+                        onClick={() => moveSpotFromButton(index, index - 1)}
+                        disabled={index === 0}
+                        aria-label={t('cluster.moveUpAria', { name: spot.name })}
+                        className="inline-flex h-7 w-7 items-center justify-center text-slate-600 transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ChevronUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveSpotFromButton(index, index + 1)}
+                        disabled={index === spots.length - 1}
+                        aria-label={t('cluster.moveDownAria', { name: spot.name })}
+                        className="inline-flex h-7 w-7 items-center justify-center text-slate-600 transition hover:bg-slate-50 active:bg-slate-100 disabled:opacity-30"
+                      >
+                        <ChevronDown className="h-4 w-4" />
+                      </button>
+                    </span>
+                  </li>
+                );
+              }
+
+              return (
+                <li
+                  key={spot.id}
+                  data-reorder-item
+                  data-flip-key={spot.id}
+                  ref={isRecentSpot ? recentRowRef : undefined}
+                  {...(!compact && canReorder ? reorder.rowDragProps(index) : {})}
+                  style={reorder.itemStyle(index)}
+                  className={`group relative flex items-start gap-1.5 px-2.5 py-1.5 transition-colors ${
+                    isRecentSpot
+                      ? 'rounded-lg bg-brand-50/90 ring-1 ring-inset ring-brand-200'
+                      : ''
+                  } ${
+                    isDragging
+                      ? 'rounded-xl bg-white shadow-lg ring-1 ring-brand-500/40 select-none'
+                      : ''
+                  } ${isSettled ? 'reorder-row-settle' : ''} ${
+                    !compact && canReorder ? 'cursor-grab active:cursor-grabbing' : ''
+                  }`}
+                >
+                  {!compact && canReorder ? (
+                    <button
+                      type="button"
+                      {...reorder.handleProps(index)}
+                      aria-label={t('cluster.dragHandleAria', { name: spot.name })}
+                      className={`mt-0.5 shrink-0 cursor-grab rounded p-0.5 transition active:cursor-grabbing ${
+                        isDragging ? 'text-brand-600' : 'text-slate-400/80 group-hover:text-slate-600'
+                      }`}
+                    >
+                      <GripVertical className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                  <span className="relative mt-0.5 flex shrink-0 flex-col items-center self-stretch">
+                    <span
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold tabular-nums transition-colors"
+                      style={nodeTone}
+                    >
+                      {index + 1}
+                    </span>
+                    {index < spots.length - 1 && reorder.draggingIndex === null ? (
+                      <span
+                        aria-hidden="true"
+                        className="w-px flex-1 border-l border-dashed"
+                        style={{ borderColor: `${style.color}44` }}
+                      />
                     ) : null}
                   </span>
-                  <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-500">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ background: style.color }}
-                      aria-hidden="true"
+                  <label data-no-drag className="mt-0.5 flex shrink-0 cursor-pointer items-center">
+                    <input
+                      type="checkbox"
+                      checked={spot.visited === true}
+                      onChange={() => {
+                        ensureFocused();
+                        void planner.toggleVisited(spot);
+                      }}
+                      aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
+                      className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
                     />
-                    {categoryLabel(spot.category)}
-                    <span className="text-slate-300">·</span>
-                    {formatDistanceFromBase(spot, planner.base)}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) => openMenu(event, spot)}
-                  aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
-                  className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <MoreVertical className="h-3.5 w-3.5" />
-                </button>
-              </li>
+                  </label>
+                  <button
+                    type="button"
+                    {...(longPressProps ?? {})}
+                    onClick={() => {
+                      if (reorder.consumeSuppressedClick()) {
+                        return;
+                      }
+                      if (longPressProps && longPress.consumeSuppressedClick()) {
+                        return;
+                      }
+                      if (onFocusSpot) {
+                        onFocusSpot(spot.id);
+                        return;
+                      }
+                      onEditSpot(spot);
+                    }}
+                    title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className={`min-w-0 truncate text-[12.5px] font-medium ${
+                          spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-900'
+                        }`}
+                      >
+                        {spot.name}
+                      </span>
+                      {isRecentSpot && recentSpotKind ? (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                          {recentSpotKind === 'updated'
+                            ? t('cluster.spotUpdatedBadge')
+                            : t('cluster.spotAddedBadge')}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-500">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: style.color }}
+                        aria-hidden="true"
+                      />
+                      {categoryLabel(spot.category)}
+                      <span className="text-slate-300">·</span>
+                      {formatDistanceFromBase(spot, planner.base)}
+                    </span>
+                  </button>
+                  {!compact && canReorder ? (
+                    <span
+                      data-no-drag
+                      className="inline-flex shrink-0 items-center self-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => moveSpotFromButton(index, index - 1)}
+                        disabled={index === 0}
+                        aria-label={t('cluster.moveUpAria', { name: spot.name })}
+                        className="inline-flex h-6 w-6 items-center justify-center text-slate-600 transition hover:bg-slate-50 hover:text-brand-700 disabled:opacity-30"
+                      >
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveSpotFromButton(index, index + 1)}
+                        disabled={index === spots.length - 1}
+                        aria-label={t('cluster.moveDownAria', { name: spot.name })}
+                        className="inline-flex h-6 w-6 items-center justify-center text-slate-600 transition hover:bg-slate-50 hover:text-brand-700 disabled:opacity-30"
+                      >
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-no-drag
+                    onClick={(event) => openMenu(event, spot)}
+                    aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
+                    className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <MoreVertical className="h-3.5 w-3.5" />
+                  </button>
+                </li>
               );
             })}
-          </ul>
+            </ul>
+            {canReorder ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2 top-0 z-30"
+                style={{
+                  transform: `translate3d(0, ${railRenderY}px, 0)`,
+                  opacity: activeRailY !== null ? 1 : 0,
+                  transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease',
+                }}
+              >
+                <div className="-translate-y-1/2 flex items-center">
+                  <span className="reorder-rail-dot h-2.5 w-2.5 shrink-0 rounded-full border-2 border-white bg-brand-600" />
+                  <span className="reorder-rail-line h-0.5 flex-1 rounded-full" />
+                  <span className="absolute left-1/2 -translate-x-1/2 inline-flex h-4 items-center rounded-full border border-brand-200 bg-brand-50 px-1.5 text-brand-700 shadow-2xs">
+                    <ArrowUpDown className="h-2.5 w-2.5" />
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </div>
 
           <div className={`flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 ${compact ? 'px-2.5 py-2' : 'px-2.5 py-2'}`}>
             <span className="min-w-0 flex-1 truncate text-[10.5px] font-medium text-slate-500">
@@ -284,7 +617,10 @@ export function ClusterCard({
             </span>
             <button
               type="button"
-              onClick={() => onOpenMaps(maps.url, maps.warnings)}
+              onClick={() => {
+                ensureFocused();
+                onOpenMaps(maps.url, maps.warnings);
+              }}
               className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:brightness-110"
               style={{ background: style.color }}
             >
@@ -337,7 +673,7 @@ export function SpotOptionsMenu({
   onClose,
 }: SpotOptionsMenuProps): React.JSX.Element {
   const { t } = useTranslation();
-  return (
+  const menu = (
     <>
       {closeOnBackdrop(onClose, t('common.closeMenu'))}
       <div
@@ -421,4 +757,5 @@ export function SpotOptionsMenu({
       </div>
     </>
   );
+  return typeof document !== 'undefined' ? createPortal(menu, document.body) : menu;
 }

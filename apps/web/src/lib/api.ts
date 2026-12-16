@@ -270,6 +270,7 @@ export interface ApiClient {
   updateSpot: (tripId: string, spotId: string, payload: SpotPayload) => Promise<Spot>;
   deleteSpot: (tripId: string, spotId: string) => Promise<void>;
   renameCluster: (tripId: string, clusterKey: string, customName: string) => Promise<ClusterMetaEntry>;
+  reorderCluster: (tripId: string, clusterKey: string, spotIds: string[]) => Promise<ClusterMetaEntry>;
   resolveLink: (url: string) => Promise<ResolvedMapLink>;
   searchGeo: (params: GeoSearchParams, signal?: AbortSignal) => Promise<GeoSearchResult[]>;
   route: (stops: RouteStopPayload[], signal?: AbortSignal) => Promise<RoutePlan>;
@@ -490,6 +491,11 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       request<ClusterMetaEntry>(
         `/trips/${encodeURIComponent(tripId)}/clusters/${encodeURIComponent(clusterKey)}`,
         { method: 'PUT', body: { customName } },
+      ),
+    reorderCluster: (tripId, clusterKey, spotIds) =>
+      request<ClusterMetaEntry>(
+        `/trips/${encodeURIComponent(tripId)}/clusters/${encodeURIComponent(clusterKey)}/order`,
+        { method: 'PUT', body: { spotIds } },
       ),
     resolveLink: (url) =>
       request<ResolvedMapLink>('/geo/resolve-link', { method: 'POST', body: { url } }),

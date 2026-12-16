@@ -10,7 +10,8 @@ import {
   buildGoogleMapsUrl,
   buildHaversineRoute,
   clusterSpots,
-  orderRouteNearestNeighbor,
+  hasActiveCustomOrder,
+  orderClusterSpots,
   type Cluster,
   type ClusterMetaEntry,
   type GeoPoint,
@@ -122,6 +123,9 @@ export interface PlannerActions {
   toggleVisited: (spot: Spot) => Promise<void>;
   moveSpotToCluster: (spot: Spot, clusterKey: string | null) => Promise<void>;
   renameCluster: (clusterKey: string, name: string) => Promise<void>;
+  hasCustomOrder: (cluster: Cluster) => boolean;
+  reorderCluster: (clusterKey: string, spotIds: string[]) => void;
+  resetClusterOrder: (clusterKey: string) => Promise<void>;
   updateBase: (draft: BaseDraft) => Promise<void>;
   clearManualClusters: () => Promise<void>;
   exportTrip: (format: ExportFormat) => Promise<void>;
@@ -192,8 +196,31 @@ function mergeMeta(meta: readonly ClusterMetaEntry[], entry: ClusterMetaEntry): 
   return [...rest, entry];
 }
 
-function signatureOf(clusters: readonly Cluster[]): string {
-  return clusters.map((cluster) => `${cluster.key}:${cluster.spotIds.join(',')}`).join('|');
+/**
+ * Reconciles a server `ClusterMetaEntry` back into the local list. Empty rows
+ * (no name and no order) are removed so the local state mirrors the database.
+ */
+function reconcileMeta(
+  meta: readonly ClusterMetaEntry[],
+  entry: ClusterMetaEntry,
+): ClusterMetaEntry[] {
+  if (entry.customName.trim() === '' && (entry.customOrder?.length ?? 0) === 0) {
+    return meta.filter((candidate) => candidate.clusterKey !== entry.clusterKey);
+  }
+  return mergeMeta(meta, entry);
+}
+
+function dedupeIds(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of ids) {
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
 }
 
 function clampEps(value: number): number {
@@ -229,6 +256,11 @@ export function useTripPlanner(): TripPlanner {
   const mutatedSeqRef = useRef(0);
   const [lastMutatedSpot, setLastMutatedSpot] = useState<MutatedSpotNotice | null>(null);
 
+  const orderSeqRef = useRef<Map<string, number>>(new Map());
+  const activeTripIdRef = useRef<string | null>(activeTripId);
+  const orderTimersRef = useRef<Map<string, number>>(new Map());
+  const orderBaselineRef = useRef<Map<string, ClusterMetaEntry | null>>(new Map());
+
   useEffect(() => {
     if (!lastMutatedSpot) {
       return;
@@ -239,6 +271,18 @@ export function useTripPlanner(): TripPlanner {
 
   useEffect(() => {
     setLastMutatedSpot(null);
+  }, [activeTripId]);
+
+  useEffect(() => {
+    activeTripIdRef.current = activeTripId;
+    return () => {
+      for (const timer of orderTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      orderTimersRef.current.clear();
+      orderSeqRef.current.clear();
+      orderBaselineRef.current.clear();
+    };
   }, [activeTripId]);
 
   const notify = useCallback((message: string, kind: ToastKind = 'info') => {
@@ -256,6 +300,21 @@ export function useTripPlanner(): TripPlanner {
   const spots = activeTrip?.spots ?? [];
   const base = baseOf(activeTrip);
   const clusterMeta = activeTrip?.clusterMeta ?? [];
+
+  const customOrderByKey = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const entry of clusterMeta) {
+      if (entry.customOrder && entry.customOrder.length > 0) {
+        map.set(entry.clusterKey, entry.customOrder);
+      }
+    }
+    return map;
+  }, [clusterMeta]);
+
+  const customOrderOf = useCallback(
+    (clusterKey: string): string[] | undefined => customOrderByKey.get(clusterKey),
+    [customOrderByKey],
+  );
 
   const visibleSpots = useMemo(
     () => filterSpotsByCategory(spots, categoryFilter),
@@ -404,8 +463,18 @@ export function useTripPlanner(): TripPlanner {
   spotByIdRef.current = spotById;
   const baseRef = useRef(base);
   baseRef.current = base;
+  const clusterMetaRef = useRef(customOrderByKey);
+  clusterMetaRef.current = customOrderByKey;
 
-  const clusterSignature = signatureOf(clusters);
+  const clusterSignature = clusters
+    .map((cluster) => {
+      const clusterSpots = cluster.spotIds
+        .map((id) => spotById.get(id))
+        .filter((spot): spot is Spot => spot !== undefined);
+      const ordered = orderClusterSpots(clusterSpots, base, customOrderByKey.get(cluster.key)).spots;
+      return `${cluster.key}:${ordered.map((spot) => spot.id).join(',')}`;
+    })
+    .join('|');
   const baseKey = base ? `${base.lat.toFixed(5)},${base.lng.toFixed(5)}` : 'none';
   const routeInputKey = `${routeMode}|${baseKey}|${clusterSignature}`;
 
@@ -413,6 +482,7 @@ export function useTripPlanner(): TripPlanner {
     const current = clustersRef.current;
     const lookup = spotByIdRef.current;
     const anchor = baseRef.current;
+    const orderMap = clusterMetaRef.current;
 
     if (current.length === 0) {
       setRoutes({});
@@ -426,10 +496,12 @@ export function useTripPlanner(): TripPlanner {
         .map((id) => lookup.get(id))
         .filter((spot): spot is Spot => spot !== undefined);
 
+    const orderFor = (cluster: Cluster): string[] | undefined => orderMap.get(cluster.key);
+
     if (routeMode === 'straight') {
       const next: Record<string, RoutePlan> = {};
       for (const cluster of current) {
-        next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
+        next[cluster.key] = buildHaversineRoute(collect(cluster), anchor, orderFor(cluster));
       }
       setRoutes(next);
       setRoutesKey(routeInputKey);
@@ -443,12 +515,12 @@ export function useTripPlanner(): TripPlanner {
 
     const timer = window.setTimeout(() => {
       const requests = current.map(async (cluster) => {
-        const ordered = orderRouteNearestNeighbor(collect(cluster), anchor).spots;
+        const ordered = orderClusterSpots(collect(cluster), anchor, orderFor(cluster)).spots;
         const stops = anchor
           ? [{ lat: anchor.lat, lng: anchor.lng, name: 'Base' }, ...ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }))]
           : ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }));
         if (stops.length < 2) {
-          return [cluster.key, buildHaversineRoute(collect(cluster), anchor)] as const;
+          return [cluster.key, buildHaversineRoute(collect(cluster), anchor, orderFor(cluster))] as const;
         }
         const plan = await client.route(stops, controller.signal);
         return [cluster.key, plan] as const;
@@ -472,7 +544,7 @@ export function useTripPlanner(): TripPlanner {
             if (result.reason instanceof DOMException && result.reason.name === 'AbortError') {
               return;
             }
-            next[cluster.key] = buildHaversineRoute(collect(cluster), anchor);
+            next[cluster.key] = buildHaversineRoute(collect(cluster), anchor, orderFor(cluster));
           });
           setRoutes(next);
           setRoutesKey(routeInputKey);
@@ -767,7 +839,12 @@ export function useTripPlanner(): TripPlanner {
       if (trimmed.length === 0) {
         return;
       }
-      const entry: ClusterMetaEntry = { clusterKey, customName: trimmed };
+      const existing = activeTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey);
+      const entry: ClusterMetaEntry = {
+        clusterKey,
+        customName: trimmed,
+        customOrder: existing?.customOrder,
+      };
       setTrips((current) =>
         current.map((trip) =>
           trip.id === activeTripId
@@ -789,7 +866,166 @@ export function useTripPlanner(): TripPlanner {
         void loadTrips(activeTripId);
       }
     },
-    [activeTripId, client, loadTrips, notify],
+    [activeTrip, activeTripId, client, loadTrips, notify],
+  );
+
+  const reorderCluster = useCallback(
+    (clusterKey: string, spotIds: string[]) => {
+      if (!activeTripId) {
+        return;
+      }
+      const tripId = activeTripId;
+      const uniqueIds = dedupeIds(spotIds);
+      const currentMeta =
+        activeTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
+      if (!orderBaselineRef.current.has(clusterKey)) {
+        orderBaselineRef.current.set(clusterKey, currentMeta);
+      }
+
+      const optimistic: ClusterMetaEntry = {
+        clusterKey,
+        customName: currentMeta?.customName ?? '',
+        customOrder: uniqueIds,
+      };
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === tripId
+            ? { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, optimistic) }
+            : trip,
+        ),
+      );
+
+      const pending = orderTimersRef.current.get(clusterKey);
+      if (pending !== undefined) {
+        window.clearTimeout(pending);
+      }
+
+      const seq = (orderSeqRef.current.get(clusterKey) ?? 0) + 1;
+      orderSeqRef.current.set(clusterKey, seq);
+
+      const timer = window.setTimeout(() => {
+        orderTimersRef.current.delete(clusterKey);
+        void (async () => {
+          try {
+            const saved = await client.reorderCluster(tripId, clusterKey, uniqueIds);
+            if (seq !== orderSeqRef.current.get(clusterKey) || activeTripIdRef.current !== tripId) {
+              return;
+            }
+            orderBaselineRef.current.delete(clusterKey);
+            setTrips((current) =>
+              current.map((trip) =>
+                trip.id === tripId
+                  ? { ...trip, clusterMeta: reconcileMeta(trip.clusterMeta, saved) }
+                  : trip,
+              ),
+            );
+          } catch (caught) {
+            if (seq !== orderSeqRef.current.get(clusterKey) || activeTripIdRef.current !== tripId) {
+              return;
+            }
+            const baseline = orderBaselineRef.current.get(clusterKey);
+            orderBaselineRef.current.delete(clusterKey);
+            setTrips((current) =>
+              current.map((trip) => {
+                if (trip.id !== tripId) {
+                  return trip;
+                }
+                if (baseline) {
+                  return { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, baseline) };
+                }
+                return {
+                  ...trip,
+                  clusterMeta: trip.clusterMeta.filter((meta) => meta.clusterKey !== clusterKey),
+                };
+              }),
+            );
+            notify(describeApiError(caught), 'error');
+          }
+        })();
+      }, 300);
+
+      orderTimersRef.current.set(clusterKey, timer);
+    },
+    [activeTrip, activeTripId, client, notify],
+  );
+
+  const resetClusterOrder = useCallback(
+    async (clusterKey: string): Promise<void> => {
+      if (!activeTripId) {
+        return;
+      }
+      const tripId = activeTripId;
+      const currentMeta =
+        activeTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
+
+      const pending = orderTimersRef.current.get(clusterKey);
+      if (pending !== undefined) {
+        window.clearTimeout(pending);
+        orderTimersRef.current.delete(clusterKey);
+      }
+      const seq = (orderSeqRef.current.get(clusterKey) ?? 0) + 1;
+      orderSeqRef.current.set(clusterKey, seq);
+
+      setTrips((current) =>
+        current.map((trip) => {
+          if (trip.id !== tripId) {
+            return trip;
+          }
+          if (!currentMeta || currentMeta.customName.trim() === '') {
+            return {
+              ...trip,
+              clusterMeta: trip.clusterMeta.filter((meta) => meta.clusterKey !== clusterKey),
+            };
+          }
+          return {
+            ...trip,
+            clusterMeta: mergeMeta(trip.clusterMeta, {
+              clusterKey,
+              customName: currentMeta.customName,
+              customOrder: [],
+            }),
+          };
+        }),
+      );
+
+      try {
+        const saved = await client.reorderCluster(tripId, clusterKey, []);
+        if (seq === orderSeqRef.current.get(clusterKey) && activeTripIdRef.current === tripId) {
+          orderBaselineRef.current.delete(clusterKey);
+          setTrips((current) =>
+            current.map((trip) =>
+              trip.id === tripId
+                ? { ...trip, clusterMeta: reconcileMeta(trip.clusterMeta, saved) }
+                : trip,
+            ),
+          );
+        }
+        notify(i18n.t('toasts.orderReset'), 'success');
+      } catch (caught) {
+        if (seq === orderSeqRef.current.get(clusterKey) && activeTripIdRef.current === tripId) {
+          const rollbackMeta = orderBaselineRef.current.has(clusterKey)
+            ? (orderBaselineRef.current.get(clusterKey) ?? null)
+            : currentMeta;
+          orderBaselineRef.current.delete(clusterKey);
+          setTrips((current) =>
+            current.map((trip) => {
+              if (trip.id !== tripId) {
+                return trip;
+              }
+              if (rollbackMeta) {
+                return { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, rollbackMeta) };
+              }
+              return {
+                ...trip,
+                clusterMeta: trip.clusterMeta.filter((meta) => meta.clusterKey !== clusterKey),
+              };
+            }),
+          );
+        }
+        notify(describeApiError(caught), 'error');
+      }
+    },
+    [activeTrip, activeTripId, client, notify],
   );
 
   /* ------------------------------------------------------------------ base */
@@ -964,8 +1200,15 @@ export function useTripPlanner(): TripPlanner {
   );
 
   const orderedSpots = useCallback(
-    (cluster: Cluster): Spot[] => orderRouteNearestNeighbor(spotsOfCluster(cluster), base).spots,
-    [base, spotsOfCluster],
+    (cluster: Cluster): Spot[] =>
+      orderClusterSpots(spotsOfCluster(cluster), base, customOrderOf(cluster.key)).spots,
+    [base, customOrderOf, spotsOfCluster],
+  );
+
+  const hasCustomOrder = useCallback(
+    (cluster: Cluster): boolean =>
+      hasActiveCustomOrder(cluster.spotIds, customOrderOf(cluster.key)),
+    [customOrderOf],
   );
 
   const googleMapsFor = useCallback(
@@ -1021,6 +1264,9 @@ export function useTripPlanner(): TripPlanner {
     toggleVisited,
     moveSpotToCluster,
     renameCluster,
+    hasCustomOrder,
+    reorderCluster,
+    resetClusterOrder,
     updateBase,
     clearManualClusters,
     exportTrip,

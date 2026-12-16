@@ -1,17 +1,20 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
-import { ClusteringAlgorithm } from '@travel-planner/shared';
+import { ClusteringAlgorithm, MessageCode } from '@travel-planner/shared';
 
 export class ClusterKeyParamDto {
   @IsString()
@@ -25,6 +28,13 @@ export class RenameClusterDto {
   @MinLength(1)
   @MaxLength(120)
   customName!: string;
+}
+
+export class ReorderClusterDto {
+  @IsArray({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @ArrayMaxSize(100, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @IsUUID(undefined, { each: true, message: MessageCode.VALIDATION_INVALID_INPUT })
+  spotIds!: string[];
 }
 
 export class ComputeClustersDto {

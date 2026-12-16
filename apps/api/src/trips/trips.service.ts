@@ -287,7 +287,7 @@ export class TripsService {
       }
 
       const uniqueMeta = new Map(
-        clusterMeta.map((entry) => [entry.clusterKey.trim(), entry.customName.trim()]),
+        clusterMeta.map((entry) => [entry.clusterKey.trim(), entry.customName?.trim() ?? '']),
       );
       if (uniqueMeta.size > 0) {
         await tx.clusterMeta.createMany({

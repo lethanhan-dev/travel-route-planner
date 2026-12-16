@@ -377,6 +377,7 @@ describe('Travel Route Planner API (e2e)', () => {
     expect(renameRes.body).toEqual({
       clusterKey: 'cluster-1',
       customName: 'Trung tâm (Ngày 1)',
+      customOrder: [],
     });
 
     // Compute clusters with OSRM fallback to Haversine
@@ -472,6 +473,81 @@ describe('Travel Route Planner API (e2e)', () => {
     expect((renameRes.body as { message: string }).message).toBe(
       MessageCode.TRIP_DUPLICATE_TITLE,
     );
+  });
+
+  it('reorders cluster spots, reloads, resets, and preserves order on rename', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        title: 'Trip đổi thứ tự',
+        spots: [
+          { name: 'A', lat: 11.94, lng: 108.44 },
+          { name: 'B', lat: 11.95, lng: 108.45 },
+          { name: 'C', lat: 11.96, lng: 108.46 },
+        ],
+      })
+      .expect(201);
+    const trip = createRes.body as { id: string; spots: Array<{ id: string }> };
+    const [s1, s2, s3] = trip.spots.map((spot) => spot.id);
+
+    const orderRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ spotIds: [s3, s1, s2, s3] })
+      .expect(200);
+    expect(orderRes.body).toEqual({
+      clusterKey: 'cluster-1',
+      customName: '',
+      customOrder: [s3, s1, s2],
+    });
+
+    const reload = await request(app.getHttpServer())
+      .get(`/trips/${trip.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    const meta = (reload.body as {
+      clusterMeta: Array<{ clusterKey: string; customOrder: string[] }>;
+    }).clusterMeta;
+    expect(meta.find((entry) => entry.clusterKey === 'cluster-1')?.customOrder).toEqual([
+      s3,
+      s1,
+      s2,
+    ]);
+
+    const renameRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ customName: 'Ngày 1' })
+      .expect(200);
+    expect(renameRes.body).toEqual({
+      clusterKey: 'cluster-1',
+      customName: 'Ngày 1',
+      customOrder: [s3, s1, s2],
+    });
+
+    const resetRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ spotIds: [] })
+      .expect(200);
+    expect(resetRes.body).toEqual({
+      clusterKey: 'cluster-1',
+      customName: 'Ngày 1',
+      customOrder: [],
+    });
+
+    await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ spotIds: [s1, s2] })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ spotIds: [s1, '00000000-0000-0000-0000-000000000000'] })
+      .expect(404);
   });
 
   it('blocks SSRF URLs on POST /geo/resolve-link', async () => {

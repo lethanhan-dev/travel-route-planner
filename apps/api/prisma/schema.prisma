@@ -98,12 +98,13 @@ model Spot {
 }
 
 model ClusterMeta {
-  id         String   @id @default(uuid()) @db.Uuid
-  tripId     String   @db.Uuid
-  clusterKey String
-  customName String
-  createdAt  DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  id          String   @id @default(uuid()) @db.Uuid
+  tripId      String   @db.Uuid
+  clusterKey  String
+  customName  String   @default("")
+  customOrder String[] @default([])
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 

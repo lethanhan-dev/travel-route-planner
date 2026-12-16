@@ -171,10 +171,10 @@ export class ClusterMetaInputDto {
   @MaxLength(60)
   clusterKey!: string;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(120)
-  customName!: string;
+  customName?: string;
 }
 
 export class ImportTripPayloadDto {
