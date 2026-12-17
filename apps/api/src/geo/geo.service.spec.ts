@@ -364,7 +364,7 @@ describe('PoiService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[0]?.[0]).toContain('photon.komoot.io/reverse');
     expect(fetchMock.mock.calls[1]?.[0]).toContain('overpass-api.de');
-    expect(fetchMock.mock.calls[2]?.[0]).toContain('overpass.kumi.systems');
+    expect(fetchMock.mock.calls[2]?.[0]).toContain('overpass.private.coffee');
   });
 
   it('throws 503 GEO_POI_UNAVAILABLE when Photon and all mirrors fail', async () => {
@@ -373,6 +373,26 @@ describe('PoiService', () => {
       .mockRejectedValueOnce(new Error('photon down'))
       .mockRejectedValueOnce(new Error('overpass 1 down'))
       .mockRejectedValueOnce(new Error('overpass 2 down'));
+    const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const error = await service.listPois(VALID_BBOX).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect((error as ServiceUnavailableException).message).toBe(MessageCode.GEO_POI_UNAVAILABLE);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('treats an Overpass HTML/XML error page (200) as a failed mirror', async () => {
+    const htmlError = (): Response =>
+      new Response('<html><body>Database error</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('photon down'))
+      .mockResolvedValueOnce(htmlError())
+      .mockResolvedValueOnce(htmlError());
     const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
 
     const error = await service.listPois(VALID_BBOX).catch((caught: unknown) => caught);
