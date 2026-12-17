@@ -48,7 +48,7 @@ import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/c
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format';
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
-import { clampPoiBbox, filterExistingPois, findNearestCluster, type PoiBounds } from '../lib/poi';
+import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallback, type PoiBounds } from '../lib/poi';
 import { Segmented } from './common';
 
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -615,16 +615,20 @@ export function MapView({
     setPoiError(null);
     const timer = window.setTimeout(() => {
       const clamped = clampPoiBbox(poiViewport.bounds);
-      void planner.client
-        .listPois(
-          {
-            south: clamped.south,
-            west: clamped.west,
-            north: clamped.north,
-            east: clamped.east,
-          },
-          controller.signal,
-        )
+      void loadPoisWithFallback(
+        clamped,
+        () =>
+          planner.client.listPois(
+            {
+              south: clamped.south,
+              west: clamped.west,
+              north: clamped.north,
+              east: clamped.east,
+            },
+            controller.signal,
+          ),
+        controller.signal,
+      )
         .then((raw) => {
           setAvailablePois(raw);
           setPoiFetched(true);

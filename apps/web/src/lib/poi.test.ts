@@ -1,12 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  MessageCode,
   OUTLIER_CLUSTER_KEY,
   SpotCategory,
   type Cluster,
   type MapPoi,
   type Spot,
 } from '@travel-planner/shared';
-import { clampPoiBbox, filterExistingPois, findNearestCluster } from './poi';
+import { ApiError } from './api';
+import {
+  clampPoiBbox,
+  fetchPhotonPoisDirect,
+  filterExistingPois,
+  findNearestCluster,
+  isBackendPoiUnavailableError,
+  loadPoisWithFallback,
+  resetPoiFallbackState,
+} from './poi';
 
 function poi(overrides: Partial<MapPoi> & { name: string; lat: number; lng: number }): MapPoi {
   return {
@@ -135,5 +145,124 @@ describe('findNearestCluster', () => {
     const result = findNearestCluster({ lat: 11.95, lng: 108.45 }, clusters, spotById);
 
     expect(result?.cluster.key).toBe('cluster-2');
+  });
+});
+
+const BOUNDS = { south: 11.93, west: 108.42, north: 11.94, east: 108.43 };
+
+function photonFeature(
+  osmId: string,
+  name: string,
+  lng: number,
+  lat: number,
+  osmKey: string,
+  osmValue: string,
+): Record<string, unknown> {
+  return {
+    geometry: { type: 'Point', coordinates: [lng, lat] },
+    properties: { osm_type: 'N', osm_id: osmId, name, osm_key: osmKey, osm_value: osmValue },
+  };
+}
+
+function directResponse(features: unknown[]): Response {
+  return new Response(JSON.stringify({ features }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function directFetch(features: unknown[]): { fetchImpl: typeof fetch; calls: ReturnType<typeof vi.fn> } {
+  const calls = vi.fn(async () => directResponse(features));
+  return { fetchImpl: calls as unknown as typeof fetch, calls };
+}
+
+describe('isBackendPoiUnavailableError', () => {
+  it('detects 503 and GEO_POI_UNAVAILABLE ApiErrors only', () => {
+    expect(isBackendPoiUnavailableError(new ApiError(503, 'boom'))).toBe(true);
+    expect(isBackendPoiUnavailableError(new ApiError(200, MessageCode.GEO_POI_UNAVAILABLE))).toBe(true);
+    expect(isBackendPoiUnavailableError(new ApiError(401, 'nope'))).toBe(false);
+    expect(isBackendPoiUnavailableError(new ApiError(400, 'nope'))).toBe(false);
+    expect(isBackendPoiUnavailableError(new Error('nope'))).toBe(false);
+  });
+});
+
+describe('fetchPhotonPoisDirect', () => {
+  it('caches the quantized bbox so a repeated call skips the network', async () => {
+    const { fetchImpl, calls } = directFetch([
+      photonFeature('1', 'Quán', 108.425, 11.935, 'amenity', 'restaurant'),
+    ]);
+
+    const first = await fetchPhotonPoisDirect(BOUNDS, undefined, 60, fetchImpl);
+    const second = await fetchPhotonPoisDirect(BOUNDS, undefined, 60, fetchImpl);
+
+    expect(first).toEqual(second);
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('loadPoisWithFallback', () => {
+  beforeEach(() => {
+    resetPoiFallbackState();
+  });
+
+  it('returns backend POIs without calling direct Photon', async () => {
+    const backendPois: MapPoi[] = [poi({ name: 'A', lat: 11.935, lng: 108.425 })];
+    const backend = vi.fn().mockResolvedValue(backendPois);
+    const { fetchImpl, calls } = directFetch([]);
+
+    const result = await loadPoisWithFallback(BOUNDS, backend, undefined, 60, fetchImpl);
+
+    expect(result).toEqual(backendPois);
+    expect(backend).toHaveBeenCalledTimes(1);
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it('falls back to direct Photon, caches the bbox, and cools down the backend', async () => {
+    const backend = vi.fn().mockRejectedValue(new ApiError(503, MessageCode.GEO_POI_UNAVAILABLE));
+    const { fetchImpl, calls } = directFetch([
+      photonFeature('1', 'Quán', 108.425, 11.935, 'amenity', 'restaurant'),
+    ]);
+
+    const first = await loadPoisWithFallback(BOUNDS, backend, undefined, 60, fetchImpl);
+    expect(first).toHaveLength(1);
+
+    const second = await loadPoisWithFallback(BOUNDS, backend, undefined, 60, fetchImpl);
+    expect(second).toEqual(first);
+
+    expect(backend).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows a 401 or 400 without triggering Photon fallback', async () => {
+    const unauthorized = vi.fn().mockRejectedValue(new ApiError(401, MessageCode.HTTP_UNAUTHORIZED));
+    const { fetchImpl, calls } = directFetch([]);
+
+    await expect(
+      loadPoisWithFallback(BOUNDS, unauthorized, undefined, 60, fetchImpl),
+    ).rejects.toMatchObject({ status: 401 });
+
+    const badRequest = vi.fn().mockRejectedValue(new ApiError(400, MessageCode.HTTP_BAD_REQUEST));
+    await expect(
+      loadPoisWithFallback(BOUNDS, badRequest, undefined, 60, fetchImpl),
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(calls).not.toHaveBeenCalled();
+  });
+
+  it('rethrows the original 503 when direct Photon also fails', async () => {
+    const backendError = new ApiError(503, MessageCode.GEO_POI_UNAVAILABLE);
+    const backend = vi.fn().mockRejectedValue(backendError);
+    const fetchImpl = vi.fn(async () => {
+      throw new Error('photon down');
+    }) as unknown as typeof fetch;
+
+    const error = await loadPoisWithFallback(BOUNDS, backend, undefined, 60, fetchImpl).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBe(backendError);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(503);
+    expect((error as ApiError).message).toBe(MessageCode.GEO_POI_UNAVAILABLE);
   });
 });

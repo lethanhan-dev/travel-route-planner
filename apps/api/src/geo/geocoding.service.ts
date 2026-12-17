@@ -8,7 +8,7 @@ const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
 const SEARCH_TTL_MS = 5 * 60 * 1000;
 const SEARCH_TIMEOUT_MS = 5_000;
 const DEFAULT_LIMIT = 8;
-const USER_AGENT = 'travel-route-planner/0.1 (+https://localhost)';
+const USER_AGENT = 'TravelRoutePlanner/1.0 (+https://github.com/lethanhan-dev/travel-route-planner)';
 
 /** Vietnam bounding box: west, south, east, north. */
 const VN_BBOX = { minLng: 102.14, minLat: 8.18, maxLng: 109.47, maxLat: 23.39 };
@@ -186,5 +186,38 @@ export class GeocodingService {
 }
 
 function describe(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const cause = error.cause;
+  if (cause === undefined || cause === null) {
+    return error.message;
+  }
+  if (cause instanceof Error) {
+    const code = (cause as Error & { code?: unknown }).code;
+    const parts: string[] = [];
+    if (typeof code === 'string' && code.length > 0) {
+      parts.push(`code=${code}`);
+    }
+    if (cause.message.length > 0) {
+      parts.push(cause.message);
+    }
+    return parts.length > 0 ? `${error.message} (cause: ${parts.join(', ')})` : error.message;
+  }
+  if (typeof cause === 'object') {
+    const record = cause as Record<string, unknown>;
+    const code = typeof record.code === 'string' ? record.code : null;
+    const message = typeof record.message === 'string' ? record.message : null;
+    const parts: string[] = [];
+    if (code) {
+      parts.push(`code=${code}`);
+    }
+    if (message) {
+      parts.push(`message=${message}`);
+    }
+    if (parts.length > 0) {
+      return `${error.message} (cause: ${parts.join(', ')})`;
+    }
+  }
+  return error.message;
 }
