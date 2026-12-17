@@ -119,7 +119,7 @@ describe('i18n', () => {
       enLocale.messages.AUTH_WRONG_CREDENTIALS,
     );
     expect(translateMessage(warning)).toBe(
-      'Route has 12 stops (Google Maps supports up to 10); split the cluster if needed.',
+      'This route has 12 stops (Google Maps supports up to 10); split the cluster if needed.',
     );
   });
 

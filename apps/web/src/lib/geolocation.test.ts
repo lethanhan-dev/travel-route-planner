@@ -75,4 +75,38 @@ describe('requestCurrentLocation', () => {
       code: MessageCode.GEO_LOCATION_UNAVAILABLE,
     });
   });
+
+  it('returns accuracy when the browser reports a positive number', async () => {
+    const geo = fakeGeo((success) => {
+      success({
+        coords: { latitude: 11.94, longitude: 108.44, accuracy: 42.5 },
+      } as GeolocationPosition);
+    });
+
+    await expect(requestCurrentLocation(geo)).resolves.toEqual({
+      lat: 11.94,
+      lng: 108.44,
+      accuracy: 42.5,
+    });
+  });
+
+  it('omits accuracy when it is absent', async () => {
+    const geo = fakeGeo((success) => {
+      success({
+        coords: { latitude: 11.94, longitude: 108.44 },
+      } as GeolocationPosition);
+    });
+
+    await expect(requestCurrentLocation(geo)).resolves.toEqual({ lat: 11.94, lng: 108.44 });
+  });
+
+  it('omits accuracy when it is non-positive', async () => {
+    const geo = fakeGeo((success) => {
+      success({
+        coords: { latitude: 11.94, longitude: 108.44, accuracy: 0 },
+      } as GeolocationPosition);
+    });
+
+    await expect(requestCurrentLocation(geo)).resolves.toEqual({ lat: 11.94, lng: 108.44 });
+  });
 });

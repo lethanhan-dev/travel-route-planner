@@ -1,18 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Crosshair, Loader2, MapPin, Plus, Search, X } from 'lucide-react';
+import { Check, Crosshair, Loader2, Plus, Search, X } from 'lucide-react';
 import {
   MessageCode,
+  SpotCategory,
   type GeoPoint,
   type GeoSearchResult,
   type Trip,
 } from '@travel-planner/shared';
 import type { ApiClient, CreateTripPayload } from '../lib/api';
 import { describeApiError } from '../lib/api';
+import { mergeStagedSpots } from '../lib/batchSpots';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
-import { TripSpotsEditor, useGeoLookup, type StagedTripSpot } from './TripSpotsEditor';
+import { SearchDropdown } from './SearchDropdown';
+import {
+  TripSpotsEditor,
+  nextStagedSpotKey,
+  useGeoLookup,
+  type StagedTripSpot,
+} from './TripSpotsEditor';
+import type { PickedMapLocation } from '../App';
 
 export interface CreateTripModalProps {
   open: boolean;
@@ -21,6 +30,10 @@ export interface CreateTripModalProps {
   onCreate: (payload: CreateTripPayload) => Promise<Trip>;
   onCreated?: (trip: Trip) => void;
   layout?: 'desktop' | 'mobile';
+  minimized?: boolean;
+  pickedLocation?: PickedMapLocation | null;
+  onPickBaseOnMap?: (query: string) => void;
+  onPickSpotOnMap?: (query: string) => void;
 }
 
 export function CreateTripModal({
@@ -30,6 +43,10 @@ export function CreateTripModal({
   onCreate,
   onCreated,
   layout = 'desktop',
+  minimized = false,
+  pickedLocation = null,
+  onPickBaseOnMap,
+  onPickSpotOnMap,
 }: CreateTripModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
@@ -40,6 +57,7 @@ export function CreateTripModal({
   const [baseQuery, setBaseQuery] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastPickSeqRef = useRef(0);
 
   const reportError = useMemo(() => (message: string) => setError(message), []);
 
@@ -57,6 +75,34 @@ export function CreateTripModal({
     setError(null);
     setSubmitting(false);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !pickedLocation) {
+      return;
+    }
+    if (pickedLocation.seq === lastPickSeqRef.current) {
+      return;
+    }
+    lastPickSeqRef.current = pickedLocation.seq;
+    if (pickedLocation.target.endsWith('Base')) {
+      setBasePoint(pickedLocation.point);
+      setBaseName(
+        (current) =>
+          current.trim() || pickedLocation.initialName || t('mapPicker.defaultPickedName'),
+      );
+      setBaseQuery('');
+      baseLookup.clearResults();
+    } else {
+      const staged: StagedTripSpot = {
+        key: nextStagedSpotKey(),
+        name: pickedLocation.initialName || t('mapPicker.defaultPickedName'),
+        lat: pickedLocation.point.lat,
+        lng: pickedLocation.point.lng,
+        category: SpotCategory.LANDMARK,
+      };
+      setSpots((current) => mergeStagedSpots(current, [staged]).spots);
+    }
+  }, [open, pickedLocation, baseLookup, t]);
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -136,6 +182,7 @@ export function CreateTripModal({
       description={t('createTrip.description')}
       onClose={onClose}
       widthClass={sheet ? 'max-w-lg' : 'max-w-xl'}
+      minimized={minimized}
       footer={
         <>
           <button
@@ -235,29 +282,17 @@ export function CreateTripModal({
             </label>
           </div>
 
-          {baseLookup.results.length > 0 ? (
-            <ul className="max-h-32 space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 thin-scrollbar">
-              {baseLookup.results.map((result, index) => (
-                <li key={`${result.lat}-${result.lng}-${index}`}>
-                  <button
-                    type="button"
-                    onClick={() => pickBase(result)}
-                    className="flex w-full items-start gap-1.5 rounded-lg px-2 py-1 text-left transition hover:bg-slate-50"
-                  >
-                    <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-brand-600" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[11.5px] font-semibold text-slate-800">
-                        {result.name}
-                      </span>
-                      <span className="block truncate text-[10.5px] text-slate-400">
-                        {result.displayName}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <SearchDropdown
+            inline
+            results={baseLookup.results}
+            query={baseQuery}
+            settled={!baseLookup.busy && baseLookup.settledQuery === baseQuery.trim()}
+            base={basePoint}
+            onSelect={pickBase}
+            onPickOnMap={onPickBaseOnMap}
+            onPasteQuery={(text) => setBaseQuery(text)}
+            onClipboardError={setError}
+          />
         </div>
 
         {/* --------------------------------------------------------- spots */}
@@ -266,6 +301,7 @@ export function CreateTripModal({
           onChange={setSpots}
           client={client}
           basePoint={basePoint}
+          onPickOnMap={onPickSpotOnMap}
         />
 
         {error ? (

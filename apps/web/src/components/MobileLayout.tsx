@@ -38,6 +38,7 @@ import { formatDuration, formatKm, initialsOf, visitedCounter } from '../lib/for
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { AccountModal } from './AccountModal';
+import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard, SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
 import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
@@ -86,6 +87,7 @@ export function MobileLayout({
   const [locating, setLocating] = useState(false);
   const [baseOpen, setBaseOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [listView, setListView] = useState<'clusters' | 'all'>('clusters');
   const baseTouchedRef = useRef(false);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -512,6 +514,7 @@ export function MobileLayout({
               onPick={handlers.onCreateSpotFromPick}
               onCreate={handlers.onCreateSpot}
               onError={(message) => planner.notify(message, 'error')}
+              onPickOnMap={handlers.onStartMapPickFromOmnibox}
             />
           </div>
 
@@ -575,32 +578,55 @@ export function MobileLayout({
             />
           ) : (
             <div className="pb-4">
-              <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                <p className="text-xs font-semibold text-slate-700">
-                  {t('sidebar.clustersHeading')}
-                </p>
-                <p className="text-xs font-medium tabular-nums text-slate-500">
-                  {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                {clusters.map((cluster, index) => (
-                  <ClusterCard
-                    key={cluster.key}
+              <Segmented<'clusters' | 'all'>
+                ariaLabel={t('spotsList.viewModeAria')}
+                size="sm"
+                value={listView}
+                onChange={setListView}
+                options={[
+                  { value: 'clusters', label: t('spotsList.byClusterTab', { count: clusters.length }) },
+                  { value: 'all', label: t('spotsList.allSpotsTab', { count: planner.visibleSpots.length }) },
+                ]}
+              />
+              {listView === 'clusters' ? (
+                <>
+                  <div className="mt-1.5 mb-1.5 flex items-center justify-between gap-2 px-0.5">
+                    <p className="text-xs font-semibold text-slate-700">
+                      {t('sidebar.clustersHeading')}
+                    </p>
+                    <p className="text-xs font-medium tabular-nums text-slate-500">
+                      {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    {clusters.map((cluster, index) => (
+                      <ClusterCard
+                        key={cluster.key}
+                        planner={planner}
+                        cluster={cluster}
+                        variant="mobile"
+                        defaultOpen={index === 0}
+                        highlightedClusterKey={highlightedClusterKey}
+                        recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
+                        recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
+                        onEditSpot={handlers.onEditSpot}
+                        onOpenMaps={handlers.onOpenMaps}
+                        onFocusCluster={handlers.onFocusCluster}
+                        onFocusSpot={handlers.onFocusSpot}
+                      />
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="mt-1.5">
+                  <AllSpotsList
                     planner={planner}
-                    cluster={cluster}
                     variant="mobile"
-                    defaultOpen={index === 0}
-                    highlightedClusterKey={highlightedClusterKey}
-                    recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
-                    recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
                     onEditSpot={handlers.onEditSpot}
-                    onOpenMaps={handlers.onOpenMaps}
-                    onFocusCluster={handlers.onFocusCluster}
                     onFocusSpot={handlers.onFocusSpot}
                   />
-                ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>

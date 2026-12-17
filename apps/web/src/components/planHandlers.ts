@@ -17,6 +17,8 @@ export interface PlannerHandlers {
   onOpenCreateTrip: () => void;
   /** Opens the trip metadata modal (title / description / starting point). */
   onEditTrip: (trip: Trip) => void;
+  /** Starts a map pick session seeded from the omnibox search query. */
+  onStartMapPickFromOmnibox?: (initialName?: string) => void;
 }
 
 /** Opens a Google Maps URL, surfacing waypoint warnings through the toast. */

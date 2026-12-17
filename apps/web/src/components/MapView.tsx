@@ -19,6 +19,9 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Home,
+  Loader2,
+  LocateFixed,
   Maximize2,
   Minus,
   Pencil,
@@ -28,6 +31,7 @@ import {
 import {
   ClusteringAlgorithm,
   CORE_CLUSTER_KEY,
+  MessageCode,
   OUTLIER_CLUSTER_KEY,
   POI_MIN_ZOOM,
   SpotCategory,
@@ -35,6 +39,7 @@ import {
   circularMeanBearingDeg,
   destinationPoint,
   haversineKm,
+  roundTo,
   type Cluster,
   type GeoPoint,
   type MapPoi,
@@ -42,11 +47,12 @@ import {
   type Spot,
 } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
-import { i18n } from '../i18n';
+import { i18n, translateMessage } from '../i18n';
 import { describeApiError } from '../lib/api';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format';
+import { GeolocationError, requestCurrentLocation, type UserLocation } from '../lib/geolocation';
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallback, type PoiBounds } from '../lib/poi';
 import { Segmented } from './common';
@@ -169,12 +175,48 @@ function buildSpotIcon(order: number, color: string, visited: boolean): L.DivIco
   });
 }
 
+/** Pulsing sky-blue dot marking the user's current GPS position. */
+function buildGpsIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'map-pin',
+    html: '<div class="map-pin__gps"></div>',
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+    popupAnchor: [0, -8],
+  });
+}
+
+/** Teal draft pin used while picking a location on the map. */
+function buildDraftPickIcon(): L.DivIcon {
+  return L.divIcon({
+    className: 'map-pin',
+    html: '<div class="map-pin__draft"></div>',
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -15],
+  });
+}
+
 /* ------------------------------------------------------------ map plumbing */
 
 /** Clicking empty canvas clears the focused/highlighted cluster. */
-function MapCanvasClickHandler({ onClearFocus }: { onClearFocus?: () => void }): null {
+function MapCanvasClickHandler({
+  pickMode,
+  onClearFocus,
+  onDraftPick,
+  onQuickAddAtPoint,
+}: {
+  pickMode: 'spot' | 'base' | null;
+  onClearFocus?: () => void;
+  onDraftPick?: (point: GeoPoint) => void;
+  onQuickAddAtPoint?: (point: GeoPoint) => void;
+}): null {
   useMapEvents({
     click(event) {
+      if (pickMode) {
+        onDraftPick?.({ lat: roundTo(event.latlng.lat, 6), lng: roundTo(event.latlng.lng, 6) });
+        return;
+      }
       if (!onClearFocus) {
         return;
       }
@@ -183,6 +225,17 @@ function MapCanvasClickHandler({ onClearFocus }: { onClearFocus?: () => void }):
         return;
       }
       onClearFocus();
+    },
+    contextmenu(event) {
+      if (pickMode || !onQuickAddAtPoint) {
+        return;
+      }
+      const target = event.originalEvent.target as HTMLElement | null;
+      if (target?.closest('.leaflet-marker-icon, .leaflet-popup, .map-pin')) {
+        return;
+      }
+      event.originalEvent.preventDefault();
+      onQuickAddAtPoint({ lat: roundTo(event.latlng.lat, 6), lng: roundTo(event.latlng.lng, 6) });
     },
   });
   return null;
@@ -433,6 +486,14 @@ export interface MapViewProps {
   mobileClusterOpen?: boolean;
   /** Toggles the mobile clustering drawer from the map pill. */
   onToggleMobileCluster?: () => void;
+  /** Enables the interactive pin-on-map picker ('spot' or 'base'). */
+  pickMode?: 'spot' | 'base' | null;
+  /** Confirms the draft pin in picker mode. */
+  onConfirmPick?: (point: GeoPoint) => void;
+  /** Cancels the picker mode (e.g. via the Escape key). */
+  onCancelPick?: () => void;
+  /** Right-click quick add on empty canvas when the picker is inactive. */
+  onQuickAddAtPoint?: (point: GeoPoint) => void;
   className?: string;
 }
 
@@ -450,6 +511,10 @@ export function MapView({
   showMobileClusterToggle = false,
   mobileClusterOpen = false,
   onToggleMobileCluster,
+  pickMode = null,
+  onConfirmPick,
+  onCancelPick,
+  onQuickAddAtPoint,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -457,6 +522,69 @@ export function MapView({
   const [showBase, setShowBase] = useState(true);
   const markerRefs = useRef(new Map<string, L.Marker | null>());
   const mapRef = useRef<L.Map | null>(null);
+
+  /* ------------------------------------------------- gps recenter & go-to-base */
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [locatingUser, setLocatingUser] = useState(false);
+
+  /* ------------------------------------------------------- pin-on-map picker */
+  const [draftPick, setDraftPick] = useState<GeoPoint | null>(null);
+
+  useEffect(() => {
+    setDraftPick(null);
+  }, [pickMode]);
+
+  const locateMe = useCallback(() => {
+    setLocatingUser(true);
+    requestCurrentLocation()
+      .then((location) => {
+        setUserLocation(location);
+        const map = mapRef.current;
+        if (map) {
+          map.flyTo([location.lat, location.lng], Math.max(map.getZoom(), 15), {
+            duration: 0.45,
+          });
+        }
+      })
+      .catch((caught: unknown) => {
+        const code =
+          caught instanceof GeolocationError
+            ? caught.code
+            : MessageCode.GEO_LOCATION_UNAVAILABLE;
+        planner.notify(translateMessage(code), 'error');
+      })
+      .finally(() => {
+        setLocatingUser(false);
+      });
+  }, [planner.notify]);
+
+  const goToBase = useCallback(() => {
+    if (!base) {
+      return;
+    }
+    setShowBase(true);
+    const map = mapRef.current;
+    if (map) {
+      map.flyTo([base.lat, base.lng], Math.max(map.getZoom(), 15), { duration: 0.45 });
+    }
+  }, [base]);
+
+  const handleDraftPick = useCallback((point: GeoPoint) => {
+    setDraftPick(point);
+  }, []);
+
+  useEffect(() => {
+    if (!pickMode) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        onCancelPick?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pickMode, onCancelPick]);
 
   /* ------------------------------------------------------------ poi explorer */
   const [exploreEnabled, setExploreEnabled] = useState(false);
@@ -544,6 +672,18 @@ export function MapView({
   const overlayActive = isCorridor && base !== null && overlayVisible;
 
   const baseIcon = useMemo(() => buildBaseIcon(), []);
+  const gpsIcon = useMemo(() => buildGpsIcon(), []);
+  const draftPickIcon = useMemo(() => buildDraftPickIcon(), []);
+
+  const accuracyRadius = useMemo(() => {
+    if (!userLocation) {
+      return null;
+    }
+    if (typeof userLocation.accuracy !== 'number' || !Number.isFinite(userLocation.accuracy)) {
+      return null;
+    }
+    return Math.min(Math.max(userLocation.accuracy, 20), 400);
+  }, [userLocation]);
 
   const orderedByCluster = useMemo(() => {
     const map = new Map<string, Spot[]>();
@@ -810,7 +950,11 @@ export function MapView({
   }, [fitPoints, onSelectCluster, onClearFocusCluster]);
 
   return (
-    <div className={`relative h-full w-full ${className}`}>
+    <div
+      className={`relative h-full w-full ${
+        pickMode ? '[&_.leaflet-container]:cursor-crosshair!' : ''
+      } ${className}`}
+    >
       <MapContainer
         center={DEFAULT_CENTER}
         zoom={DEFAULT_ZOOM}
@@ -824,10 +968,13 @@ export function MapView({
           }}
         />
         <MapCanvasClickHandler
+          pickMode={pickMode}
           onClearFocus={() => {
             onSelectCluster?.(null);
             onClearFocusCluster?.();
           }}
+          onDraftPick={handleDraftPick}
+          onQuickAddAtPoint={onQuickAddAtPoint}
         />
         <MapViewport
           fitKey={fitKey}
@@ -954,6 +1101,44 @@ export function MapView({
               </div>
             </Popup>
           </Marker>
+        ) : null}
+
+        {userLocation ? (
+          <Circle
+            center={[userLocation.lat, userLocation.lng]}
+            radius={accuracyRadius ?? 20}
+            interactive={false}
+            pathOptions={{
+              color: '#2563EB',
+              weight: 1,
+              fillColor: '#3B82F6',
+              fillOpacity: 0.14,
+            }}
+          />
+        ) : null}
+
+        {userLocation ? (
+          <Marker position={[userLocation.lat, userLocation.lng]} icon={gpsIcon} zIndexOffset={450}>
+            <Tooltip direction="top" offset={[0, -10]} opacity={1} className="map-tooltip">
+              {t('map.youAreHere')}
+            </Tooltip>
+          </Marker>
+        ) : null}
+
+        {pickMode && draftPick ? (
+          <Marker
+            position={[draftPick.lat, draftPick.lng]}
+            icon={draftPickIcon}
+            draggable
+            zIndexOffset={1000}
+            eventHandlers={{
+              dragend: (event) => {
+                const marker = event.target as L.Marker;
+                const position = marker.getLatLng();
+                setDraftPick({ lat: roundTo(position.lat, 6), lng: roundTo(position.lng, 6) });
+              },
+            }}
+          />
         ) : null}
 
         {clusters.flatMap((cluster) => {
@@ -1250,39 +1435,112 @@ export function MapView({
           ) : null}
         </div>
 
-        <div className={`absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
+        <div className={`absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
           hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
         }`}>
-          <button
-            type="button"
-            onClick={() => mapRef.current?.zoomIn()}
-            title={t('map.zoomIn')}
-            aria-label={t('map.zoomIn')}
-            className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-          <span className="h-px bg-slate-200" />
-          <button
-            type="button"
-            onClick={() => mapRef.current?.zoomOut()}
-            title={t('map.zoomOut')}
-            aria-label={t('map.zoomOut')}
-            className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-          >
-            <Minus className="h-4 w-4" />
-          </button>
-          <span className="h-px bg-slate-200" />
-          <button
-            type="button"
-            onClick={fitAll}
-            title={t('map.fitAll')}
-            aria-label={t('map.fitAll')}
-            className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-          >
-            <Maximize2 className="h-4 w-4" />
-          </button>
+          <div className="flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+            <button
+              type="button"
+              onClick={locateMe}
+              disabled={locatingUser}
+              title={t('map.myLocation')}
+              aria-label={t('map.myLocation')}
+              className={`flex h-9 w-9 items-center justify-center transition ${
+                userLocation !== null
+                  ? 'bg-sky-100 text-sky-600'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {locatingUser ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <LocateFixed className="h-4 w-4" />
+              )}
+            </button>
+            {base ? (
+              <>
+                <span className="h-px bg-slate-200" />
+                <button
+                  type="button"
+                  onClick={goToBase}
+                  title={t('map.goToBase')}
+                  aria-label={t('map.goToBase')}
+                  className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-teal-50 hover:text-teal-700"
+                >
+                  <Home className="h-4 w-4" />
+                </button>
+              </>
+            ) : null}
+          </div>
+
+          <div className="flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomIn()}
+              title={t('map.zoomIn')}
+              aria-label={t('map.zoomIn')}
+              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <span className="h-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomOut()}
+              title={t('map.zoomOut')}
+              aria-label={t('map.zoomOut')}
+              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="h-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={fitAll}
+              title={t('map.fitAll')}
+              aria-label={t('map.fitAll')}
+              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          </div>
         </div>
+
+        {pickMode ? (
+          <div className="pointer-events-auto absolute inset-x-0 bottom-5 z-[1010] flex justify-center px-3 md:inset-x-auto md:bottom-auto md:left-1/2 md:top-4 md:-translate-x-1/2 md:px-0">
+            <div className="w-full max-w-md rounded-2xl bg-white/95 p-3 shadow-xl ring-1 ring-slate-900/10 backdrop-blur">
+              <p className="text-center text-xs font-semibold text-slate-700">
+                {pickMode === 'base' ? t('mapPicker.bannerBase') : t('mapPicker.bannerSpot')}
+              </p>
+              {draftPick ? (
+                <p className="mt-1 text-center text-[11px] font-medium tabular-nums text-slate-500">
+                  {draftPick.lat.toFixed(6)}, {draftPick.lng.toFixed(6)}
+                </p>
+              ) : null}
+              <div className="mt-2 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={draftPick === null}
+                  onClick={() => {
+                    if (draftPick) {
+                      onConfirmPick?.(draftPick);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+                >
+                  {t('mapPicker.confirm')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCancelPick?.()}
+                  className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  {t('mapPicker.cancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

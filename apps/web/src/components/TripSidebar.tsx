@@ -23,10 +23,11 @@ import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { AccountModal } from './AccountModal';
+import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard } from './ClusterCard';
 import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
-import { ConfirmModal, EmptyState, LanguageSwitcher, Spinner } from './common';
+import { ConfirmModal, EmptyState, LanguageSwitcher, Segmented, Spinner } from './common';
 import type { PlannerHandlers } from './planHandlers';
 
 export interface TripSidebarProps {
@@ -51,11 +52,13 @@ export function TripSidebar({
   const [baseOpen, setBaseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clustersExpanded, setClustersExpanded] = useState(false);
+  const [listView, setListView] = useState<'clusters' | 'all'>('clusters');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const baseTouchedRef = useRef(false);
   const lastTripIdRef = useRef<string | null>(null);
+  const listViewTripIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (planner.hasBase && !baseTouchedRef.current) {
@@ -72,6 +75,16 @@ export function TripSidebar({
     setSettingsOpen(false);
     setClustersExpanded(false);
   }, [planner.activeTripId, planner.hasBase]);
+
+  useEffect(() => {
+    if (listViewTripIdRef.current === planner.activeTripId) {
+      return;
+    }
+    listViewTripIdRef.current = planner.activeTripId;
+    if (planner.spots.length === 0) {
+      setListView('clusters');
+    }
+  }, [planner.activeTripId, planner.spots.length]);
 
   useEffect(() => {
     if (!userMenu) {
@@ -362,6 +375,7 @@ export function TripSidebar({
           onPick={handlers.onCreateSpotFromPick}
           onCreate={handlers.onCreateSpot}
           onError={(message) => planner.notify(message, 'error')}
+          onPickOnMap={handlers.onStartMapPickFromOmnibox}
         />
 
         {spots.length > 0 || categoryFilter !== 'all' ? (
@@ -444,28 +458,44 @@ export function TripSidebar({
           clustersExpanded ? 'min-h-[220px]' : ''
         }`}
       >
-        <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-          <p className="text-xs font-semibold text-slate-700">
-            {t('sidebar.clustersHeading')}
-          </p>
+        <div className="mb-1.5 space-y-1.5">
           <div className="flex items-center gap-1.5">
-            <p className="text-xs font-medium tabular-nums text-slate-500">
-              {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
-            </p>
+            <div className="min-w-0 flex-1">
+              <Segmented<'clusters' | 'all'>
+                ariaLabel={t('spotsList.viewModeAria')}
+                size="sm"
+                value={listView}
+                onChange={setListView}
+                options={[
+                  { value: 'clusters', label: t('spotsList.byClusterTab', { count: clusters.length }) },
+                  { value: 'all', label: t('spotsList.allSpotsTab', { count: planner.visibleSpots.length }) },
+                ]}
+              />
+            </div>
             <button
               type="button"
               onClick={() => setClustersExpanded((current) => !current)}
               aria-label={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
               title={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
-              className="inline-flex h-5 w-5 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
             >
               {clustersExpanded ? (
-                <Minimize2 className="h-3 w-3" />
+                <Minimize2 className="h-3.5 w-3.5" />
               ) : (
-                <Maximize2 className="h-3 w-3" />
+                <Maximize2 className="h-3.5 w-3.5" />
               )}
             </button>
           </div>
+          {listView === 'clusters' ? (
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <p className="text-xs font-semibold text-slate-700">
+                {t('sidebar.clustersHeading')}
+              </p>
+              <p className="text-xs font-medium tabular-nums text-slate-500">
+                {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
+              </p>
+            </div>
+          ) : null}
         </div>
         {planner.loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
@@ -498,6 +528,13 @@ export function TripSidebar({
               hint={t('sidebar.emptyHint')}
             />
           </div>
+        ) : listView === 'all' ? (
+          <AllSpotsList
+            planner={planner}
+            variant="desktop"
+            onEditSpot={handlers.onEditSpot}
+            onFocusSpot={handlers.onFocusSpot}
+          />
         ) : (
           <div className="space-y-1.5">
             {clusters.map((cluster, index) => (

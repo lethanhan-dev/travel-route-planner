@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, MapPin, Plus, Search, X } from 'lucide-react';
+import { Loader2, Plus, Search, X } from 'lucide-react';
 import { parseMapLink, type GeoPoint, type GeoSearchResult } from '@travel-planner/shared';
 import { describeApiError, type ApiClient } from '../lib/api';
+import { SearchDropdown } from './SearchDropdown';
 
 const SEARCH_DEBOUNCE_MS = 350;
 const MIN_QUERY_LENGTH = 2;
@@ -21,10 +22,8 @@ export interface OmniboxProps {
   onError?: (message: string) => void;
   placeholder?: string;
   className?: string;
-}
-
-function resultKey(result: GeoSearchResult, index: number): string {
-  return `${result.source}-${result.lat.toFixed(6)}-${result.lng.toFixed(6)}-${index}`;
+  /** Invoked when the user asks to pick a spot directly on the map. */
+  onPickOnMap?: (query: string) => void;
 }
 
 export function Omnibox({
@@ -35,6 +34,7 @@ export function Omnibox({
   onError,
   placeholder,
   className = '',
+  onPickOnMap,
 }: OmniboxProps): React.JSX.Element {
   const { t } = useTranslation();
   const resolvedPlaceholder = placeholder ?? t('omnibox.placeholder');
@@ -81,7 +81,7 @@ export function Omnibox({
     if (parsed.kind === 'coordinates') {
       setResults([
         {
-          name: `${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}`,
+          name: parsed.name ?? `${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}`,
           displayName: t('omnibox.pastedCoords'),
           lat: parsed.lat,
           lng: parsed.lng,
@@ -89,6 +89,7 @@ export function Omnibox({
         },
       ]);
       setSearching(false);
+      setSettledQuery(trimmed);
       return;
     }
 
@@ -96,6 +97,7 @@ export function Omnibox({
       let cancelled = false;
       setResolving(true);
       setResults([]);
+      setSettledQuery('');
       client
         .resolveLink(parsed.url)
         .then((resolved) => {
@@ -104,7 +106,7 @@ export function Omnibox({
           }
           setResults([
             {
-              name: t('omnibox.resolvedLinkName'),
+              name: resolved.name ?? t('omnibox.resolvedLinkName'),
               displayName: `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
               lat: resolved.lat,
               lng: resolved.lng,
@@ -120,6 +122,7 @@ export function Omnibox({
         .finally(() => {
           if (!cancelled) {
             setResolving(false);
+            setSettledQuery(trimmed);
           }
         });
       return () => {
@@ -130,7 +133,7 @@ export function Omnibox({
     if (/^https?:\/\//i.test(trimmed)) {
       setResults([]);
       setSearching(false);
-      setSettledQuery('');
+      setSettledQuery(trimmed);
       return;
     }
 
@@ -183,13 +186,7 @@ export function Omnibox({
 
   const busy = searching || resolving;
   const trimmedQuery = query.trim();
-  const showNoResults =
-    dropdownOpen &&
-    !busy &&
-    results.length === 0 &&
-    trimmedQuery.length >= MIN_QUERY_LENGTH &&
-    settledQuery === trimmedQuery;
-  const showDropdown = dropdownOpen && !busy && (results.length > 0 || showNoResults);
+  const showDropdown = dropdownOpen && !busy;
 
   return (
     <div ref={wrapperRef} className={`relative ${className}`}>
@@ -253,33 +250,27 @@ export function Omnibox({
       </div>
 
       {showDropdown ? (
-        results.length > 0 ? (
-          <ul className="absolute inset-x-0 top-full z-[1050] mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl thin-scrollbar">
-            {results.map((result, index) => (
-              <li key={resultKey(result, index)}>
-                <button
-                  type="button"
-                  onClick={() => choose(result)}
-                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50"
-                >
-                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-semibold text-slate-800">
-                      {result.name}
-                    </span>
-                    <span className="block truncate text-[11px] text-slate-400">
-                      {result.displayName}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="absolute inset-x-0 top-full z-[1050] mt-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-400 shadow-xl">
-            {t('omnibox.noResults')}
-          </div>
-        )
+        <SearchDropdown
+          inline={false}
+          results={results}
+          query={query}
+          settled={settledQuery === trimmedQuery}
+          base={base}
+          onSelect={choose}
+          onPickOnMap={
+            onPickOnMap
+              ? (q) => {
+                  setDropdownOpen(false);
+                  onPickOnMap(q);
+                }
+              : undefined
+          }
+          onPasteQuery={(text) => {
+            setQuery(text);
+            setDropdownOpen(true);
+          }}
+          onClipboardError={report}
+        />
       ) : null}
     </div>
   );

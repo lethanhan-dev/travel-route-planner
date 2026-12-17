@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Loader2, MapPin, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Plus, Search, Trash2 } from 'lucide-react';
 import {
   MessageCode,
   SpotCategory,
@@ -15,6 +15,7 @@ import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { categoryColor } from '../lib/clusterColors';
 import { translateMessage } from '../i18n';
 import { Segmented, Spinner } from './common';
+import { SearchDropdown } from './SearchDropdown';
 
 /** A spot staged in the trip modal before the trip is submitted/saved. */
 export interface StagedTripSpot {
@@ -49,17 +50,20 @@ export function useGeoLookup(
 ): {
   results: GeoSearchResult[];
   busy: boolean;
+  settledQuery: string;
   clearResults: () => void;
 } {
   const { t } = useTranslation();
   const [results, setResults] = useState<GeoSearchResult[]>([]);
   const [busy, setBusy] = useState(false);
+  const [settledQuery, setSettledQuery] = useState('');
 
   useEffect(() => {
     const trimmed = query.trim();
     if (!enabled || trimmed.length < 2) {
       setResults([]);
       setBusy(false);
+      setSettledQuery('');
       return;
     }
 
@@ -67,7 +71,7 @@ export function useGeoLookup(
     if (direct.kind === 'coordinates') {
       setResults([
         {
-          name: `${direct.lat.toFixed(5)}, ${direct.lng.toFixed(5)}`,
+          name: direct.name ?? `${direct.lat.toFixed(5)}, ${direct.lng.toFixed(5)}`,
           displayName: t('omnibox.pastedCoords'),
           lat: direct.lat,
           lng: direct.lng,
@@ -75,6 +79,7 @@ export function useGeoLookup(
         },
       ]);
       setBusy(false);
+      setSettledQuery(trimmed);
       return;
     }
 
@@ -82,13 +87,14 @@ export function useGeoLookup(
       let cancelled = false;
       setBusy(true);
       setResults([]);
+      setSettledQuery('');
       client
         .resolveLink(direct.url)
         .then((resolved) => {
           if (!cancelled) {
             setResults([
               {
-                name: t('omnibox.resolvedLinkName'),
+                name: resolved.name ?? t('omnibox.resolvedLinkName'),
                 displayName: t('spotModal.resolvedCoords'),
                 lat: resolved.lat,
                 lng: resolved.lng,
@@ -105,6 +111,7 @@ export function useGeoLookup(
         .finally(() => {
           if (!cancelled) {
             setBusy(false);
+            setSettledQuery(trimmed);
           }
         });
       return () => {
@@ -115,11 +122,13 @@ export function useGeoLookup(
     if (/^https?:\/\//i.test(trimmed)) {
       setResults([]);
       setBusy(false);
+      setSettledQuery(trimmed);
       return;
     }
 
     let cancelled = false;
     setBusy(true);
+    setSettledQuery('');
     const timer = window.setTimeout(() => {
       client
         .searchGeo({ q: trimmed, lat: bias?.lat, lng: bias?.lng, limit: 5 })
@@ -136,6 +145,7 @@ export function useGeoLookup(
         .finally(() => {
           if (!cancelled) {
             setBusy(false);
+            setSettledQuery(trimmed);
           }
         });
     }, SEARCH_DEBOUNCE_MS);
@@ -149,6 +159,7 @@ export function useGeoLookup(
   return {
     results,
     busy,
+    settledQuery,
     clearResults: () => setResults([]),
   };
 }
@@ -158,6 +169,8 @@ export interface TripSpotsEditorProps {
   onChange: (spots: StagedTripSpot[]) => void;
   client: ApiClient;
   basePoint: GeoPoint | null;
+  /** Invoked when the user asks to pick a spot directly on the map. */
+  onPickOnMap?: (query: string) => void;
 }
 
 /**
@@ -169,6 +182,7 @@ export function TripSpotsEditor({
   onChange,
   client,
   basePoint,
+  onPickOnMap,
 }: TripSpotsEditorProps): React.JSX.Element {
   const { t } = useTranslation();
   const [mode, setMode] = useState<'single' | 'batch'>('single');
@@ -189,7 +203,9 @@ export function TripSpotsEditor({
 
   const resolveShortlink = useMemo(
     () => (url: string) =>
-      client.resolveLink(url).then((resolved) => ({ lat: resolved.lat, lng: resolved.lng })),
+      client
+        .resolveLink(url)
+        .then((resolved) => ({ lat: resolved.lat, lng: resolved.lng, name: resolved.name ?? null })),
     [client],
   );
 
@@ -366,29 +382,25 @@ export function TripSpotsEditor({
             </button>
           </div>
 
-          {lookup.results.length > 0 ? (
-            <ul className="mt-1 max-h-36 space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm thin-scrollbar">
-              {lookup.results.map((result, index) => (
-                <li key={`${result.lat}-${result.lng}-${index}`}>
-                  <button
-                    type="button"
-                    onClick={() => pickSingleSpot(result)}
-                    className="flex w-full items-start gap-1.5 rounded-lg px-2 py-1 text-left transition hover:bg-slate-50"
-                  >
-                    <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-brand-600" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[11.5px] font-semibold text-slate-800">
-                        {result.name}
-                      </span>
-                      <span className="block truncate text-[10.5px] text-slate-400">
-                        {result.displayName}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <SearchDropdown
+            inline
+            results={lookup.results}
+            query={query}
+            settled={!lookup.busy && lookup.settledQuery === query.trim()}
+            base={basePoint}
+            onSelect={pickSingleSpot}
+            onPickOnMap={
+              onPickOnMap
+                ? (q) => {
+                    setQuery('');
+                    lookup.clearResults();
+                    onPickOnMap(q);
+                  }
+                : undefined
+            }
+            onPasteQuery={(text) => setQuery(text)}
+            onClipboardError={setError}
+          />
         </div>
       ) : (
         <div className="space-y-2">

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mergeStagedSpots, parseBatchSpots } from './batchSpots';
+import { findDuplicateSpot, mergeStagedSpots, parseBatchSpots } from './batchSpots';
 
 interface StagedSpot {
   id?: string;
@@ -113,6 +113,41 @@ describe('parseBatchSpots', () => {
     ]);
     expect(result.unresolved.map((entry) => entry.line)).toEqual([2, 3]);
   });
+
+  it('adopts the place name from a full Google Maps /maps/place/ URL', async () => {
+    const result = await parseBatchSpots(
+      'https://www.google.com/maps/place/Ch%E1%BB%A3+%C4%90%C3%A0+L%E1%BA%A1t/@11.9428,108.4374,15z',
+    );
+
+    expect(result.resolved).toEqual([
+      { line: 1, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374 },
+    ]);
+    expect(result.unresolved).toHaveLength(0);
+  });
+
+  it('adopts the resolved name from a shortlink resolver', async () => {
+    const resolveShortlink = vi.fn(async () => ({
+      lat: 11.9,
+      lng: 108.4,
+      name: 'Hồ Tuyền Lâm',
+    }));
+
+    const result = await parseBatchSpots('https://maps.app.goo.gl/abc', { resolveShortlink });
+
+    expect(result.resolved).toEqual([
+      { line: 1, name: 'Hồ Tuyền Lâm', lat: 11.9, lng: 108.4 },
+    ]);
+  });
+
+  it('keeps the fallback name when the shortlink resolver returns no name', async () => {
+    const resolveShortlink = vi.fn(async () => ({ lat: 11.9, lng: 108.4 }));
+
+    const result = await parseBatchSpots('https://maps.app.goo.gl/abc', { resolveShortlink });
+
+    expect(result.resolved).toEqual([
+      { line: 1, name: 'Spot 1', lat: 11.9, lng: 108.4 },
+    ]);
+  });
 });
 
 describe('mergeStagedSpots', () => {
@@ -203,5 +238,39 @@ describe('mergeStagedSpots', () => {
     const result = mergeStagedSpots(existing, [], 100);
 
     expect(result.spots).toHaveLength(100);
+  });
+});
+
+describe('findDuplicateSpot', () => {
+  it('matches by normalized name ignoring case and extra spaces', () => {
+    const existing = [spot('  Chợ Đà   Lạt ', 11.94, 108.43)];
+
+    const result = findDuplicateSpot(existing, { name: 'chợ đà lạt', lat: 12.0, lng: 109.0 });
+
+    expect(result).toBe(existing[0]);
+  });
+
+  it('matches by <= 30m proximity even with a different name', () => {
+    const existing = [spot('Điểm A', 11.9404, 108.4419)];
+
+    const result = findDuplicateSpot(existing, { name: 'Điểm B', lat: 11.9406, lng: 108.4419 });
+
+    expect(result).toBe(existing[0]);
+  });
+
+  it('ignores an empty candidate name when coordinates are far apart', () => {
+    const existing = [spot('Điểm A', 11.9404, 108.4419)];
+
+    const result = findDuplicateSpot(existing, { name: '   ', lat: 12.9, lng: 109.9 });
+
+    expect(result).toBeNull();
+  });
+
+  it('returns null when name and coordinates are distinct', () => {
+    const existing = [spot('Điểm A', 11.9404, 108.4419)];
+
+    const result = findDuplicateSpot(existing, { name: 'Điểm B', lat: 12.9, lng: 109.9 });
+
+    expect(result).toBeNull();
   });
 });

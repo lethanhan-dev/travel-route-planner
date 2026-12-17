@@ -172,7 +172,9 @@ export interface GeoSearchResult {
   lat: number;
   lng: number;
   category?: string | null;
-  source: 'photon' | 'nominatim';
+  /** Concise city/province label such as `"TP.HCM"`, `"Hà Nội"`, `"Lâm Đồng"`. */
+  region?: string | null;
+  source: 'goong' | 'photon' | 'nominatim';
 }
 
 export const POI_MAX_BBOX_SPAN_DEG = 0.15;
@@ -194,6 +196,7 @@ export interface ResolvedMapLink {
   lng: number;
   source: 'google-maps';
   resolvedFrom: string;
+  name?: string | null;
 }
 
 export interface TripExport {
@@ -203,7 +206,13 @@ export interface TripExport {
 }
 
 export type MapLinkParserResult =
-  | { kind: 'coordinates'; lat: number; lng: number; strategy: MapLinkStrategy }
+  | {
+      kind: 'coordinates';
+      lat: number;
+      lng: number;
+      strategy: MapLinkStrategy;
+      name?: string | null;
+    }
   | { kind: 'shortlink'; url: string }
   | { kind: 'unsupported'; reason: MessageCode };
 
