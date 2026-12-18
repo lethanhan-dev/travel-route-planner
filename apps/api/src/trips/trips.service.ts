@@ -7,6 +7,7 @@ import {
   type Trip,
   type TripExport,
 } from '@travel-planner/shared';
+import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import {
@@ -285,32 +286,53 @@ export class TripsService {
         },
       });
 
+      const idMap = new Map<string, string>();
+      const createdSpotIds = new Set<string>();
       if (spots.length > 0) {
         await tx.spot.createMany({
-          data: spots.map((spot, index) => ({
-            tripId: trip.id,
-            name: spot.name.trim(),
-            lat: spot.lat,
-            lng: spot.lng,
-            category: spot.category ?? 'other',
-            notes: spot.notes?.trim() || null,
-            openingHours: spot.openingHours?.trim() || null,
-            visited: spot.visited ?? false,
-            manualClusterId: spot.manualClusterId?.trim() || null,
-            sortOrder: spot.sortOrder ?? index,
-          })),
+          data: spots.map((spot, index) => {
+            const id = randomUUID();
+            createdSpotIds.add(id);
+            const clientId = spot.clientId?.trim();
+            if (clientId) {
+              idMap.set(clientId, id);
+            }
+            return {
+              id,
+              tripId: trip.id,
+              name: spot.name.trim(),
+              lat: spot.lat,
+              lng: spot.lng,
+              category: spot.category ?? 'other',
+              notes: spot.notes?.trim() || null,
+              openingHours: spot.openingHours?.trim() || null,
+              visited: spot.visited ?? false,
+              manualClusterId: spot.manualClusterId?.trim() || null,
+              sortOrder: spot.sortOrder ?? index,
+            };
+          }),
         });
       }
 
-      const uniqueMeta = new Map(
-        clusterMeta.map((entry) => [entry.clusterKey.trim(), entry.customName?.trim() ?? '']),
-      );
+      const uniqueMeta = new Map<string, { customName: string; customOrder: string[] }>();
+      for (const entry of clusterMeta) {
+        const remappedOrder = (entry.customOrder ?? [])
+          .map((value) => remapOrderId(value.trim(), idMap, createdSpotIds))
+          .filter((mapped): mapped is string => mapped !== undefined)
+          .filter((id, index, ids) => ids.indexOf(id) === index);
+        const customName = entry.customName?.trim() ?? '';
+        if (customName.length > 0 || remappedOrder.length > 0) {
+          uniqueMeta.set(entry.clusterKey.trim(), { customName, customOrder: remappedOrder });
+        }
+      }
+
       if (uniqueMeta.size > 0) {
         await tx.clusterMeta.createMany({
-          data: [...uniqueMeta.entries()].map(([clusterKey, customName]) => ({
+          data: [...uniqueMeta.entries()].map(([clusterKey, meta]) => ({
             tripId: trip.id,
             clusterKey,
-            customName,
+            customName: meta.customName,
+            customOrder: meta.customOrder,
           })),
         });
       }
@@ -374,6 +396,14 @@ export class TripsService {
     }
     return trip;
   }
+}
+
+function remapOrderId(
+  value: string,
+  idMap: ReadonlyMap<string, string>,
+  createdSpotIds: ReadonlySet<string>,
+): string | undefined {
+  return idMap.get(value) ?? (createdSpotIds.has(value) ? value : undefined);
 }
 
 function settingsPatch(settings?: TripSettingsDto): Record<string, unknown> {

@@ -28,6 +28,7 @@ import { describeApiError, type ApiClient, type CreateTripPayload, type SpotPayl
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
 import { filterSpotsByCategory } from '../lib/categories';
 import { styleForClusterKey } from '../lib/clusterColors';
+import { GuestTripLimitError, createGuestClient } from '../lib/guestStore';
 
 export type RouteMode = 'osrm' | 'straight';
 
@@ -238,8 +239,23 @@ function clampSector(value: number): number {
   return Math.min(Math.max(value, MIN_SECTOR_DEG), MAX_SECTOR_DEG);
 }
 
-export function useTripPlanner(): TripPlanner {
-  const { client, status } = useAuth();
+export interface UseTripPlannerOptions {
+  onGuestLimitReached?: () => void;
+}
+
+export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner {
+  const { client: remoteClient, status, isGuest, lastMigration, clearLastMigration } = useAuth();
+
+  const onGuestLimitReachedRef = useRef(options.onGuestLimitReached);
+  onGuestLimitReachedRef.current = options.onGuestLimitReached;
+
+  const lastMigrationRef = useRef(lastMigration);
+  lastMigrationRef.current = lastMigration;
+
+  const client = useMemo(
+    () => (isGuest ? createGuestClient(remoteClient) : remoteClient),
+    [isGuest, remoteClient],
+  );
 
   const [trips, setTrips] = useState<Trip[]>([]);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
@@ -393,13 +409,37 @@ export function useTripPlanner(): TripPlanner {
   );
 
   useEffect(() => {
-    if (status !== 'authenticated') {
+    if (status !== 'authenticated' && status !== 'guest') {
       setTrips([]);
       setActiveTripId(null);
       return;
     }
-    void loadTrips();
+    const preferredId =
+      status === 'authenticated'
+        ? (lastMigrationRef.current?.firstMigratedTripId ?? null)
+        : null;
+    void loadTrips(preferredId);
   }, [status, loadTrips]);
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !lastMigration) {
+      return;
+    }
+    if (lastMigration.migratedCount > 0 && lastMigration.failedCount === 0) {
+      notify(i18n.t('guest.toastMigrated', { count: lastMigration.migratedCount }), 'success');
+    } else if (lastMigration.migratedCount > 0 && lastMigration.failedCount > 0) {
+      notify(
+        i18n.t('guest.toastMigrationPartial', {
+          migrated: lastMigration.migratedCount,
+          failed: lastMigration.failedCount,
+        }),
+        'info',
+      );
+    } else if (lastMigration.failedCount > 0) {
+      notify(i18n.t('guest.toastMigrationFailed'), 'error');
+    }
+    clearLastMigration();
+  }, [status, lastMigration, notify, clearLastMigration]);
 
   useEffect(() => {
     skipSettingsSyncRef.current = true;
@@ -443,11 +483,20 @@ export function useTripPlanner(): TripPlanner {
   );
 
   useEffect(() => {
-    if (!activeTripId) {
+    if (!activeTripId || !activeTrip) {
       return;
     }
     if (skipSettingsSyncRef.current) {
       skipSettingsSyncRef.current = false;
+      return;
+    }
+    const saved = settingsFromTrip(activeTrip);
+    if (
+      settings.algorithm === saved.algorithm &&
+      settings.epsKm === saved.epsKm &&
+      settings.sectorDeg === saved.sectorDeg &&
+      settings.coreRadiusKm === saved.coreRadiusKm
+    ) {
       return;
     }
     const tripId = activeTripId;
@@ -456,6 +505,8 @@ export function useTripPlanner(): TripPlanner {
       void persistSettings(tripId, payload);
     }, SETTINGS_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
+    // Deliberately keyed on `settings` & `activeTripId` (not `activeTrip` edits).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings, activeTripId, persistSettings]);
 
   /* ---------------------------------------------------------------- routes */
@@ -585,6 +636,10 @@ export function useTripPlanner(): TripPlanner {
         notify(i18n.t('toasts.tripCreated'), 'success');
         return created;
       } catch (caught) {
+        if (caught instanceof GuestTripLimitError) {
+          onGuestLimitReachedRef.current?.();
+          throw caught;
+        }
         notify(describeApiError(caught), 'error');
         throw caught;
       } finally {
@@ -621,6 +676,10 @@ export function useTripPlanner(): TripPlanner {
         setActiveTripId(created.id);
         notify(i18n.t('templates.toastCreated', { title: created.title }), 'success');
       } catch (caught) {
+        if (caught instanceof GuestTripLimitError) {
+          onGuestLimitReachedRef.current?.();
+          return;
+        }
         notify(describeApiError(caught), 'error');
       } finally {
         setSaving(false);
@@ -1201,6 +1260,10 @@ export function useTripPlanner(): TripPlanner {
       setActiveTripId(created.id);
       notify(i18n.t('toasts.imported'), 'success');
     } catch (caught) {
+      if (caught instanceof GuestTripLimitError) {
+        onGuestLimitReachedRef.current?.();
+        return;
+      }
       notify(describeApiError(caught), 'error');
     }
   }, [client, notify]);

@@ -19,6 +19,8 @@ export interface PlannerHandlers {
   onOpenSampleTrips: () => void;
   /** Opens the trip metadata modal (title / description / starting point). */
   onEditTrip: (trip: Trip) => void;
+  /** Opens the login/register modal (optionally for the guest trip limit). */
+  onOpenAuth: (mode?: 'login' | 'register', reason?: 'default' | 'limit') => void;
   /** Starts a map pick session seeded from the omnibox search query. */
   onStartMapPickFromOmnibox?: (initialName?: string) => void;
 }

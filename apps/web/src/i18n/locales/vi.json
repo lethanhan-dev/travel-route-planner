@@ -39,6 +39,7 @@
     "GEO_LOCATION_TIMEOUT": "Đợi lấy vị trí hơi lâu, thử lại nhé.",
     "GEO_POI_BBOX_INVALID": "Khu vực này hơi rộng. Phóng to thêm để xem địa điểm xung quanh.",
     "GEO_POI_UNAVAILABLE": "Tạm không tải được địa điểm quanh đây. Thử lại sau nhé.",
+    "GEO_RATE_LIMITED": "Bạn đang thao tác tìm kiếm/bản đồ quá nhanh, vui lòng thử lại sau giây lát.",
 
     "HTTP_BAD_REQUEST": "Thông tin chưa đúng, bạn kiểm tra lại nhé.",
     "HTTP_UNAUTHORIZED": "Phiên đăng nhập đã hết hạn.",
@@ -466,5 +467,26 @@
     "closed": "Đã đóng",
     "alwaysOpen": "Mở cả ngày",
     "readOnly": "Chỉ xem"
+  },
+  "guest": {
+    "loginButton": "Đăng nhập",
+    "loginAria": "Đăng nhập hoặc tạo tài khoản",
+    "bannerTitle": "Đang dùng chế độ Khách",
+    "bannerText": "Chuyến đi chỉ lưu tạm trên trình duyệt này.",
+    "bannerCta": "Đăng ký để lưu",
+    "bannerDismissAria": "Ẩn thông báo chế độ Khách",
+    "mobileStripText": "Chế độ Khách · Lưu tạm trên máy",
+    "mobileStripCta": "Lưu tài khoản",
+    "tryAsGuest": "Dùng thử không cần đăng nhập",
+    "continueAsGuest": "Tiếp tục dùng chế độ Khách",
+    "modalTitleLogin": "Đăng nhập tài khoản",
+    "modalTitleRegister": "Lưu chuyến đi của bạn",
+    "modalDescription": "Đồng bộ lịch trình để mở trên mọi thiết bị và không bị mất dữ liệu.",
+    "migrationNotice": "{{count}} chuyến đi sẽ được tự động lưu vào tài khoản của bạn.",
+    "limitNotice": "Chế độ Khách lưu tối đa {{limit}} chuyến đi. Đăng ký miễn phí để tạo không giới hạn nhé!",
+    "submitRegisterAndSave": "Tạo tài khoản & Lưu chuyến đi",
+    "toastMigrated": "Đã lưu {{count}} chuyến đi vào tài khoản của bạn.",
+    "toastMigrationPartial": "Đã lưu {{migrated}} chuyến đi; còn {{failed}} chuyến chưa đồng bộ được — dữ liệu vẫn giữ an toàn trên máy.",
+    "toastMigrationFailed": "Đăng nhập thành công nhưng tạm chưa đồng bộ được chuyến đi Khách — dữ liệu vẫn giữ an toàn trên máy."
   }
 }

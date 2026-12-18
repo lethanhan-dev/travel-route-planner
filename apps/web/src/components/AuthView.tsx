@@ -10,12 +10,26 @@ import {
 } from '../lib/password-strength';
 import { LanguageSwitcher } from './common';
 
-type AuthMode = 'login' | 'register';
+export type AuthMode = 'login' | 'register';
 
-export function AuthView(): React.JSX.Element {
+export interface AuthFormProps {
+  initialMode?: AuthMode;
+  mode?: AuthMode;
+  onModeChange?: (mode: AuthMode) => void;
+  submitRegisterLabel?: string;
+  onSuccess?: () => void;
+}
+
+export function AuthForm({
+  initialMode = 'login',
+  mode: controlledMode,
+  onModeChange,
+  submitRegisterLabel,
+  onSuccess,
+}: AuthFormProps): React.JSX.Element {
   const { t } = useTranslation();
   const { login, register, error, pending, clearError } = useAuth();
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [internalMode, setInternalMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -24,6 +38,7 @@ export function AuthView(): React.JSX.Element {
   const [rememberMe, setRememberMe] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const mode = controlledMode ?? internalMode;
   const strength = evaluatePasswordStrength(password);
 
   /**
@@ -45,7 +60,11 @@ export function AuthView(): React.JSX.Element {
       return;
     }
     resetFields();
-    setMode(next);
+    if (controlledMode !== undefined) {
+      onModeChange?.(next);
+    } else {
+      setInternalMode(next);
+    }
     clearError();
   };
 
@@ -56,7 +75,10 @@ export function AuthView(): React.JSX.Element {
     if (mode === 'login') {
       // Deliberately no client-side length check: the server returns the clearer
       // "wrong email or password" message for any bad credential pair.
-      await login({ email: email.trim(), password, rememberMe });
+      const ok = await login({ email: email.trim(), password, rememberMe });
+      if (ok) {
+        onSuccess?.();
+      }
       return;
     }
 
@@ -76,15 +98,158 @@ export function AuthView(): React.JSX.Element {
       setLocalError(t('auth.errors.passwordMismatch'));
       return;
     }
-    await register({
+    const ok = await register({
       email: email.trim(),
       password,
       displayName: displayName.trim(),
-      rememberMe,
     });
+    if (ok) {
+      onSuccess?.();
+    }
   };
 
   const message = localError ?? error;
+
+  return (
+    <>
+      <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+        <button
+          type="button"
+          onClick={() => switchMode('login')}
+          className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+            mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+          }`}
+        >
+          {t('auth.loginTab')}
+        </button>
+        <button
+          type="button"
+          onClick={() => switchMode('register')}
+          className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+            mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
+          }`}
+        >
+          {t('auth.registerTab')}
+        </button>
+      </div>
+
+      <form
+        key={mode}
+        className="space-y-3"
+        autoComplete={mode === 'register' ? 'off' : 'on'}
+        onSubmit={(event) => void onSubmit(event)}
+      >
+        {mode === 'register' ? (
+          <Field icon={<User className="h-4 w-4" />} label={t('auth.displayName')}>
+            <input
+              type="text"
+              autoComplete="name"
+              required
+              value={displayName}
+              onChange={(event) => setDisplayName(event.currentTarget.value)}
+              placeholder={t('auth.displayNamePlaceholder')}
+              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+          </Field>
+        ) : null}
+
+        <Field icon={<Mail className="h-4 w-4" />} label={t('auth.email')}>
+          <input
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.currentTarget.value)}
+            placeholder={t('auth.emailPlaceholder')}
+            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+          />
+        </Field>
+
+        <Field icon={<Lock className="h-4 w-4" />} label={t('auth.password')}>
+          <div className="flex w-full items-center gap-2">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              required
+              value={password}
+              onChange={(event) => setPassword(event.currentTarget.value)}
+              placeholder={
+                mode === 'login'
+                  ? t('auth.passwordLoginPlaceholder')
+                  : t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })
+              }
+              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((current) => !current)}
+              aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
+              className="shrink-0 text-slate-400 transition hover:text-slate-600"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+        </Field>
+
+        {mode === 'register' ? (
+          <>
+            <PasswordStrengthBar
+              level={strength.level}
+              label={t(strength.labelKey)}
+              heading={t('auth.strengthLabel')}
+              percent={strength.percent}
+            />
+            <Field icon={<ShieldCheck className="h-4 w-4" />} label={t('auth.confirmPassword')}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                required
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.currentTarget.value)}
+                placeholder={t('auth.confirmPasswordPlaceholder')}
+                className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+            </Field>
+          </>
+        ) : null}
+
+        {mode === 'login' ? (
+          <label className="flex cursor-pointer select-none items-center gap-2 rounded-lg px-0.5 py-0.5">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(event) => setRememberMe(event.currentTarget.checked)}
+              className="h-3.5 w-3.5 rounded border-slate-300 accent-brand-600"
+            />
+            <span className="text-[11px] font-medium text-slate-500">{t('auth.rememberMe')}</span>
+          </label>
+        ) : null}
+
+        {message ? (
+          <p
+            role="alert"
+            className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"
+          >
+            {message}
+          </p>
+        ) : null}
+
+        <button
+          type="submit"
+          disabled={pending}
+          className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {mode === 'login' ? t('auth.submitLogin') : (submitRegisterLabel ?? t('auth.submitRegister'))}
+        </button>
+      </form>
+    </>
+  );
+}
+
+export function AuthView(): React.JSX.Element {
+  const { t } = useTranslation();
+  const { enterGuestMode, pending } = useAuth();
 
   return (
     <div className="relative flex min-h-full items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 px-4 py-10">
@@ -103,135 +268,17 @@ export function AuthView(): React.JSX.Element {
         </div>
 
         <div className="rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-900/5">
-          <div className="mb-5 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+          <AuthForm />
+          <div className="mt-3 border-t border-slate-100 pt-3">
             <button
               type="button"
-              onClick={() => switchMode('login')}
-              className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                mode === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-              }`}
+              onClick={enterGuestMode}
+              disabled={pending}
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
             >
-              {t('auth.loginTab')}
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode('register')}
-              className={`rounded-lg py-1.5 text-xs font-semibold transition ${
-                mode === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-              }`}
-            >
-              {t('auth.registerTab')}
+              {t('guest.tryAsGuest')}
             </button>
           </div>
-
-          <form
-            key={mode}
-            className="space-y-3"
-            autoComplete={mode === 'register' ? 'off' : 'on'}
-            onSubmit={(event) => void onSubmit(event)}
-          >
-            {mode === 'register' ? (
-              <Field icon={<User className="h-4 w-4" />} label={t('auth.displayName')}>
-                <input
-                  type="text"
-                  autoComplete="name"
-                  required
-                  value={displayName}
-                  onChange={(event) => setDisplayName(event.currentTarget.value)}
-                  placeholder={t('auth.displayNamePlaceholder')}
-                  className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-                />
-              </Field>
-            ) : null}
-
-            <Field icon={<Mail className="h-4 w-4" />} label={t('auth.email')}>
-              <input
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.currentTarget.value)}
-                placeholder={t('auth.emailPlaceholder')}
-                className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-              />
-            </Field>
-
-            <Field icon={<Lock className="h-4 w-4" />} label={t('auth.password')}>
-              <div className="flex w-full items-center gap-2">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.currentTarget.value)}
-                  placeholder={
-                    mode === 'login'
-                      ? t('auth.passwordLoginPlaceholder')
-                      : t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })
-                  }
-                  className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((current) => !current)}
-                  aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
-                  className="shrink-0 text-slate-400 transition hover:text-slate-600"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </Field>
-
-            {mode === 'register' ? (
-              <>
-                <PasswordStrengthBar
-                  level={strength.level}
-                  label={t(strength.labelKey)}
-                  heading={t('auth.strengthLabel')}
-                  percent={strength.percent}
-                />
-                <Field icon={<ShieldCheck className="h-4 w-4" />} label={t('auth.confirmPassword')}>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    required
-                    value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.currentTarget.value)}
-                    placeholder={t('auth.confirmPasswordPlaceholder')}
-                    className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-                  />
-                </Field>
-              </>
-            ) : null}
-
-            <label className="flex cursor-pointer select-none items-center gap-2 rounded-lg px-0.5 py-0.5">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(event) => setRememberMe(event.currentTarget.checked)}
-                className="h-3.5 w-3.5 rounded border-slate-300 accent-brand-600"
-              />
-              <span className="text-[11px] font-medium text-slate-500">{t('auth.rememberMe')}</span>
-            </label>
-
-            {message ? (
-              <p
-                role="alert"
-                className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"
-              >
-                {message}
-              </p>
-            ) : null}
-
-            <button
-              type="submit"
-              disabled={pending}
-              className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {mode === 'login' ? t('auth.submitLogin') : t('auth.submitRegister')}
-            </button>
-          </form>
         </div>
 
         <p className="mt-5 text-center text-[11px] text-white/50">

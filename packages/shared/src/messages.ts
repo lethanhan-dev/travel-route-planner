@@ -49,6 +49,7 @@ export enum MessageCode {
   GEO_LOCATION_TIMEOUT = 'GEO_LOCATION_TIMEOUT',
   GEO_POI_BBOX_INVALID = 'GEO_POI_BBOX_INVALID',
   GEO_POI_UNAVAILABLE = 'GEO_POI_UNAVAILABLE',
+  GEO_RATE_LIMITED = 'GEO_RATE_LIMITED',
 
   // ------------------------------------------------------ generic/http
   HTTP_BAD_REQUEST = 'HTTP_BAD_REQUEST',

@@ -260,6 +260,41 @@ describe('createApiClient', () => {
     expect(calls[0]?.init.body).toBe(JSON.stringify({ url: 'https://maps.app.goo.gl/abc' }));
   });
 
+  it('marks geo calls anonymous (no Authorization, no refresh) when no token is stored', async () => {
+    const { client, calls, onUnauthorized } = makeClient(
+      () => jsonResponse({ message: 'Unauthorized' }, 401),
+      null,
+    );
+
+    await expect(client.resolveLink('https://maps.app.goo.gl/abc')).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(client.searchGeo({ q: 'cafe' })).rejects.toMatchObject({ status: 401 });
+    await expect(client.route([{ lat: 1, lng: 2 }])).rejects.toMatchObject({ status: 401 });
+    await expect(
+      client.listPois({ south: 1, west: 2, north: 3, east: 4 }),
+    ).rejects.toMatchObject({ status: 401 });
+
+    calls.forEach((call) => {
+      expect((call.init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+        'Authorization',
+      );
+    });
+    expect(calls.map((call) => new URL(call.url).pathname)).not.toContain('/auth/refresh');
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it('attaches the bearer token to geo calls for an authenticated user', async () => {
+    const { client, calls } = makeClient(() => jsonResponse({}), 'jwt-token');
+
+    await client.searchGeo({ q: 'cafe' });
+
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).toHaveProperty(
+      'Authorization',
+      'Bearer jwt-token',
+    );
+  });
+
   it('sends cookies on every request', async () => {
     const { client, calls } = makeClient(() => jsonResponse({ id: 'u1' }), 'jwt-token');
 

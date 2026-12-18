@@ -11,8 +11,9 @@ import {
   type RegisterPayload,
 } from '../lib/api';
 import { i18n, LOCALE_STORAGE_KEY } from '../i18n';
+import { GUEST_STORAGE_KEY, migrateGuestTrips, type GuestMigrationResult } from '../lib/guestStore';
 
-export type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
+export type AuthStatus = 'loading' | 'guest' | 'anonymous' | 'authenticated';
 
 export interface AuthContextValue {
   client: ApiClient;
@@ -28,6 +29,10 @@ export interface AuthContextValue {
   updateProfile: (displayName: string) => Promise<boolean>;
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>;
   clearError: () => void;
+  isGuest: boolean;
+  enterGuestMode: () => void;
+  lastMigration: GuestMigrationResult | null;
+  clearLastMigration: () => void;
 }
 
 /** Every key written by this app shares this prefix, so a sign-out can purge the cache. */
@@ -63,7 +68,12 @@ function clearStoredAuth(): void {
     const stale: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (key && key.startsWith(`${STORAGE_PREFIX}.`) && key !== LOCALE_STORAGE_KEY) {
+      if (
+        key &&
+        key.startsWith(`${STORAGE_PREFIX}.`) &&
+        key !== LOCALE_STORAGE_KEY &&
+        key !== GUEST_STORAGE_KEY
+      ) {
         stale.push(key);
       }
     }
@@ -79,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [lastMigration, setLastMigration] = useState<GuestMigrationResult | null>(null);
 
   const tokenRef = useRef<string | null>(token);
   tokenRef.current = token;
@@ -154,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         }
         applyToken(null);
         setUser(null);
-        setStatus('anonymous');
+        setStatus('guest');
       }
     };
 
@@ -170,7 +181,15 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       setPending(true);
       setError(null);
       try {
-        consumeAuthResponse(await client.login(credentials));
+        const response = await client.login(credentials);
+        applyToken(response.accessToken);
+        setUser(response.user);
+        setError(null);
+        const migration = await migrateGuestTrips(client);
+        if (migration.migratedCount > 0 || migration.failedCount > 0) {
+          setLastMigration(migration);
+        }
+        setStatus('authenticated');
         return true;
       } catch (caught) {
         setError(describeApiError(caught));
@@ -179,7 +198,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         setPending(false);
       }
     },
-    [client, consumeAuthResponse],
+    [client, applyToken],
   );
 
   const register = useCallback(
@@ -187,11 +206,20 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       setPending(true);
       setError(null);
       // Drop any leftover session/cache from a previous account before creating a new one.
+      // Guest storage is preserved so `migrateGuestTrips` below can import those trips.
       clearStoredAuth();
       applyToken(null);
       setUser(null);
       try {
-        consumeAuthResponse(await client.register(payload));
+        const response = await client.register(payload);
+        applyToken(response.accessToken);
+        setUser(response.user);
+        setError(null);
+        const migration = await migrateGuestTrips(client);
+        if (migration.migratedCount > 0 || migration.failedCount > 0) {
+          setLastMigration(migration);
+        }
+        setStatus('authenticated');
         return true;
       } catch (caught) {
         setError(describeApiError(caught));
@@ -200,7 +228,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
         setPending(false);
       }
     },
-    [client, consumeAuthResponse, applyToken],
+    [client, applyToken],
   );
 
   const logout = useCallback(async (): Promise<void> => {
@@ -266,6 +294,15 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
 
   const clearError = useCallback(() => setError(null), []);
 
+  const enterGuestMode = useCallback(() => {
+    setError(null);
+    setStatus('guest');
+  }, []);
+
+  const clearLastMigration = useCallback(() => setLastMigration(null), []);
+
+  const isGuest = status === 'guest';
+
   const value = useMemo<AuthContextValue>(
     () => ({
       client,
@@ -281,6 +318,10 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       updateProfile,
       changePassword,
       clearError,
+      isGuest,
+      enterGuestMode,
+      lastMigration,
+      clearLastMigration,
     }),
     [
       client,
@@ -296,6 +337,10 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       updateProfile,
       changePassword,
       clearError,
+      isGuest,
+      enterGuestMode,
+      lastMigration,
+      clearLastMigration,
     ],
   );
 
