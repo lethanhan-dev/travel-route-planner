@@ -164,6 +164,65 @@
   transform: scale(1.08);
 }
 
+.map-pin__gps {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+}
+
+.map-pin__gps::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+  background: rgba(37, 99, 235, 0.28);
+  animation: gps-pulse 1.8s ease-out infinite;
+}
+
+.map-pin__draft {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: #0d9488;
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(13, 148, 136, 0.4);
+  animation: draft-bounce-in 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes gps-pulse {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes draft-bounce-in {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .map-tooltip {
   padding: 4px 9px;
   border: none;
@@ -251,7 +310,9 @@
 @media (prefers-reduced-motion: reduce) {
   .reorder-rail-line,
   .reorder-rail-dot,
-  .reorder-row-settle {
+  .reorder-row-settle,
+  .map-pin__gps::after,
+  .map-pin__draft {
     animation: none;
   }
 }

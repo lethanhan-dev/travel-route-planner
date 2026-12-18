@@ -1,6 +1,6 @@
 ---
 name: geo-clustering
-description: Use when implementing or modifying geospatial math, DBSCAN or corridor clustering, Nearest Neighbor route ordering, ETA estimation, Google Maps URL building, or map-link parsing in packages/shared/**.
+description: Use when implementing or modifying geospatial math, DBSCAN or corridor clustering, Nearest Neighbor route ordering, ETA estimation, Google Maps URL building, map-link parsing, opening-hours evaluation, or curated sample trips in packages/shared/**.
 ---
 
 # Geospatial Clustering & Routing Skill (`packages/shared`)
@@ -38,9 +38,16 @@ description: Use when implementing or modifying geospatial math, DBSCAN or corri
   - `buildGoogleMapsUrl(spots, base)`: Output `https://www.google.com/maps/dir/{lat1},{lng1}/{lat2},{lng2}/...` (emit `MessageRef` warning with `MessageCode.ROUTE_WAYPOINTS_LIMIT` when total waypoints exceed 10).
 - **`mapLinkParser.ts`:**
   - Parse `(lat, lng)` in priority order: `!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)` (exact pin), `@(-?\d+\.\d+),(-?\d+\.\d+)` (viewport), `[?&](?:q|ll|destination)=(-?\d+\.\d+),(-?\d+\.\d+)`, and raw `lat, lng`.
+  - Extract optional decoded place `name` from `/maps/place/<name>/...` or `?q=` URLs when present.
   - Validate ranges (`-90 <= lat <= 90`, `-180 <= lng <= 180`).
   - Detect shortened hosts (`maps.app.goo.gl`, `goo.gl/maps`) and return a structured `{ kind: 'shortlink', url }` result so the caller can invoke `POST /geo/resolve-link`.
+- **`openingHours.ts`:**
+  - `normalizeOpeningHours(raw)` trims and normalizes whitespace/dashes; `evaluateOpeningHours(raw, now)` returns `{ status, displayText, closesAt? }` with `status`: `'always_open' | 'open' | 'closing_soon' | 'closed' | 'unknown'` (`CLOSING_SOON_MINUTES = 45`).
+  - Supports `24/7`, overnight spans (`18:00 – 02:00`), split shifts (`07:00 – 11:30, 14:00 – 21:00`), and OSM weekday prefixes (`Mo-Fr`, `Tu-Th,Sa-Su`) where omitted weekdays resolve to `'closed'` (not `'unknown'`).
+- **`sampleTrips.ts`:**
+  - `SAMPLE_TRIP_TEMPLATES` exports 8 curated Vietnam templates (`saigon`, `dalat`, `hanoi`, `danang-hoian`, `vungtau`, `nhatrang`, `phuquoc`, `hue`) across 3 regions (`south | central | north`) with verified coordinates, 100% `openingHours`, and DBSCAN cluster consistency (`0` outliers under each template's `epsKm`).
+  - `getSampleTripTemplate(id)` looks up a template; `recommendSampleTrip(point)` returns the nearest template (`isLocal: distanceKm <= LOCAL_RECOMMENDATION_KM` = `80`).
 
 ## 3. Edge Cases & Testing Requirements
-- Empty spot list, single spot, duplicate coordinates (`distance = 0`), missing `base`, bearing wrap-around across `359° <-> 1°`, manual override pointing to a new custom cluster key.
+- Empty spot list, single spot, duplicate coordinates (`distance = 0`), missing `base`, bearing wrap-around across `359° <-> 1°`, manual override pointing to a new custom cluster key, overnight & omitted-weekday opening hours, and DBSCAN 0-outlier invariant for all `SAMPLE_TRIP_TEMPLATES`.
 - Run `pnpm --filter @travel-planner/shared test` and `pnpm --filter @travel-planner/shared typecheck` after any change.

@@ -38,6 +38,7 @@ import { formatDuration, formatKm, initialsOf, visitedCounter } from '../lib/for
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { AccountModal } from './AccountModal';
+import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard, SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
 import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
@@ -60,6 +61,10 @@ export interface MobileLayoutProps {
   onClusterDrawerOpenChange: (open: boolean) => void;
   /** Cluster currently expanded/focused — other cards are dimmed. */
   highlightedClusterKey?: string | null;
+  /** Localized city for the location-aware sample-trip trigger (optional). */
+  recommendedCity?: string | null;
+  /** Hides the header, tab bar, and map overlays so the map fills the viewport. */
+  mapFullscreen?: boolean;
   map: React.ReactNode;
 }
 
@@ -75,6 +80,8 @@ export function MobileLayout({
   clusterDrawerOpen,
   onClusterDrawerOpenChange,
   highlightedClusterKey = null,
+  recommendedCity = null,
+  mapFullscreen = false,
   map,
 }: MobileLayoutProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -86,6 +93,7 @@ export function MobileLayout({
   const [locating, setLocating] = useState(false);
   const [baseOpen, setBaseOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [listView, setListView] = useState<'clusters' | 'all'>('clusters');
   const baseTouchedRef = useRef(false);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -129,6 +137,13 @@ export function MobileLayout({
     return () => window.removeEventListener('mousedown', onDown);
   }, [userMenuOpen]);
 
+  useEffect(() => {
+    if (mapFullscreen) {
+      setTripMenuOpen(false);
+      setUserMenuOpen(false);
+    }
+  }, [mapFullscreen]);
+
   const corridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
   const sectorPreset = sectorPresetOf(settings.sectorDeg);
   const sectorLabel =
@@ -141,6 +156,7 @@ export function MobileLayout({
     ? `${t('settings.corridorShort')} · ${settings.coreRadiusKm.toFixed(1)} km · ${sectorLabel}`
     : `${t('settings.dbscanShort')} · ${settings.epsKm.toFixed(1)} km`;
   const filteredEmpty = clusters.length === 0 && spots.length > 0 && categoryFilter !== 'all';
+  const isFullscreenMap = activeTab === 'map' && mapFullscreen;
   const visibleFilters = CATEGORY_FILTERS.filter(
     (filter) => filter.id === 'all' || (counts[filter.id] ?? 0) > 0 || filter.id === categoryFilter,
   );
@@ -179,8 +195,10 @@ export function MobileLayout({
 
   return (
     <div className="flex h-full flex-col bg-slate-50">
-      {/* ------------------------------------------------------------ top bar */}
-      <header className="relative z-[1050] flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+      {!isFullscreenMap ? (
+        <>
+          {/* ------------------------------------------------------------ top bar */}
+          <header className="relative z-[1050] flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
         <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
           <MapIcon className="h-3.5 w-3.5" />
         </span>
@@ -252,13 +270,15 @@ export function MobileLayout({
               <button
                 type="button"
                 onClick={() => {
-                  void planner.seedDalat();
+                  handlers.onOpenSampleTrips();
                   setTripMenuOpen(false);
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-brand-700 transition hover:bg-brand-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                {t('sidebar.seedDalat')}
+                {recommendedCity
+                  ? t('templates.triggerButtonCity', { city: recommendedCity })
+                  : t('templates.triggerButton')}
               </button>
               {activeTrip ? (
                 <>
@@ -356,70 +376,76 @@ export function MobileLayout({
           ]}
         />
       </div>
+        </>
+      ) : null}
 
       {activeTab === 'map' ? (
         <div className="relative min-h-0 flex-1">
           {map}
 
-          <button
-            type="button"
-            onClick={handlers.onCreateSpot}
-            aria-label={t('mobile.addSpotAria')}
-            className={`absolute right-3 z-[1000] inline-flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-xl ring-4 ring-white/60 transition hover:bg-brand-700 active:scale-95 ${
-              resolvedCluster ? 'bottom-[10.5rem]' : 'bottom-4'
-            } ${sheetOpen || clusterDrawerOpen ? 'opacity-0 pointer-events-none' : ''}`}
-          >
-            <Plus className="h-5 w-5" />
-          </button>
+          {!isFullscreenMap ? (
+            <>
+              <button
+                type="button"
+                onClick={handlers.onCreateSpot}
+                aria-label={t('mobile.addSpotAria')}
+                className={`absolute right-3 z-[1000] inline-flex h-12 w-12 items-center justify-center rounded-full bg-brand-600 text-white shadow-xl ring-4 ring-white/60 transition hover:bg-brand-700 active:scale-95 ${
+                  resolvedCluster ? 'bottom-[10.5rem]' : 'bottom-4'
+                } ${sheetOpen || clusterDrawerOpen ? 'opacity-0 pointer-events-none' : ''}`}
+              >
+                <Plus className="h-5 w-5" />
+              </button>
 
-          {clusterDrawerOpen ? (
-            <div className="absolute inset-x-0 bottom-0 z-[1000]">
-              <div className="mx-2 mb-2 rounded-2xl bg-white p-3 shadow-2xl ring-1 ring-slate-900/10">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700">
-                    {t('settings.heading')}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onClusterDrawerOpenChange(false)}
-                    className="rounded-lg px-2 py-1 text-[11px] font-semibold text-brand-600 transition hover:bg-brand-50"
-                  >
-                    {t('settings.done')}
-                  </button>
+              {clusterDrawerOpen ? (
+                <div className="absolute inset-x-0 bottom-0 z-[1000]">
+                  <div className="mx-2 mb-2 rounded-2xl bg-white p-3 shadow-2xl ring-1 ring-slate-900/10">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-700">
+                        {t('settings.heading')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onClusterDrawerOpenChange(false)}
+                        className="rounded-lg px-2 py-1 text-[11px] font-semibold text-brand-600 transition hover:bg-brand-50"
+                      >
+                        {t('settings.done')}
+                      </button>
+                    </div>
+                    <ClusterSettings
+                      settings={settings}
+                      onChange={planner.setSettings}
+                      hasManualClusters={planner.hasManualClusters}
+                      onClearManualClusters={() => void planner.clearManualClusters()}
+                      compact
+                      hideHints
+                    />
+                  </div>
                 </div>
-                <ClusterSettings
-                  settings={settings}
-                  onChange={planner.setSettings}
-                  hasManualClusters={planner.hasManualClusters}
-                  onClearManualClusters={() => void planner.clearManualClusters()}
-                  compact
-                  hideHints
+              ) : resolvedCluster ? (
+                <ClusterSheet
+                  planner={planner}
+                  cluster={resolvedCluster}
+                  open={sheetOpen}
+                  onToggle={() => onSheetOpenChange(!sheetOpen)}
+                  onSelectCluster={handlers.onFocusCluster}
+                  onOpenMaps={handlers.onOpenMaps}
+                  onEditSpot={handlers.onEditSpot}
+                  onFocusSpot={(spotId) => {
+                    onSheetOpenChange(false);
+                    handlers.onFocusSpot(spotId);
+                  }}
                 />
-              </div>
-            </div>
-          ) : resolvedCluster ? (
-            <ClusterSheet
-              planner={planner}
-              cluster={resolvedCluster}
-              open={sheetOpen}
-              onToggle={() => onSheetOpenChange(!sheetOpen)}
-              onSelectCluster={handlers.onFocusCluster}
-              onOpenMaps={handlers.onOpenMaps}
-              onEditSpot={handlers.onEditSpot}
-              onFocusSpot={(spotId) => {
-                onSheetOpenChange(false);
-                handlers.onFocusSpot(spotId);
-              }}
-            />
-          ) : (
-            <div className="pointer-events-none absolute inset-x-3 bottom-4 z-[1000]">
-              <div className="pointer-events-auto rounded-2xl bg-white/95 px-3 py-2.5 text-center shadow-xl ring-1 ring-slate-900/10">
-                <p className="text-[11px] font-medium text-slate-500">
-                  {t('mobile.emptyMapHint')}
-                </p>
-              </div>
-            </div>
-          )}
+              ) : (
+                <div className="pointer-events-none absolute inset-x-3 bottom-4 z-[1000]">
+                  <div className="pointer-events-auto rounded-2xl bg-white/95 px-3 py-2.5 text-center shadow-xl ring-1 ring-slate-900/10">
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {t('mobile.emptyMapHint')}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : null}
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar">
@@ -512,6 +538,7 @@ export function MobileLayout({
               onPick={handlers.onCreateSpotFromPick}
               onCreate={handlers.onCreateSpot}
               onError={(message) => planner.notify(message, 'error')}
+              onPickOnMap={handlers.onStartMapPickFromOmnibox}
             />
           </div>
 
@@ -575,32 +602,55 @@ export function MobileLayout({
             />
           ) : (
             <div className="pb-4">
-              <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
-                <p className="text-xs font-semibold text-slate-700">
-                  {t('sidebar.clustersHeading')}
-                </p>
-                <p className="text-xs font-medium tabular-nums text-slate-500">
-                  {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                {clusters.map((cluster, index) => (
-                  <ClusterCard
-                    key={cluster.key}
+              <Segmented<'clusters' | 'all'>
+                ariaLabel={t('spotsList.viewModeAria')}
+                size="sm"
+                value={listView}
+                onChange={setListView}
+                options={[
+                  { value: 'clusters', label: t('spotsList.byClusterTab', { count: clusters.length }) },
+                  { value: 'all', label: t('spotsList.allSpotsTab', { count: planner.visibleSpots.length }) },
+                ]}
+              />
+              {listView === 'clusters' ? (
+                <>
+                  <div className="mt-1.5 mb-1.5 flex items-center justify-between gap-2 px-0.5">
+                    <p className="text-xs font-semibold text-slate-700">
+                      {t('sidebar.clustersHeading')}
+                    </p>
+                    <p className="text-xs font-medium tabular-nums text-slate-500">
+                      {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5">
+                    {clusters.map((cluster, index) => (
+                      <ClusterCard
+                        key={cluster.key}
+                        planner={planner}
+                        cluster={cluster}
+                        variant="mobile"
+                        defaultOpen={index === 0}
+                        highlightedClusterKey={highlightedClusterKey}
+                        recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
+                        recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
+                        onEditSpot={handlers.onEditSpot}
+                        onOpenMaps={handlers.onOpenMaps}
+                        onFocusCluster={handlers.onFocusCluster}
+                        onFocusSpot={handlers.onFocusSpot}
+                      />
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="mt-1.5">
+                  <AllSpotsList
                     planner={planner}
-                    cluster={cluster}
                     variant="mobile"
-                    defaultOpen={index === 0}
-                    highlightedClusterKey={highlightedClusterKey}
-                    recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
-                    recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
                     onEditSpot={handlers.onEditSpot}
-                    onOpenMaps={handlers.onOpenMaps}
-                    onFocusCluster={handlers.onFocusCluster}
                     onFocusSpot={handlers.onFocusSpot}
                   />
-                ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -759,31 +809,47 @@ function ClusterSheet({
   return (
     <div className="absolute inset-x-0 bottom-0 z-[1000]">
       <div className="mx-2 mb-2 overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
-        <div className="flex items-center gap-1 overflow-x-auto px-2 pt-2 no-scrollbar">
-          {planner.clusters.map((candidate) => {
-            const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
-            const active = candidate.key === cluster.key;
-            return (
-              <button
-                key={candidate.key}
-                type="button"
-                onClick={() => onSelectCluster(candidate.key)}
-                aria-pressed={active}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-                  active ? 'text-white shadow-sm' : 'bg-slate-100 text-slate-500'
-                }`}
-                style={active ? { background: candidateStyle.color } : undefined}
-              >
-                <span
-                  className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                  style={{ background: active ? 'rgba(255,255,255,0.28)' : candidateStyle.color }}
+        <div className="flex items-center gap-1.5 px-2 pt-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
+            {planner.clusters.map((candidate) => {
+              const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
+              const active = candidate.key === cluster.key;
+              return (
+                <button
+                  key={candidate.key}
+                  type="button"
+                  onClick={() => onSelectCluster(candidate.key)}
+                  aria-pressed={active}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                    active ? 'text-white shadow-sm' : 'bg-slate-100 text-slate-500'
+                  }`}
+                  style={active ? { background: candidateStyle.color } : undefined}
                 >
-                  {candidateStyle.badge}
-                </span>
-                <span className="max-w-[92px] truncate">{candidate.name}</span>
-              </button>
-            );
-          })}
+                  <span
+                    className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                    style={{ background: active ? 'rgba(255,255,255,0.28)' : candidateStyle.color }}
+                  >
+                    {candidateStyle.badge}
+                  </span>
+                  <span className="max-w-[92px] truncate">{candidate.name}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-label={open ? t('mobile.collapseSheetAria') : t('mobile.expandSheetAria')}
+            title={open ? t('mobile.collapseSheetAria') : t('mobile.expandSheetAria')}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 active:scale-95"
+          >
+            {open ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronUp className="h-4 w-4" />
+            )}
+          </button>
         </div>
 
         <div className="flex w-full items-start gap-2 px-3 pb-2 pt-2">
@@ -812,11 +878,6 @@ function ClusterSheet({
                 {t('format.visitedShort', { done: counter.done, total: counter.total })}
               </span>
             </span>
-            {open ? (
-              <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
-            ) : (
-              <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
-            )}
           </button>
           {open && spots.length >= 2 ? (
             <button

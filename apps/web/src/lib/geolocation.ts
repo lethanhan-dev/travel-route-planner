@@ -1,5 +1,10 @@
 import { MessageCode, type GeoPoint } from '@travel-planner/shared';
 
+/** A resolved current position, optionally carrying the browser accuracy estimate. */
+export interface UserLocation extends GeoPoint {
+  accuracy?: number;
+}
+
 /** Raised when the browser cannot provide a usable current position. */
 export class GeolocationError extends Error {
   readonly code: MessageCode;
@@ -26,20 +31,24 @@ export function requestCurrentLocation(
     ? null
     : navigator.geolocation,
   options: PositionOptions = { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
-): Promise<GeoPoint> {
-  return new Promise<GeoPoint>((resolve, reject) => {
+): Promise<UserLocation> {
+  return new Promise<UserLocation>((resolve, reject) => {
     if (!geolocation) {
       reject(new GeolocationError(MessageCode.GEO_LOCATION_UNSUPPORTED));
       return;
     }
     geolocation.getCurrentPosition(
       (position) => {
-        const { latitude, longitude } = position.coords;
+        const { latitude, longitude, accuracy } = position.coords;
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
           reject(new GeolocationError(MessageCode.GEO_LOCATION_UNAVAILABLE));
           return;
         }
-        resolve({ lat: latitude, lng: longitude });
+        const location: UserLocation = { lat: latitude, lng: longitude };
+        if (typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy > 0) {
+          location.accuracy = accuracy;
+        }
+        resolve(location);
       },
       (error) => reject(new GeolocationError(codeForPositionError(error))),
       options,

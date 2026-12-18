@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Check,
   ChevronDown,
   Crosshair,
   Loader2,
+  Lock,
   MapPin,
   Search,
   Trash2,
@@ -19,11 +20,15 @@ import {
 } from '@travel-planner/shared';
 import type { ApiClient } from '../lib/api';
 import { describeApiError } from '../lib/api';
+import { findDuplicateSpot } from '../lib/batchSpots';
 import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
+import { OpeningHoursBadge } from './OpeningHoursBadge';
+import { SearchDropdown } from './SearchDropdown';
 import type { BaseDraft, ClusterPreview, SpotDraft } from '../hooks/useTripPlanner';
+import type { PickedMapLocation } from '../App';
 
 export type SpotModalMode = 'create' | 'edit' | 'base';
 
@@ -37,6 +42,8 @@ export interface SpotModalProps {
   /** Prefills a brand-new spot (map pin or omnibox pick). */
   initialPoint?: { lat: number; lng: number } | null;
   initialName?: string | null;
+  /** Prefills opening hours for a brand-new spot (omnibox/POI pick). */
+  initialOpeningHours?: string | null;
   onClose: () => void;
   onCreate: (draft: SpotDraft) => Promise<Spot | null>;
   onUpdate: (spotId: string, draft: SpotDraft) => Promise<Spot | null>;
@@ -50,6 +57,11 @@ export interface SpotModalProps {
     category?: SpotCategory;
     manualClusterId?: string | null;
   }) => ClusterPreview | null;
+  minimized?: boolean;
+  pickedLocation?: PickedMapLocation | null;
+  onPickOnMap?: (query: string) => void;
+  existingSpots?: readonly Spot[] | null;
+  onFocusExistingSpot?: (spotId: string) => void;
 }
 
 const SEARCH_DEBOUNCE_MS = 350;
@@ -60,6 +72,7 @@ interface FormState {
   lng: string;
   category: SpotCategory;
   notes: string;
+  openingHours: string;
 }
 
 function toForm(spot: Spot | null | undefined): FormState {
@@ -69,6 +82,7 @@ function toForm(spot: Spot | null | undefined): FormState {
     lng: spot ? String(spot.lng) : '',
     category: normalizeCategory(spot?.category),
     notes: spot?.notes ?? '',
+    openingHours: spot?.openingHours ?? '',
   };
 }
 
@@ -76,15 +90,18 @@ function toDraftForm(
   point: { lat: number; lng: number } | null | undefined,
   name: string | null | undefined,
   fallback: FormState,
+  initialOpeningHours: string | null = null,
 ): FormState {
+  const openingHours = initialOpeningHours ?? fallback.openingHours;
   if (!point) {
-    return { ...fallback, name: name ?? fallback.name };
+    return { ...fallback, name: name ?? fallback.name, openingHours };
   }
   return {
     ...fallback,
     name: name ?? fallback.name,
     lat: String(point.lat),
     lng: String(point.lng),
+    openingHours,
   };
 }
 
@@ -95,6 +112,7 @@ function toBaseForm(baseName: string | null | undefined, base: { lat: number; ln
     lng: base ? String(base.lng) : '',
     category: SpotCategory.LODGING,
     notes: '',
+    openingHours: '',
   };
 }
 
@@ -112,6 +130,7 @@ export function SpotModal({
   base,
   initialPoint = null,
   initialName = null,
+  initialOpeningHours = null,
   onClose,
   onCreate,
   onUpdate,
@@ -119,6 +138,11 @@ export function SpotModal({
   onDelete,
   layout = 'desktop',
   previewCluster,
+  minimized = false,
+  pickedLocation = null,
+  onPickOnMap,
+  existingSpots = null,
+  onFocusExistingSpot,
 }: SpotModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const [form, setForm] = useState<FormState>(() => toForm(spot));
@@ -128,8 +152,10 @@ export function SpotModal({
   const [results, setResults] = useState<GeoSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);
+  const [settledQuery, setSettledQuery] = useState('');
   const [showManual, setShowManual] = useState(false);
   const [locating, setLocating] = useState(false);
+  const lastPickSeqRef = useRef(0);
 
   const pickedFromMap = mode === 'create' && initialPoint !== null;
 
@@ -140,17 +166,36 @@ export function SpotModal({
     setError(null);
     setQuery('');
     setResults([]);
+    setSettledQuery('');
     setShowManual(false);
     if (mode === 'base') {
       setForm(toBaseForm(baseName, base));
       return;
     }
     if (mode === 'create') {
-      setForm(toDraftForm(initialPoint, initialName, toForm(null)));
+      setForm(toDraftForm(initialPoint, initialName, toForm(null), initialOpeningHours));
       return;
     }
     setForm(toForm(spot));
-  }, [open, mode, spot, baseName, base, initialPoint, initialName]);
+  }, [open, mode, spot, baseName, base, initialPoint, initialName, initialOpeningHours]);
+
+  useEffect(() => {
+    if (!open || !pickedLocation) {
+      return;
+    }
+    if (pickedLocation.seq === lastPickSeqRef.current) {
+      return;
+    }
+    lastPickSeqRef.current = pickedLocation.seq;
+    setForm((current) => ({
+      ...current,
+      lat: String(pickedLocation.point.lat),
+      lng: String(pickedLocation.point.lng),
+      name: current.name.trim().length > 0 ? current.name : pickedLocation.initialName || '',
+    }));
+    setQuery('');
+    setResults([]);
+  }, [open, pickedLocation]);
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -179,6 +224,7 @@ export function SpotModal({
       setResults([]);
       setSearching(false);
       setResolving(false);
+      setSettledQuery('');
       return undefined;
     }
     const trimmed = query.trim();
@@ -188,24 +234,26 @@ export function SpotModal({
     if (direct.kind === 'coordinates') {
       setResults([
         {
-          name: `${direct.lat.toFixed(5)}, ${direct.lng.toFixed(5)}`,
+          name: direct.name ?? `${direct.lat.toFixed(5)}, ${direct.lng.toFixed(5)}`,
           displayName: t('omnibox.pastedCoords'),
           lat: direct.lat,
           lng: direct.lng,
           source: 'photon',
         },
       ]);
+      setSettledQuery(trimmed);
     }
 
     if (direct.kind === 'shortlink') {
       setResolving(true);
+      setSettledQuery('');
       client
         .resolveLink(direct.url)
         .then((resolved) => {
           if (!cancelled) {
             setResults([
               {
-                name: `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
+                name: resolved.name ?? `${resolved.lat.toFixed(5)}, ${resolved.lng.toFixed(5)}`,
                 displayName: t('spotModal.resolvedCoords'),
                 lat: resolved.lat,
                 lng: resolved.lng,
@@ -222,6 +270,7 @@ export function SpotModal({
         .finally(() => {
           if (!cancelled) {
             setResolving(false);
+            setSettledQuery(trimmed);
           }
         });
 
@@ -234,6 +283,7 @@ export function SpotModal({
     if (direct.kind === 'unsupported' && !/^https?:\/\//i.test(trimmed)) {
       const controller = new AbortController();
       setSearching(true);
+      setSettledQuery('');
       const timer = window.setTimeout(() => {
         client
           .searchGeo(
@@ -258,6 +308,7 @@ export function SpotModal({
           .finally(() => {
             if (!cancelled) {
               setSearching(false);
+              setSettledQuery(trimmed);
             }
           });
       }, SEARCH_DEBOUNCE_MS);
@@ -270,6 +321,7 @@ export function SpotModal({
       };
     }
 
+    setSettledQuery(trimmed);
     return undefined;
   }, [query, open, client, base, t]);
 
@@ -299,6 +351,14 @@ export function SpotModal({
         ? t('spotModal.submitCreate')
         : t('spotModal.submitEdit');
 
+  const duplicateSpot =
+    mode === 'create' &&
+    parsed.kind === 'coordinates' &&
+    existingSpots &&
+    existingSpots.length > 0
+      ? findDuplicateSpot(existingSpots, { name: form.name, lat: parsed.lat, lng: parsed.lng })
+      : null;
+
   const applyResult = (result: GeoSearchResult): void => {
     const isRawCoordName = parseMapLink(result.name).kind === 'coordinates';
     setForm((current) => ({
@@ -311,6 +371,9 @@ export function SpotModal({
           : current.name,
       lat: String(result.lat),
       lng: String(result.lng),
+      openingHours: !isRawCoordName
+        ? (result.openingHours?.trim() || '')
+        : current.openingHours,
     }));
     setResults([]);
     setQuery('');
@@ -344,6 +407,7 @@ export function SpotModal({
           lng,
           category: form.category,
           notes: form.notes,
+          openingHours: form.openingHours.trim() || null,
         });
         if (!created) {
           setError(t('spotModal.errors.saveSpotFailed'));
@@ -356,6 +420,7 @@ export function SpotModal({
           lng,
           category: form.category,
           notes: form.notes,
+          openingHours: form.openingHours.trim() || null,
         });
         if (!updated) {
           setError(t('spotModal.errors.saveChangesFailed'));
@@ -394,6 +459,7 @@ export function SpotModal({
       }
       onClose={onClose}
       widthClass={sheet ? 'max-w-lg' : 'max-w-lg'}
+      minimized={minimized}
       footer={
         <>
           {mode === 'edit' && onDelete && spot ? (
@@ -441,25 +507,17 @@ export function SpotModal({
           ) : null}
         </div>
 
-        {results.length > 0 ? (
-          <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 thin-scrollbar">
-            {results.map((result, index) => (
-              <li key={`${result.lat}-${result.lng}-${index}`}>
-                <button
-                  type="button"
-                  onClick={() => applyResult(result)}
-                  className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50"
-                >
-                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-600" />
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-semibold text-slate-800">{result.name}</span>
-                    <span className="block truncate text-[11px] text-slate-400">{result.displayName}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        <SearchDropdown
+          inline
+          results={results}
+          query={query}
+          settled={!searching && !resolving && settledQuery === query.trim()}
+          base={base}
+          onSelect={applyResult}
+          onPickOnMap={onPickOnMap}
+          onPasteQuery={(text) => setQuery(text)}
+          onClipboardError={setError}
+        />
 
         <label className="block">
           <span className="mb-1 block text-xs font-semibold text-slate-700">
@@ -615,6 +673,23 @@ export function SpotModal({
           </div>
         )}
 
+        {duplicateSpot ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <span className="min-w-0 flex-1">
+              {t('searchFallback.duplicateWarning', { name: duplicateSpot.name })}
+            </span>
+            {onFocusExistingSpot ? (
+              <button
+                type="button"
+                onClick={() => onFocusExistingSpot(duplicateSpot.id)}
+                className="shrink-0 rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 transition hover:bg-amber-100"
+              >
+                {t('searchFallback.viewExistingSpot')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
         {mode !== 'base' ? (
           <div>
             <span className="mb-1 block text-xs font-semibold text-slate-700">{t('spotModal.categoryLabel')}</span>
@@ -636,6 +711,21 @@ export function SpotModal({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        ) : null}
+
+        {mode !== 'base' && form.openingHours.trim().length > 0 ? (
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">{t('hours.label')}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                {t('hours.readOnly')}
+              </span>
+            </div>
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50 px-3 py-2.5 select-text">
+              <OpeningHoursBadge openingHours={form.openingHours} size="sm" />
             </div>
           </div>
         ) : null}

@@ -8,6 +8,7 @@ import {
   type MapPoi,
   type ResolvedMapLink,
   type RoutePlan,
+  type SampleTripTemplateId,
   type Spot,
   type Trip,
   type UserProfile,
@@ -189,6 +190,7 @@ export interface SpotPayload {
   lng?: number;
   category?: string;
   notes?: string | null;
+  openingHours?: string | null;
   visited?: boolean;
   manualClusterId?: string | null;
   sortOrder?: number;
@@ -263,6 +265,7 @@ export interface ApiClient {
   updateTrip: (tripId: string, payload: UpdateTripPayload) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: (title?: string) => Promise<Trip>;
+  seedTemplate: (templateId: SampleTripTemplateId, title?: string) => Promise<Trip>;
   importTrip: (payload: unknown) => Promise<Trip>;
   updateSettings: (tripId: string, payload: TripSettingsPayload) => Promise<Trip>;
   exportTrip: (tripId: string, format: ExportFormat) => Promise<ExportedFile>;
@@ -428,6 +431,12 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
     return parseResponse<T>(response, raw);
   }
 
+  const seedTrip = (templateId: SampleTripTemplateId, title?: string): Promise<Trip> =>
+    request<Trip>(`/trips/seed/${encodeURIComponent(templateId)}`, {
+      method: 'POST',
+      body: title && title.trim().length > 0 ? { title: title.trim() } : {},
+    });
+
   return {
     baseUrl,
     request,
@@ -453,11 +462,8 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
     updateTrip: (tripId, payload) =>
       request<Trip>(`/trips/${encodeURIComponent(tripId)}`, { method: 'PATCH', body: payload }),
     deleteTrip: (tripId) => request<void>(`/trips/${encodeURIComponent(tripId)}`, { method: 'DELETE' }),
-    seedDalat: (title) =>
-      request<Trip>('/trips/seed/dalat', {
-        method: 'POST',
-        body: title && title.trim().length > 0 ? { title: title.trim() } : {},
-      }),
+    seedDalat: (title) => seedTrip('dalat', title),
+    seedTemplate: seedTrip,
     importTrip: (payload) => request<Trip>('/trips/import', { method: 'POST', body: payload }),
     updateSettings: (tripId, payload) =>
       request<Trip>(`/trips/${encodeURIComponent(tripId)}/settings`, { method: 'PUT', body: payload }),

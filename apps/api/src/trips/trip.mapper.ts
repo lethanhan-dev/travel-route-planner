@@ -19,6 +19,7 @@ export function mapSpot(spot: PrismaSpot): Spot {
     lng: spot.lng,
     category: spot.category,
     notes: spot.notes,
+    openingHours: spot.openingHours,
     visited: spot.visited,
     sortOrder: spot.sortOrder,
     manualClusterId: spot.manualClusterId,

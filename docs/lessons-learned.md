@@ -4,6 +4,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Database & Deployment (`prisma`, `supabase`, `render`, `docker`)
 
+### [2026-12-18] `GOONG_API_KEY` is optional; new Goong accounts return `E218` until admin activation (`render`, `apps/api/src/geo`)
+- **Symptom:** Creating a Goong REST API key on `account.goong.io` fails with `E218` (`Bạn chỉ có thể tạo key khi được admin kích hoạt`).
+- **Root Cause:** Since 04/2026 Goong requires manual admin activation (`admin@goong.io` / `0869697502`) before new accounts can generate keys.
+- **Prevention:** Keep `GOONG_API_KEY` unset/optional on Render so `GET /geo/search` uses the free parallel Photon + Nominatim fallback; once Goong activates the account, add `GOONG_API_KEY` in Render Dashboard (`Environment`) with zero code changes needed.
+
 ### [2026-12-13] `PrismaPg` + `pg` v8.16 fails TLS with Supabase Pooler `sslmode=require` (`apps/api`, `supabase`)
 - **Symptom:** `prisma migrate deploy` succeeded, yet runtime `GET /health` reported `database: "disconnected"`.
 - **Root Cause:** Node `pg` v8.16 treats `?sslmode=require` strictly (`verify-full`), triggering `SELF_SIGNED_CERT_IN_CHAIN` against Supabase's pooler certificate.
@@ -30,6 +35,16 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Prevention:** Keep `**/node_modules` and `**/dist` in [.dockerignore](../.dockerignore) so Linux workspace binaries link cleanly inside the container.
 
 ## Backend API & Shared (`apps/api`, `packages/shared`)
+
+### [2026-12-18] Omitted weekdays in OSM `opening_hours` must resolve to `closed`, not `unknown` (`packages/shared`)
+- **Symptom:** A weekday-restricted schedule like `Tu-Th,Sa-Su 07:30 – 10:30` evaluated on Friday returned `status: 'unknown'` instead of `'closed'`.
+- **Root Cause:** `resolveDaySchedule()` returned `null` for both unparseable strings and valid weekday schedules that simply omitted the current day.
+- **Prevention:** Separate parsed-valid weekday schedules from invalid text in `evaluateOpeningHours()` ([openingHours.ts](../packages/shared/src/openingHours.ts)) so omitted days return `'closed'` while unparseable strings return `'unknown'`.
+
+### [2026-12-18] Goong API key logging & OSM Vietnam address fallback (`apps/api/src/geo`)
+- **Symptom:** Vietnamese apartment/shop queries (e.g. `Tòa S2.03 Vinhome Grand Park`) missed results on Photon-only lookup, and Goong URLs embed `api_key` in the query string.
+- **Root Cause:** Photon alone lacks many VN building prefixes, while Goong provides higher VN accuracy + optional `opening_hours` only when `GOONG_API_KEY` is configured.
+- **Prevention:** Prefer Goong (Autocomplete + Place Detail) when `GOONG_API_KEY` is configured via `ConfigService`, sanitize `api_key=...` before logging, and fall back to parallel Photon + Nominatim (`extratags=1`) merge/dedupe with VN prefix stripping (`Tòa`/`Chung cư`/`Quán`/`Tiệm`) in [geocoding.service.ts](../apps/api/src/geo/geocoding.service.ts).
 
 ### [2026-12-17] Running `pnpm build` / `nest build` crashes an active `start:dev` watch server (`apps/api`)
 - **Symptom:** Running `pnpm build` while `pnpm --filter api start:dev` was active killed the API with `Cannot find module '.../apps/api/dist/main'`.
@@ -67,6 +82,16 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Prevention:** Handle both object and string shapes in `decodeGeoJsonLine()` and keep Haversine fallback from duplicating stop `0`.
 
 ## Frontend (`apps/web`)
+
+### [2026-12-18] `SearchDropdown` inside scrollable `<Modal>` clips unless `inline` (`apps/web`)
+- **Symptom:** Absolute-positioned search dropdowns (`top-full`) inside `CreateTripModal`, `EditTripModal`, `TripSpotsEditor`, and `SpotModal` clipped at the modal's `max-h-[65vh] overflow-y-auto` scroll boundary.
+- **Root Cause:** `<Modal>` scrolls its body container, clipping `position: absolute` popovers that overflow below the input.
+- **Prevention:** Pass `inline` to [SearchDropdown.tsx](../apps/web/src/components/SearchDropdown.tsx) whenever rendered inside a `<Modal>` (keep absolute floating for `Omnibox`), and use `Modal.minimized` when switching to `Pin-on-Map` so unsaved form drafts persist.
+
+### [2026-12-18] Silent GPS template recommendation must not prompt on page load (`apps/web`)
+- **Symptom:** Calling `navigator.geolocation.getCurrentPosition()` automatically on mount triggers intrusive permission prompts and gets blocked by Safari/Chrome.
+- **Root Cause:** Browsers penalize unsolicited geolocation prompts outside explicit user gestures.
+- **Prevention:** Query `navigator.permissions?.query({ name: 'geolocation' })` and only auto-fetch coordinates when `state === 'granted'`; otherwise wait for an explicit user click (`Gợi ý theo vị trí của tôi` or `Về vị trí của tôi`) in [App.tsx](../apps/web/src/App.tsx) / [SampleTripsModal.tsx](../apps/web/src/components/SampleTripsModal.tsx).
 
 ### [2026-12-17] Pointer drag-and-drop race, jitter, and iOS Safari scroll trap (`apps/web`)
 - **Symptom:** Pointer reorder dropped commits on `pointerup`, jittered as siblings shifted, froze Desktop full-row drags after 5px, and conflicted with iOS vertical scroll if `touch-action: none` toggled dynamically.

@@ -36,6 +36,11 @@ export class CreateSpotDto {
   notes?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  openingHours?: string | null;
+
+  @IsOptional()
   @IsBoolean()
   visited?: boolean;
 
@@ -77,6 +82,11 @@ export class UpdateSpotDto {
   @IsString()
   @MaxLength(1000)
   notes?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  openingHours?: string | null;
 
   @IsOptional()
   @IsBoolean()

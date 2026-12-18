@@ -15,6 +15,8 @@ export interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   widthClass?: string;
+  /** Keeps the dialog mounted (but hidden) so unsaved inputs are preserved. */
+  minimized?: boolean;
 }
 
 /**
@@ -29,10 +31,11 @@ export function Modal({
   children,
   footer,
   widthClass = 'max-w-md',
+  minimized = false,
 }: ModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   useEffect(() => {
-    if (!open) {
+    if (!open || minimized) {
       return;
     }
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -42,10 +45,13 @@ export function Modal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, minimized, onClose]);
 
   if (!open) {
     return null;
+  }
+  if (minimized) {
+    return <div className="hidden">{children}</div>;
   }
   return (
     <div className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-6">

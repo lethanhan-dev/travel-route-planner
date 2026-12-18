@@ -36,15 +36,18 @@ apps/api/src/<feature>/
   - Authenticated auth routes: `GET /auth/me`, `PATCH /auth/me`, `POST /auth/change-password`, `POST /auth/logout-all`.
   - All `/trips/*`, `/spots/*`, `/clusters/*`, and `/geo/*` routes require `JwtAuthGuard`.
   - On cross-user access (`trip.userId !== currentUser.id`), throw `NotFoundException` (`404`) so resource existence is never leaked.
+  - **Trips, Sample Templates & Spots (`src/trips/`, `src/spots/`):**
+    - `POST /trips/seed/:templateId` seeds any template from `getSampleTripTemplate()` in `@travel-planner/shared` (auto-suffixing duplicate trip titles `(2)`, `(3)` and returning `400` on unknown IDs); keep `POST /trips/seed/dalat` delegating to `seedTemplate(userId, 'dalat')` for backward compatibility.
+    - `openingHours` (`@IsOptional()`, `@IsString()`, `@MaxLength(160)`) is persisted on spots (`POST/PATCH /trips/:tripId/spots`, `POST /trips`, `POST /trips/import`), mapped in `trip.mapper.ts`, and appended as the last CSV column in `trip-export.ts`.
   - **Cluster metadata (`src/clusters/`):** `PUT /trips/:tripId/clusters/:clusterKey` (rename) and `PUT /trips/:tripId/clusters/:clusterKey/order` (`ReorderClusterDto`: `@IsArray`, `@ArrayMaxSize(100)`, `@IsUUID(undefined, { each: true })`) enforce trip ownership (`404 TRIP_NOT_FOUND`), deduplicate `spotIds`, verify all `spotIds` belong to `tripId` (`404 SPOT_NOT_FOUND`), preserve the sibling field (`customName` ↔ `customOrder`), and delete the row when both are empty.
 - **SSRF Protection (`POST /geo/resolve-link`):**
   - Strict hostname allowlist: `maps.app.goo.gl`, `goo.gl`, `www.google.com`, `maps.google.com`.
   - Require `https:` protocol, reject private/loopback IPs and non-allowlisted hosts with `BadRequestException`.
-  - Follow redirects manually (`redirect: 'manual'`), max `3` hops, re-validating every `Location` target against the allowlist.
+  - Follow redirects manually (`redirect: 'manual'`), max `3` hops, re-validating every `Location` target against the allowlist, and extract optional place `name` from the resolved Google Maps URL.
 - **External Geo Proxies (`src/geo/`):**
-  - `GET /geo/search`: Photon API (Vietnam bbox + optional base bias) with Nominatim fallback (`countrycodes=vn`, proper `User-Agent`) and in-memory TTL cache.
+  - `GET /geo/search`: When optional `GOONG_API_KEY` is configured via `ConfigService`, prioritize Goong Place Autocomplete + Place Detail (extracting optional `opening_hours` and sanitizing `api_key=...` in logs); otherwise (or on failure) fall back seamlessly to parallel Photon + Nominatim (`countrycodes=vn`, `extratags=1`, proper `User-Agent`) merge/dedupe with Vietnamese prefix stripping (`Tòa`/`Chung cư`/`Quán`/`Tiệm`), concise `region`, and in-memory TTL cache.
   - `POST /geo/route`: OSRM public API with `5s` timeout (`AbortSignal.timeout(5000)`), in-memory cache, and graceful fallback to Haversine polyline/ETA on error/timeout.
-  - `GET /geo/pois`: Photon Reverse API (`/reverse`) as primary with Overpass API mirrors as fallback, bbox validation (`<= 0.15°`), 10-min quantized TTL cache, and in-flight dedup.
+  - `GET /geo/pois`: Photon Reverse API (`/reverse`) as primary with Overpass API mirrors as fallback (extracting `tags.opening_hours` when present), bbox validation (`<= 0.15°`), 10-min quantized TTL cache, and in-flight dedup.
 - **Error Handling & Message Codes:** Throw explicit NestJS HTTP exceptions (`BadRequestException`, `UnauthorizedException`, `ConflictException`, `NotFoundException`) with `MessageCode` enum values from `@travel-planner/shared` (never hardcoded Vietnamese prose or raw `Error` / leaked stack traces). DTO `class-validator` decorators must also pass `{ message: MessageCode.VALIDATION_* }` so the frontend translates them via `react-i18next`.
 
 ## 4. Execution Order & Verification

@@ -1,26 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Crosshair, Loader2, MapPin, Search, X } from 'lucide-react';
+import { Check, Crosshair, Loader2, Search, X } from 'lucide-react';
 import {
   MessageCode,
   SpotCategory,
-  parseMapLink,
   type GeoPoint,
   type GeoSearchResult,
   type Trip,
 } from '@travel-planner/shared';
 import type { ApiClient, SpotPayload, UpdateTripPayload } from '../lib/api';
 import { describeApiError } from '../lib/api';
+import { mergeStagedSpots } from '../lib/batchSpots';
 import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
+import { SearchDropdown } from './SearchDropdown';
 import {
   TripSpotsEditor,
   nextStagedSpotKey,
+  useGeoLookup,
   type StagedTripSpot,
 } from './TripSpotsEditor';
 import type { TripSpotsDiff } from '../hooks/useTripPlanner';
+import type { PickedMapLocation } from '../App';
 
 export interface EditTripModalProps {
   open: boolean;
@@ -28,9 +31,11 @@ export interface EditTripModalProps {
   client: ApiClient;
   onClose: () => void;
   onSave: (tripId: string, payload: UpdateTripPayload, spotDiff: TripSpotsDiff) => Promise<Trip>;
+  minimized?: boolean;
+  pickedLocation?: PickedMapLocation | null;
+  onPickBaseOnMap?: (query: string) => void;
+  onPickSpotOnMap?: (query: string) => void;
 }
-
-const SEARCH_DEBOUNCE_MS = 350;
 
 function normalizeCategory(value: SpotCategory | string | null | undefined): SpotCategory {
   return (
@@ -46,6 +51,10 @@ export function EditTripModal({
   client,
   onClose,
   onSave,
+  minimized = false,
+  pickedLocation = null,
+  onPickBaseOnMap,
+  onPickSpotOnMap,
 }: EditTripModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
@@ -54,11 +63,14 @@ export function EditTripModal({
   const [baseName, setBaseName] = useState('');
   const [baseQuery, setBaseQuery] = useState('');
   const [spots, setSpots] = useState<StagedTripSpot[]>([]);
-  const [results, setResults] = useState<GeoSearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lastPickSeqRef = useRef(0);
+
+  const reportError = useMemo(() => (message: string) => setError(message), []);
+
+  const baseLookup = useGeoLookup(open, baseQuery, client, basePoint, reportError);
 
   useEffect(() => {
     if (!open || !trip) {
@@ -68,7 +80,6 @@ export function EditTripModal({
     setDescription(trip.description ?? '');
     setBaseName(trip.baseName ?? '');
     setBaseQuery('');
-    setResults([]);
     setError(null);
     setSpots(
       [...trip.spots]
@@ -90,103 +101,32 @@ export function EditTripModal({
   }, [open, trip]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !pickedLocation) {
       return;
     }
-    const trimmed = baseQuery.trim();
-    if (trimmed.length < 2) {
-      setResults([]);
-      setSearching(false);
+    if (pickedLocation.seq === lastPickSeqRef.current) {
       return;
     }
-
-    const direct = parseMapLink(trimmed);
-    if (direct.kind === 'coordinates') {
-      setResults([
-        {
-          name: `${direct.lat.toFixed(5)}, ${direct.lng.toFixed(5)}`,
-          displayName: t('omnibox.pastedCoords'),
-          lat: direct.lat,
-          lng: direct.lng,
-          source: 'photon',
-        },
-      ]);
-      setSearching(false);
-      return;
-    }
-
-    if (direct.kind === 'shortlink') {
-      let cancelled = false;
-      setSearching(true);
-      setResults([]);
-      client
-        .resolveLink(direct.url)
-        .then((resolved) => {
-          if (!cancelled) {
-            setResults([
-              {
-                name: t('omnibox.resolvedLinkName'),
-                displayName: t('spotModal.resolvedCoords'),
-                lat: resolved.lat,
-                lng: resolved.lng,
-                source: 'photon',
-              },
-            ]);
-          }
-        })
-        .catch((caught: unknown) => {
-          if (!cancelled) {
-            setError(describeApiError(caught));
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setSearching(false);
-          }
-        });
-      return () => {
-        cancelled = true;
+    lastPickSeqRef.current = pickedLocation.seq;
+    if (pickedLocation.target.endsWith('Base')) {
+      setBasePoint(pickedLocation.point);
+      setBaseName(
+        (current) =>
+          current.trim() || pickedLocation.initialName || t('mapPicker.defaultPickedName'),
+      );
+      setBaseQuery('');
+      baseLookup.clearResults();
+    } else {
+      const staged: StagedTripSpot = {
+        key: nextStagedSpotKey(),
+        name: pickedLocation.initialName || t('mapPicker.defaultPickedName'),
+        lat: pickedLocation.point.lat,
+        lng: pickedLocation.point.lng,
+        category: SpotCategory.LANDMARK,
       };
+      setSpots((current) => mergeStagedSpots(current, [staged]).spots);
     }
-
-    if (/^https?:\/\//i.test(trimmed)) {
-      setResults([]);
-      setSearching(false);
-      return;
-    }
-
-    let cancelled = false;
-    setSearching(true);
-    const timer = window.setTimeout(() => {
-      client
-        .searchGeo({
-          q: trimmed,
-          lat: basePoint?.lat,
-          lng: basePoint?.lng,
-          limit: 6,
-        })
-        .then((found) => {
-          if (!cancelled) {
-            setResults(found);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setResults([]);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) {
-            setSearching(false);
-          }
-        });
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, baseQuery, basePoint, client, t]);
+  }, [open, pickedLocation, baseLookup, t]);
 
   const useCurrentLocation = useCallback(async () => {
     setLocating(true);
@@ -209,14 +149,14 @@ export function EditTripModal({
     setBasePoint({ lat: result.lat, lng: result.lng });
     setBaseName(result.name);
     setBaseQuery('');
-    setResults([]);
+    baseLookup.clearResults();
   };
 
   const clearBase = (): void => {
     setBasePoint(null);
     setBaseName('');
     setBaseQuery('');
-    setResults([]);
+    baseLookup.clearResults();
   };
 
   const computeSpotDiff = (): TripSpotsDiff => {
@@ -287,6 +227,7 @@ export function EditTripModal({
       description={t('editTrip.description')}
       widthClass="max-w-lg"
       onClose={onClose}
+      minimized={minimized}
       footer={
         <>
           <button
@@ -393,35 +334,23 @@ export function EditTripModal({
                 placeholder={t('createTrip.baseSearchPlaceholder')}
                 className="w-full rounded-lg border border-slate-300/90 bg-slate-50/70 py-1.5 pl-7 pr-7 text-[11.5px] font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
               />
-              {searching ? (
+              {baseLookup.busy ? (
                 <Spinner className="absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-brand-600" />
               ) : null}
             </label>
           </div>
 
-          {results.length > 0 ? (
-            <ul className="max-h-32 space-y-0.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 thin-scrollbar">
-              {results.map((result, index) => (
-                <li key={`${result.lat}-${result.lng}-${index}`}>
-                  <button
-                    type="button"
-                    onClick={() => pickBase(result)}
-                    className="flex w-full items-start gap-1.5 rounded-lg px-2 py-1 text-left transition hover:bg-slate-50"
-                  >
-                    <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-brand-600" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[11.5px] font-semibold text-slate-800">
-                        {result.name}
-                      </span>
-                      <span className="block truncate text-[10.5px] text-slate-400">
-                        {result.displayName}
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <SearchDropdown
+            inline
+            results={baseLookup.results}
+            query={baseQuery}
+            settled={!baseLookup.busy && baseLookup.settledQuery === baseQuery.trim()}
+            base={basePoint}
+            onSelect={pickBase}
+            onPickOnMap={onPickBaseOnMap}
+            onPasteQuery={(text) => setBaseQuery(text)}
+            onClipboardError={setError}
+          />
         </div>
 
         <TripSpotsEditor
@@ -429,6 +358,7 @@ export function EditTripModal({
           onChange={setSpots}
           client={client}
           basePoint={basePoint}
+          onPickOnMap={onPickSpotOnMap}
         />
 
         {error ? (

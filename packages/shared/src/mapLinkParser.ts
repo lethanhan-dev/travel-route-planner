@@ -14,6 +14,10 @@ const QUERY_PATTERN = new RegExp(
 );
 const RAW_PATTERN = new RegExp(String.raw`^\s*${COORD_PATTERN}\s*,\s*${COORD_PATTERN}\s*$`);
 
+const PLACE_NAME_PATTERN = /\/maps\/place\/([^/?#]+)/i;
+const RAW_DECIMAL_COORDS_PATTERN = /^\s*-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?\s*$/;
+const DMS_COORDS_PATTERN = /°.*[NSEW]/i;
+
 /**
  * Parses coordinates out of a Google Maps / raw coordinate string.
  *
@@ -42,11 +46,47 @@ export function parseMapLink(input: string): MapLinkParserResult {
     const match = pattern.exec(raw);
     const point = match ? toPoint(match[1], match[2]) : null;
     if (point) {
-      return { kind: 'coordinates', ...point, strategy };
+      const name = extractGoogleMapsPlaceName(raw);
+      return { kind: 'coordinates', ...point, strategy, ...(name ? { name } : {}) };
     }
   }
 
   return { kind: 'unsupported', reason: MessageCode.GEO_COORDS_NOT_FOUND };
+}
+
+/**
+ * Extracts a human-readable place name from a Google Maps `/maps/place/<name>`
+ * URL. Returns `null` when the URL has no place segment, the segment is empty,
+ * or it only encodes coordinates (decimal or DMS).
+ */
+export function extractGoogleMapsPlaceName(rawUrl: string): string | null {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
+    return null;
+  }
+  const match = PLACE_NAME_PATTERN.exec(rawUrl);
+  const segment = match?.[1];
+  if (segment === undefined || segment.length === 0) {
+    return null;
+  }
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment.replace(/\+/g, ' '));
+  } catch {
+    decoded = segment.replace(/\+/g, ' ');
+  }
+
+  const cleaned = decoded.replace(/\s+/g, ' ').trim();
+  if (cleaned.length === 0) {
+    return null;
+  }
+  if (RAW_DECIMAL_COORDS_PATTERN.test(cleaned)) {
+    return null;
+  }
+  if (DMS_COORDS_PATTERN.test(cleaned)) {
+    return null;
+  }
+  return cleaned;
 }
 
 /** Returns a normalized URL when `input` is a known Google Maps shortlink. */

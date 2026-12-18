@@ -34,6 +34,31 @@ export function normalizeSpotName(name: string): string {
   return name.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+/**
+ * Returns the first existing spot that duplicates `candidate`, or `null` when
+ * distinct. Two spots duplicate when their normalized names match (with a
+ * non-empty candidate name) or when they sit within `thresholdKm` of each other.
+ */
+export function findDuplicateSpot<T extends { name: string; lat: number; lng: number }>(
+  existing: readonly T[],
+  candidate: { name: string; lat: number; lng: number },
+  thresholdKm = 0.03,
+): T | null {
+  const candidateName = normalizeSpotName(candidate.name);
+  for (const spot of existing) {
+    if (candidateName.length > 0 && candidateName === normalizeSpotName(spot.name)) {
+      return spot;
+    }
+    if (
+      haversineKm({ lat: spot.lat, lng: spot.lng }, { lat: candidate.lat, lng: candidate.lng }) <=
+      thresholdKm
+    ) {
+      return spot;
+    }
+  }
+  return null;
+}
+
 /** True when two spots share a normalized name or sit within `thresholdKm`. */
 function isDuplicate<T extends { name: string; lat: number; lng: number }>(
   a: T,
@@ -79,7 +104,9 @@ export function mergeStagedSpots<T extends { name: string; lat: number; lng: num
 }
 
 /** Resolves a Google Maps shortlink to coordinates (injected for testability). */
-export type ShortlinkResolver = (url: string) => Promise<GeoPoint | null>;
+export type ShortlinkResolver = (
+  url: string,
+) => Promise<(GeoPoint & { name?: string | null }) | null>;
 
 /** Resolves a plain place name or address to a named coordinate (injected for testability). */
 export type PlaceSearcher = (
@@ -145,9 +172,12 @@ export async function parseBatchSpots(
       async (entry) => {
         try {
           if (entry.shortlink && resolveShortlink) {
-            const point = await resolveShortlink(entry.shortlink);
-            if (point) {
-              resolvedLookups.set(entry.line, { point });
+            const resolved = await resolveShortlink(entry.shortlink);
+            if (resolved) {
+              resolvedLookups.set(entry.line, {
+                ...(resolved.name ? { name: resolved.name } : {}),
+                point: { lat: resolved.lat, lng: resolved.lng },
+              });
             }
           } else if (entry.searchQuery && searchPlace) {
             const match = await searchPlace(entry.searchQuery);
@@ -217,7 +247,7 @@ function parseLine(
 
   const parsed = parseLink(text);
   if (parsed.kind === 'coordinates') {
-    return { ...base, point: { lat: parsed.lat, lng: parsed.lng } };
+    return { ...base, name: parsed.name ?? fallbackName, point: { lat: parsed.lat, lng: parsed.lng } };
   }
   if (parsed.kind === 'shortlink') {
     return { ...base, shortlink: parsed.url };

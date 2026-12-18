@@ -1,4 +1,5 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { MessageCode, SpotCategory } from '@travel-planner/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { GeocodingService } from './geocoding.service.js';
@@ -77,7 +78,7 @@ describe('ssrf-guard', () => {
 });
 
 describe('LinkResolverService', () => {
-  it('follows allowlisted redirects manually and extracts coordinates', async () => {
+  it('follows allowlisted redirects manually and extracts coordinates + place name', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(null, {
         status: 302,
@@ -93,6 +94,7 @@ describe('LinkResolverService', () => {
     expect(resolved).toEqual({
       lat: 11.9428,
       lng: 108.4374,
+      name: 'Da Lat',
       source: 'google-maps',
       resolvedFrom: 'https://maps.app.goo.gl/short',
     });
@@ -100,6 +102,38 @@ describe('LinkResolverService', () => {
       'https://maps.app.goo.gl/short',
       expect.objectContaining({ redirect: 'manual' }),
     );
+  });
+
+  it('extracts the place name from HTML og:title when the body carries coordinates', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://www.google.com/maps/search/?api=1&query=Da+Lat' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          '<html><head><meta property="og:title" content="Da Lat &amp; surrounds · Google Maps"></head>' +
+            '<body>@11.9404,108.4419</body></html>',
+          {
+            status: 200,
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          },
+        ),
+      );
+    const service = new LinkResolverService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const resolved = await service.resolve('https://maps.app.goo.gl/short');
+
+    expect(resolved).toEqual({
+      lat: 11.9404,
+      lng: 108.4419,
+      name: 'Da Lat & surrounds',
+      source: 'google-maps',
+      resolvedFrom: 'https://maps.app.goo.gl/short',
+    });
   });
 
   it('blocks redirect pointing to an internal host', async () => {
@@ -118,7 +152,7 @@ describe('LinkResolverService', () => {
 });
 
 describe('GeocodingService', () => {
-  it('falls back from Photon to Nominatim and caches results', async () => {
+  it('merges Photon and Nominatim in parallel and caches results', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse({ features: [] }))
@@ -141,6 +175,208 @@ describe('GeocodingService', () => {
     expect(first[0]?.source).toBe('nominatim');
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('merges and dedupes Photon + Nominatim, keeping the richer entry with a concise region', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [
+            photonFeature('1', 'Chợ Đà Lạt', 108.4374, 11.9428, 'amenity', 'marketplace', {
+              city: 'Đà Lạt',
+              state: 'Lâm Đồng',
+            }),
+            photonFeature('2', 'Khách sạn X', 108.44, 11.94, 'tourism', 'hotel', {
+              city: 'Đà Lạt',
+            }),
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            display_name: 'Chợ Đà Lạt, Phường 1, Đà Lạt, Lâm Đồng, Việt Nam',
+            lat: '11.9428',
+            lon: '108.4374',
+            type: 'marketplace',
+            address: { city: 'Đà Lạt', state: 'Lâm Đồng' },
+          },
+        ]),
+      );
+    const service = new GeocodingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const results = await service.search('Chợ Đà Lạt');
+
+    expect(results).toHaveLength(2);
+    const cho = results.find((result) => result.name === 'Chợ Đà Lạt');
+    expect(cho?.source).toBe('nominatim');
+    expect(cho?.region).toBe('Đà Lạt');
+    expect(cho?.displayName).toContain('Phường 1');
+    expect(results.some((result) => result.name === 'Khách sạn X' && result.source === 'photon')).toBe(
+      true,
+    );
+  });
+
+  it('strips a Vietnamese venue prefix and retries with the remainder', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ features: [] }))
+      .mockResolvedValueOnce(jsonResponse([]))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [photonFeature('1', 'S2.03 Vinhomes', 108.72, 10.79, 'building', 'apartments')],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse([]));
+    const service = new GeocodingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const results = await service.search('Tòa S2.03 Vinhomes');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.name).toBe('S2.03 Vinhomes');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[2]?.[0]).toContain('S2.03+Vinhomes');
+  });
+
+  it('uses Goong when GOONG_API_KEY is configured', async () => {
+    const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ predictions: [{ place_id: 'abc123', description: 'Da Lat' }] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          result: {
+            name: 'Da Lat',
+            formatted_address: 'Da Lat, Lâm Đồng, Việt Nam',
+            geometry: { location: { lat: 11.94, lng: 108.44 } },
+            compound: { province: 'Lâm Đồng' },
+          },
+        }),
+      );
+    const service = new GeocodingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    const results = await service.search('Da Lat');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.source).toBe('goong');
+    expect(results[0]?.region).toBe('Lâm Đồng');
+  });
+
+  it('extracts opening hours from Goong Place/Detail periods', async () => {
+    const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ predictions: [{ place_id: 'abc123', description: 'Da Lat' }] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          result: {
+            name: 'Chợ Đà Lạt',
+            formatted_address: 'Chợ Đà Lạt, Lâm Đồng, Việt Nam',
+            geometry: { location: { lat: 11.94, lng: 108.44 } },
+            compound: { province: 'Lâm Đồng' },
+            opening_hours: {
+              periods: [
+                { open: { day: 0, time: '0700' }, close: { day: 0, time: '2200' } },
+                { open: { day: 1, time: '0700' }, close: { day: 1, time: '2200' } },
+                { open: { day: 2, time: '0700' }, close: { day: 2, time: '2200' } },
+              ],
+            },
+          },
+        }),
+      );
+    const service = new GeocodingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    const results = await service.search('Chợ Đà Lạt');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.openingHours).toBe('07:00 – 22:00');
+  });
+
+  it('extracts 24/7 opening hours from a Goong open-only period', async () => {
+    const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ predictions: [{ place_id: 'abc123', description: 'Da Lat' }] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          result: {
+            name: 'Hồ Xuân Hương',
+            formatted_address: 'Hồ Xuân Hương, Đà Lạt, Việt Nam',
+            geometry: { location: { lat: 11.94, lng: 108.44 } },
+            opening_hours: {
+              periods: [{ open: { day: 0, time: '0000' } }],
+            },
+          },
+        }),
+      );
+    const service = new GeocodingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    const results = await service.search('Hồ Xuân Hương');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.openingHours).toBe('24/7');
+  });
+
+  it('extracts opening hours from Nominatim extratags', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ features: [] }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            display_name: 'Chợ Đà Lạt, Lâm Đồng, Việt Nam',
+            lat: '11.9428',
+            lon: '108.4374',
+            type: 'marketplace',
+            extratags: { opening_hours: 'Mo-Su 07:00-22:00' },
+          },
+        ]),
+      );
+    const service = new GeocodingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const results = await service.search('Chợ Đà Lạt');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.source).toBe('nominatim');
+    expect(results[0]?.openingHours).toBe('07:00 – 22:00');
+  });
+
+  it('falls back to OSM when Goong fails', async () => {
+    const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'invalid key' }, 401))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [photonFeature('1', 'Đà Lạt', 108.44, 11.94, 'place', 'city', { state: 'Lâm Đồng' })],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse([]));
+    const service = new GeocodingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    const results = await service.search('Đà Lạt');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.source).toBe('photon');
   });
 
   it('returns [] when both providers succeed with no matches', async () => {
@@ -344,6 +580,28 @@ describe('PoiService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[0]).toContain('photon.komoot.io/reverse');
     expect(fetchMock.mock.calls[1]?.[0]).toContain('overpass-api.de');
+  });
+
+  it('extracts opening hours from Overpass element tags', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'down' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          elements: [
+            nodeElement('1', 'Quán', 11.935, 108.425, {
+              amenity: 'cafe',
+              opening_hours: 'Mo-Su 07:00-22:00',
+            }),
+          ],
+        }),
+      );
+    const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const pois = await service.listPois(VALID_BBOX);
+
+    expect(pois).toHaveLength(1);
+    expect(pois[0]?.openingHours).toBe('07:00 – 22:00');
   });
 
   it('falls back to the second Overpass mirror when Photon rejects and the first returns 429', async () => {

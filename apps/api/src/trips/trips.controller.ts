@@ -53,6 +53,15 @@ export class TripsController {
     return this.tripsService.seedDalat(user, dto);
   }
 
+  @Post('seed/:templateId')
+  seedTemplate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('templateId') templateId: string,
+    @Body() dto: SeedDalatDto,
+  ): Promise<Trip> {
+    return this.tripsService.seedTemplate(user, templateId, dto);
+  }
+
   @Post('import')
   import(
     @CurrentUser() user: AuthenticatedUser,

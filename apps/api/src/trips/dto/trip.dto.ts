@@ -80,6 +80,11 @@ export class SpotInputDto {
   notes?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  openingHours?: string | null;
+
+  @IsOptional()
   @IsBoolean()
   visited?: boolean;
 
