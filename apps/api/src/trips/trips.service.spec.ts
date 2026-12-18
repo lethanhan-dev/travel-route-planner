@@ -158,6 +158,67 @@ describe('TripsService', () => {
     });
   });
 
+  it('remaps import clientId into clusterMeta customOrder and preserves spot fields', async () => {
+    const { service, tx } = createTripsService();
+
+    await service.import(USER, {
+      version: 1,
+      trip: {
+        title: 'Imported with order',
+        spots: [
+          {
+            name: 'Spot A',
+            lat: 11.96,
+            lng: 108.46,
+            clientId: 'c-a',
+            openingHours: '07:00 – 22:00',
+            visited: true,
+            manualClusterId: 'cluster-1',
+          },
+          { name: 'Spot B', lat: 11.97, lng: 108.47, clientId: 'c-b', openingHours: '24/7' },
+          { name: 'Spot C', lat: 11.98, lng: 108.48, clientId: 'c-c' },
+        ],
+        clusterMeta: [
+          {
+            clusterKey: 'c1',
+            customName: 'Cụm 1',
+            customOrder: ['c-a', 'c-b', 'unknown-id', 'c-a', 'c-c'],
+          },
+        ],
+      },
+    });
+
+    const spotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+      data: Array<{
+        id: string;
+        openingHours: string | null;
+        visited: boolean;
+        manualClusterId: string | null;
+      }>;
+    };
+    expect(spotCall.data).toHaveLength(3);
+    expect(spotCall.data[0]).toEqual(
+      expect.objectContaining({
+        openingHours: '07:00 – 22:00',
+        visited: true,
+        manualClusterId: 'cluster-1',
+      }),
+    );
+    expect(spotCall.data[1]).toEqual(expect.objectContaining({ openingHours: '24/7' }));
+
+    const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+      data: Array<{ clusterKey: string; customName: string; customOrder: string[] }>;
+    };
+    expect(metaCall.data).toEqual([
+      {
+        tripId: 'trip-new',
+        clusterKey: 'c1',
+        customName: 'Cụm 1',
+        customOrder: [spotCall.data[0]!.id, spotCall.data[1]!.id, spotCall.data[2]!.id],
+      },
+    ]);
+  });
+
   it('seeds Da Lat demo trip with 8 spots and 3 clusters in a transaction', async () => {
     const { service, tx } = createTripsService();
     await service.seedDalat(USER, {});

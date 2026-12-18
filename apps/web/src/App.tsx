@@ -6,6 +6,7 @@ import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { AuthView } from './components/AuthView';
+import { AuthModal } from './components/AuthModal';
 import { MapView, type MapFocusCluster, type MapFocusSpot } from './components/MapView';
 import { MobileLayout } from './components/MobileLayout';
 import { SampleTripsModal } from './components/SampleTripsModal';
@@ -17,6 +18,7 @@ import { ToastBanner, Spinner } from './components/common';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
 import { requestCurrentLocation, type UserLocation } from './lib/geolocation';
+import { GUEST_MAX_TRIPS, countDirtyGuestTrips } from './lib/guestStore';
 
 const DESKTOP_QUERY = '(min-width: 768px)';
 const TOAST_TIMEOUT_MS = 4_000;
@@ -77,8 +79,7 @@ function useMediaQuery(query: string): boolean {
 
 export function App(): React.JSX.Element {
   const { t, i18n } = useTranslation();
-  const { status } = useAuth();
-  const planner = useTripPlanner();
+  const { status, isGuest } = useAuth();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
   const [modal, setModal] = useState<ModalState>(CLOSED_MODAL);
@@ -97,10 +98,26 @@ export function App(): React.JSX.Element {
   const [pickedLocation, setPickedLocation] = useState<PickedMapLocation | null>(null);
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [sampleTripsOpen, setSampleTripsOpen] = useState(false);
+  const [authModal, setAuthModal] = useState<{
+    open: boolean;
+    mode: 'login' | 'register';
+    reason: 'default' | 'limit';
+  }>({ open: false, mode: 'login', reason: 'default' });
   const focusSeqRef = useRef(0);
   const pickSeqRef = useRef(0);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
+
+  const openAuthModal = useCallback(
+    (mode: 'login' | 'register' = 'login', reason: 'default' | 'limit' = 'default') => {
+      setCreateTripOpen(false);
+      setSampleTripsOpen(false);
+      setAuthModal({ open: true, mode, reason });
+    },
+    [],
+  );
+
+  const planner = useTripPlanner({ onGuestLimitReached: () => openAuthModal('register', 'limit') });
 
   const handleFocusSpot = useCallback((spotId: string) => {
     focusSeqRef.current += 1;
@@ -202,7 +219,7 @@ export function App(): React.JSX.Element {
   // Never trigger a permission prompt on load: only read the current geolocation
   // permission state and silently resolve the position when it is already granted.
   useEffect(() => {
-    if (status !== 'authenticated') {
+    if (status !== 'authenticated' && status !== 'guest') {
       return;
     }
     const permissions = navigator.permissions;
@@ -232,6 +249,12 @@ export function App(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
+  }, [status]);
+
+  useEffect(() => {
+    if (status === 'authenticated') {
+      setAuthModal((current) => (current.open ? { ...current, open: false } : current));
+    }
   }, [status]);
 
   const recommendedTemplate = useMemo(
@@ -287,12 +310,19 @@ export function App(): React.JSX.Element {
         setMobileSheetOpen(false);
         setMobileTab('map');
       },
-      onOpenCreateTrip: () => setCreateTripOpen(true),
+      onOpenCreateTrip: () => {
+        if (isGuest && planner.trips.length >= GUEST_MAX_TRIPS) {
+          openAuthModal('register', 'limit');
+          return;
+        }
+        setCreateTripOpen(true);
+      },
       onOpenSampleTrips: () => setSampleTripsOpen(true),
+      onOpenAuth: openAuthModal,
       onEditTrip: (trip) => setEditingTripId(trip.id),
       onStartMapPickFromOmnibox: (initialName) => startMapPick('omnibox', initialName),
     }),
-    [planner, handleFocusSpot, startMapPick],
+    [planner, handleFocusSpot, startMapPick, isGuest, openAuthModal],
   );
 
   const clearClusterFocus = useCallback(() => {
@@ -325,7 +355,7 @@ export function App(): React.JSX.Element {
     );
   }
 
-  if (status !== 'authenticated') {
+  if (status === 'anonymous') {
     return <AuthView />;
   }
 
@@ -521,6 +551,14 @@ export function App(): React.JSX.Element {
         }}
         onNotify={planner.notify}
         onClose={() => setSampleTripsOpen(false)}
+      />
+
+      <AuthModal
+        open={authModal.open}
+        initialMode={authModal.mode}
+        reason={authModal.reason}
+        dirtyTripCount={authModal.open && isGuest ? countDirtyGuestTrips() : 0}
+        onClose={() => setAuthModal((current) => ({ ...current, open: false }))}
       />
     </div>
   );

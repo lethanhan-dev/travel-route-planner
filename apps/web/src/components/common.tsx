@@ -15,6 +15,8 @@ export interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   widthClass?: string;
+  /** Max height class applied to the scrollable modal body wrapper. */
+  bodyMaxHeightClass?: string;
   /** Keeps the dialog mounted (but hidden) so unsaved inputs are preserved. */
   minimized?: boolean;
 }
@@ -31,6 +33,7 @@ export function Modal({
   children,
   footer,
   widthClass = 'max-w-md',
+  bodyMaxHeightClass = 'max-h-[65vh]',
   minimized = false,
 }: ModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
@@ -83,7 +86,7 @@ export function Modal({
             <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="max-h-[65vh] overflow-y-auto px-5 py-4 thin-scrollbar">{children}</div>
+        <div className={`${bodyMaxHeightClass} overflow-y-auto px-5 py-4 thin-scrollbar`}>{children}</div>
         {footer ? (
           <footer className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
             {footer}

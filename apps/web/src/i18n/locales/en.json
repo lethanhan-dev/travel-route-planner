@@ -39,6 +39,7 @@
     "GEO_LOCATION_TIMEOUT": "Timed out getting your location. Try again.",
     "GEO_POI_BBOX_INVALID": "This area is too wide. Zoom in to see nearby places.",
     "GEO_POI_UNAVAILABLE": "Can't load nearby places right now. Try again later.",
+    "GEO_RATE_LIMITED": "Too many map/search requests. Please wait a moment and try again.",
 
     "HTTP_BAD_REQUEST": "Something looks off. Please check your details.",
     "HTTP_UNAUTHORIZED": "Session expired.",
@@ -466,5 +467,26 @@
     "closed": "Closed",
     "alwaysOpen": "Open 24h",
     "readOnly": "Read-only"
+  },
+  "guest": {
+    "loginButton": "Sign in",
+    "loginAria": "Sign in or create an account",
+    "bannerTitle": "Using Guest mode",
+    "bannerText": "Trips are only saved on this browser.",
+    "bannerCta": "Sign up to save",
+    "bannerDismissAria": "Dismiss guest mode notice",
+    "mobileStripText": "Guest mode · Saved locally",
+    "mobileStripCta": "Save trips",
+    "tryAsGuest": "Try without signing in",
+    "continueAsGuest": "Continue as guest",
+    "modalTitleLogin": "Sign in to your account",
+    "modalTitleRegister": "Save your trips",
+    "modalDescription": "Sync your itineraries across devices and never lose your work.",
+    "migrationNotice": "{{count}} trip(s) will be saved to your account automatically.",
+    "limitNotice": "Guest mode saves up to {{limit}} trips. Create a free account for unlimited trips!",
+    "submitRegisterAndSave": "Create account & Save trips",
+    "toastMigrated": "Saved {{count}} guest trip(s) to your account.",
+    "toastMigrationPartial": "Saved {{migrated}} trip(s); {{failed}} failed to sync and stayed safe locally.",
+    "toastMigrationFailed": "Signed in, but guest trips couldn't sync yet — they are still kept safely on this device."
   }
 }

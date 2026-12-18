@@ -9,6 +9,7 @@ import {
   Crosshair,
   GripVertical,
   List,
+  LogIn,
   LogOut,
   Map as MapIcon,
   MapPin,
@@ -19,6 +20,7 @@ import {
   Settings2,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
@@ -85,8 +87,9 @@ export function MobileLayout({
   map,
 }: MobileLayoutProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { user, logout } = useAuth();
+  const { user, logout, isGuest } = useAuth();
   const { activeTrip, trips, clusters, spots, settings, categoryFilter } = planner;
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
   const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -310,55 +313,67 @@ export function MobileLayout({
           ) : null}
         </div>
         <LanguageSwitcher />
-        <div ref={userMenuRef} className="relative shrink-0">
+        {isGuest ? (
           <button
             type="button"
-            onClick={() => {
-              setUserMenuOpen((current) => !current);
-              setTripMenuOpen(false);
-            }}
-            aria-label={t('sidebar.userMenuAria')}
-            aria-expanded={userMenuOpen}
-            className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-1.5 transition hover:bg-slate-200"
+            onClick={() => handlers.onOpenAuth('login')}
+            aria-label={t('guest.loginAria')}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:bg-brand-700 active:scale-95"
           >
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-[10px] font-bold text-white">
-              {initialsOf(user?.displayName ?? user?.email ?? '?')}
-            </span>
-            <ChevronDown className="h-3 w-3 text-slate-400" />
+            <LogIn className="h-3 w-3" />
+            <span>{t('guest.loginButton')}</span>
           </button>
-          {userMenuOpen ? (
-            <div className="absolute right-0 top-full z-[1050] mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-              <div className="border-b border-slate-100 px-3 py-2">
-                <p className="truncate text-xs font-semibold text-slate-800">
-                  {user?.displayName ?? t('sidebar.defaultUser')}
-                </p>
-                <p className="truncate text-[11px] text-slate-400">{user?.email ?? ''}</p>
+        ) : (
+          <div ref={userMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setUserMenuOpen((current) => !current);
+                setTripMenuOpen(false);
+              }}
+              aria-label={t('sidebar.userMenuAria')}
+              aria-expanded={userMenuOpen}
+              className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-0.5 pl-0.5 pr-1.5 transition hover:bg-slate-200"
+            >
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-ink-900 text-[10px] font-bold text-white">
+                {initialsOf(user?.displayName ?? user?.email ?? '?')}
+              </span>
+              <ChevronDown className="h-3 w-3 text-slate-400" />
+            </button>
+            {userMenuOpen ? (
+              <div className="absolute right-0 top-full z-[1050] mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                <div className="border-b border-slate-100 px-3 py-2">
+                  <p className="truncate text-xs font-semibold text-slate-800">
+                    {user?.displayName ?? t('sidebar.defaultUser')}
+                  </p>
+                  <p className="truncate text-[11px] text-slate-400">{user?.email ?? ''}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setAccountOpen(true);
+                  }}
+                  className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  <Settings2 className="h-3.5 w-3.5" />
+                  {t('sidebar.accountAndPassword')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    void logout();
+                  }}
+                  className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  {t('sidebar.logout')}
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  setAccountOpen(true);
-                }}
-                className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                <Settings2 className="h-3.5 w-3.5" />
-                {t('sidebar.accountAndPassword')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  void logout();
-                }}
-                className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                {t('sidebar.logout')}
-              </button>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+          </div>
+        )}
       </header>
 
       <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
@@ -376,6 +391,29 @@ export function MobileLayout({
           ]}
         />
       </div>
+
+      {isGuest && !guestBannerDismissed ? (
+        <div className="flex items-center gap-2 border-b border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-[11px]">
+          <span className="min-w-0 flex-1 truncate font-medium text-amber-900">
+            {t('guest.mobileStripText')}
+          </span>
+          <button
+            type="button"
+            onClick={() => handlers.onOpenAuth('register')}
+            className="shrink-0 font-semibold text-brand-700 underline decoration-brand-300 underline-offset-2 transition hover:text-brand-800"
+          >
+            {t('guest.mobileStripCta')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setGuestBannerDismissed(true)}
+            aria-label={t('guest.bannerDismissAria')}
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-amber-700/70 transition hover:bg-amber-100 hover:text-amber-900"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      ) : null}
         </>
       ) : null}
 

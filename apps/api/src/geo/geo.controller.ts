@@ -5,7 +5,7 @@ import type {
   ResolvedMapLink,
   RoutePlan,
 } from '@travel-planner/shared';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { GeoRateLimitGuard } from './geo-rate-limit.guard.js';
 import { GeocodingService } from './geocoding.service.js';
 import { PoiQueryDto, ResolveLinkDto, RouteRequestDto, SearchQueryDto } from './dto/geo.dto.js';
 import { LinkResolverService } from './link-resolver.service.js';
@@ -13,7 +13,7 @@ import { PoiService } from './poi.service.js';
 import { RoutingService } from './routing.service.js';
 
 @Controller('geo')
-@UseGuards(JwtAuthGuard)
+@UseGuards(GeoRateLimitGuard)
 export class GeoController {
   constructor(
     private readonly linkResolver: LinkResolverService,

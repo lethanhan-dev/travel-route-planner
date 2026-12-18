@@ -94,6 +94,11 @@ export class SpotInputDto {
   manualClusterId?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  clientId?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Type(() => Number)
@@ -180,6 +185,13 @@ export class ClusterMetaInputDto {
   @IsString()
   @MaxLength(120)
   customName?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  customOrder?: string[];
 }
 
 export class ImportTripPayloadDto {

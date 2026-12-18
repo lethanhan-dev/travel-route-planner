@@ -504,13 +504,28 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
         { method: 'PUT', body: { spotIds } },
       ),
     resolveLink: (url) =>
-      request<ResolvedMapLink>('/geo/resolve-link', { method: 'POST', body: { url } }),
+      request<ResolvedMapLink>('/geo/resolve-link', {
+        method: 'POST',
+        body: { url },
+        anonymous: !getToken(),
+      }),
     searchGeo: (params, signal) =>
-      request<GeoSearchResult[]>(`/geo/search${buildQuery({ ...params })}`, { signal }),
+      request<GeoSearchResult[]>(`/geo/search${buildQuery({ ...params })}`, {
+        signal,
+        anonymous: !getToken(),
+      }),
     route: (stops, signal) =>
-      request<RoutePlan>('/geo/route', { method: 'POST', body: { stops, profile: 'driving' }, signal }),
+      request<RoutePlan>('/geo/route', {
+        method: 'POST',
+        body: { stops, profile: 'driving' },
+        signal,
+        anonymous: !getToken(),
+      }),
     listPois: (params, signal) =>
-      request<MapPoi[]>(`/geo/pois${buildQuery({ ...params })}`, { signal }),
+      request<MapPoi[]>(`/geo/pois${buildQuery({ ...params })}`, {
+        signal,
+        anonymous: !getToken(),
+      }),
   };
 }
 

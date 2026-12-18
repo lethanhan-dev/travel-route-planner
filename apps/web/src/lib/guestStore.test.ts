@@ -1,0 +1,389 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ExportFormat,
+  MessageCode,
+  type SampleTripTemplateId,
+  type Trip,
+} from '@travel-planner/shared';
+import { type ApiClient } from './api';
+import {
+  GUEST_MAX_TRIPS,
+  GUEST_STORAGE_KEY,
+  GuestTripLimitError,
+  clearGuestStorage,
+  countDirtyGuestTrips,
+  createGuestClient,
+  getDirtyGuestTrips,
+  isGuestStorageAvailable,
+  loadGuestTrips,
+  migrateGuestTrips,
+} from './guestStore';
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => {
+      map.clear();
+    },
+    getItem: (key) => map.get(key) ?? null,
+    key: (index) => Array.from(map.keys())[index] ?? null,
+    removeItem: (key) => {
+      map.delete(key);
+    },
+    setItem: (key, value) => {
+      map.set(key, String(value));
+    },
+  };
+}
+
+function rawGuestStorage(): string | null {
+  const storage = (globalThis as { localStorage: Storage }).localStorage;
+  return storage.getItem(GUEST_STORAGE_KEY);
+}
+
+function makeRemoteClient(): ApiClient {
+  const remote = {
+    baseUrl: 'http://api.test',
+    request: vi.fn(),
+    register: vi.fn(),
+    login: vi.fn(),
+    refresh: vi.fn(),
+    logout: vi.fn(),
+    logoutAll: vi.fn(),
+    me: vi.fn(),
+    updateProfile: vi.fn(),
+    changePassword: vi.fn(),
+    listTrips: vi.fn(),
+    createTrip: vi.fn(),
+    getTrip: vi.fn(),
+    updateTrip: vi.fn(),
+    deleteTrip: vi.fn(),
+    seedDalat: vi.fn(),
+    seedTemplate: vi.fn(),
+    importTrip: vi.fn(),
+    updateSettings: vi.fn(),
+    exportTrip: vi.fn(),
+    createSpot: vi.fn(),
+    updateSpot: vi.fn(),
+    deleteSpot: vi.fn(),
+    renameCluster: vi.fn(),
+    reorderCluster: vi.fn(),
+    resolveLink: vi.fn(),
+    searchGeo: vi.fn(),
+    route: vi.fn(),
+    listPois: vi.fn(),
+  };
+  return remote as ApiClient;
+}
+
+beforeEach(() => {
+  vi.stubGlobal('localStorage', createMemoryStorage());
+  clearGuestStorage();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('loadGuestTrips auto-seed', () => {
+  it('auto-seeds a Da Lat trip on fresh storage without marking it dirty', () => {
+    const trips = loadGuestTrips();
+
+    expect(trips).toHaveLength(1);
+    expect(trips[0]?.title).toBe('Đà Lạt 2N1Đ');
+    expect(trips[0]?.userId).toBe('guest');
+    expect(trips[0]?.spots.length).toBeGreaterThan(0);
+    expect(countDirtyGuestTrips()).toBe(0);
+    expect(getDirtyGuestTrips()).toHaveLength(0);
+  });
+
+  it('persists the seeded trip to localStorage for the next load', () => {
+    const first = loadGuestTrips();
+    const firstId = first[0]?.id;
+
+    const second = loadGuestTrips();
+    expect(second.map((trip) => trip.id)).toEqual(first.map((trip) => trip.id));
+
+    const raw = rawGuestStorage();
+    expect(raw).not.toBeNull();
+    const state = JSON.parse(raw ?? '{}') as {
+      version: number;
+      initialized: boolean;
+      trips: Trip[];
+    };
+    expect(state.version).toBe(1);
+    expect(state.initialized).toBe(true);
+    expect(state.trips.map((trip) => trip.id)).toEqual([firstId]);
+  });
+
+  it('does not resurrect Da Lat after deleting all trips', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trips = await client.listTrips();
+    expect(trips).toHaveLength(1);
+
+    await client.deleteTrip(trips[0]?.id ?? '');
+    await expect(client.listTrips()).resolves.toEqual([]);
+    await expect(client.listTrips()).resolves.toEqual([]);
+  });
+
+  it('resets cleanly to a fresh seeded state when the stored JSON is corrupted', () => {
+    const storage = (globalThis as { localStorage: Storage }).localStorage;
+    storage.setItem(GUEST_STORAGE_KEY, '{not-json');
+
+    const trips = loadGuestTrips();
+    expect(trips).toHaveLength(1);
+    expect(trips[0]?.title).toBe('Đà Lạt 2N1Đ');
+    expect(countDirtyGuestTrips()).toBe(0);
+  });
+});
+
+describe('dirty tracking and cluster metadata', () => {
+  it('marks the trip dirty when editing a spot, changing settings or a cluster', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    expect(countDirtyGuestTrips()).toBe(0);
+
+    await client.updateSettings(trip?.id ?? '', { epsKm: 3 });
+    expect(countDirtyGuestTrips()).toBe(1);
+
+    const spot = await client.createSpot(trip?.id ?? '', { name: 'Quán cà phê', lat: 11.9, lng: 108.4 });
+    await client.updateSpot(trip?.id ?? '', spot.id, { visited: true });
+    expect(countDirtyGuestTrips()).toBe(1);
+
+    await client.renameCluster(trip?.id ?? '', 'cluster-1', 'Khu trung tâm');
+    expect(countDirtyGuestTrips()).toBe(1);
+  });
+
+  it('rename and reorder preserve each sibling field and prune empty rows', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    const tripId = trip?.id ?? '';
+    const spots = (await client.getTrip(tripId)).spots;
+    const [a, b, c] = spots;
+
+    await client.renameCluster(tripId, 'cluster-1', 'Trung tâm mới');
+    const reordered = await client.reorderCluster(tripId, 'cluster-1', [b?.id ?? '', a?.id ?? '']);
+    expect(reordered.customName).toBe('Trung tâm mới');
+    expect(reordered.customOrder).toEqual([b?.id, a?.id]);
+
+    await client.reorderCluster(tripId, 'cluster-2', [c?.id ?? '']);
+    const renamed = await client.renameCluster(tripId, 'cluster-2', 'Trại Mát mới');
+    expect(renamed.customName).toBe('Trại Mát mới');
+    expect(renamed.customOrder).toEqual([c?.id]);
+
+    const empty = await client.renameCluster(tripId, 'cluster-3', '   ');
+    expect(empty.customName).toBe('');
+    expect(empty.customOrder).toEqual([]);
+    const after = await client.getTrip(tripId);
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'cluster-3')).toBeUndefined();
+  });
+
+  it('deleteSpot scrubs the removed id from customOrder and prunes empty rows', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    const tripId = trip?.id ?? '';
+    const spots = (await client.getTrip(tripId)).spots;
+    const [a, b] = spots;
+
+    await client.reorderCluster(tripId, 'cluster-1', [a?.id ?? '', b?.id ?? '']);
+    await client.deleteSpot(tripId, a?.id ?? '');
+
+    const after = await client.getTrip(tripId);
+    expect(after.spots.some((spot) => spot.id === a?.id)).toBe(false);
+    const meta = after.clusterMeta.find((entry) => entry.clusterKey === 'cluster-1');
+    expect(meta?.customOrder).toEqual([b?.id]);
+
+    await client.reorderCluster(tripId, 'trung-tam', [b?.id ?? '']);
+    await client.deleteSpot(tripId, b?.id ?? '');
+    const pruned = await client.getTrip(tripId);
+    expect(pruned.clusterMeta.find((entry) => entry.clusterKey === 'trung-tam')).toBeUndefined();
+  });
+
+  it('getTrip throws 404 for a missing trip', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    await expect(client.getTrip('missing')).rejects.toMatchObject({
+      status: 404,
+      message: MessageCode.TRIP_NOT_FOUND,
+    });
+  });
+});
+
+describe('guest trip limit and title rules', () => {
+  it('rejects createTrip, seedTemplate and importTrip at the limit', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    await client.createTrip({ title: 'Chuyến 1' });
+    await client.createTrip({ title: 'Chuyến 2' });
+
+    await expect(client.createTrip({ title: 'Chuyến 3' })).rejects.toBeInstanceOf(GuestTripLimitError);
+    await expect(client.seedTemplate('saigon')).rejects.toBeInstanceOf(GuestTripLimitError);
+    await expect(client.importTrip({ trip: { title: 'Nhập khẩu' } })).rejects.toBeInstanceOf(
+      GuestTripLimitError,
+    );
+    expect(GUEST_MAX_TRIPS).toBe(3);
+  });
+
+  it('exposes the limit on the GuestTripLimitError', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    await client.createTrip({ title: 'A' });
+    await client.createTrip({ title: 'B' });
+
+    const error = await client.createTrip({ title: 'C' }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(GuestTripLimitError);
+    expect((error as GuestTripLimitError).limit).toBe(3);
+  });
+
+  it('rejects a duplicate title case-insensitively', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    await client.createTrip({ title: 'Chuyến đi' });
+
+    await expect(client.createTrip({ title: '  chuyến ĐI ' })).rejects.toMatchObject({
+      status: 409,
+      message: MessageCode.TRIP_DUPLICATE_TITLE,
+    });
+  });
+
+  it('auto-suffixes a duplicate title when seeding a template', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const seeded = await client.seedTemplate('dalat');
+
+    expect(seeded.title).toBe('Đà Lạt 2N1Đ (2)');
+  });
+
+  it('throws 404 when seeding an unknown template', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    await expect(
+      client.seedTemplate('not-a-template' as SampleTripTemplateId),
+    ).rejects.toMatchObject({ status: 404, message: MessageCode.TRIP_NOT_FOUND });
+  });
+
+  it('exports JSON and CSV in memory', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    const tripId = trip?.id ?? '';
+
+    const json = await client.exportTrip(tripId, ExportFormat.JSON);
+    expect(json.contentType).toContain('application/json');
+    const parsed = JSON.parse(json.content) as { trip: { title: string } };
+    expect(parsed.trip.title).toBe('Đà Lạt 2N1Đ');
+
+    const csv = await client.exportTrip(tripId, ExportFormat.CSV);
+    expect(csv.contentType).toContain('text/csv');
+    expect(csv.content).toContain('spotId');
+  });
+});
+
+describe('private mode fallback', () => {
+  it('keeps working in memory when localStorage.setItem throws', async () => {
+    const base = createMemoryStorage();
+    const blocked: Storage = {
+      ...base,
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    vi.stubGlobal('localStorage', blocked);
+
+    expect(isGuestStorageAvailable()).toBe(false);
+
+    const client = createGuestClient(makeRemoteClient());
+    const trips = await client.listTrips();
+    expect(trips).toHaveLength(1);
+
+    const created = await client.createTrip({ title: 'Chuyến offline' });
+    expect(created.title).toBe('Chuyến offline');
+    await expect(client.listTrips()).resolves.toHaveLength(2);
+  });
+});
+
+describe('migrateGuestTrips', () => {
+  it('skips the untouched auto-seeded demo trip and clears storage', async () => {
+    const remote = makeRemoteClient();
+    loadGuestTrips();
+
+    const result = await migrateGuestTrips(remote);
+
+    expect(result).toEqual({ migratedCount: 0, firstMigratedTripId: null, failedCount: 0 });
+    expect(vi.mocked(remote.importTrip)).not.toHaveBeenCalled();
+    expect(rawGuestStorage()).toBeNull();
+  });
+
+  it('migrates dirty trips with clientId and customOrder, then clears storage', async () => {
+    const remote = makeRemoteClient();
+    const importTrip = vi.mocked(remote.importTrip);
+    importTrip.mockResolvedValue({ id: 'imported-1' } as Trip);
+
+    const client = createGuestClient(remote);
+    const trip = await client.createTrip({ title: 'Chuyến của khách' });
+    await client.createSpot(trip.id, { name: 'Điểm A', lat: 1, lng: 2 });
+    const spots = (await client.getTrip(trip.id)).spots;
+    await client.reorderCluster(trip.id, 'cluster-1', spots.map((spot) => spot.id));
+
+    const result = await migrateGuestTrips(remote);
+
+    expect(result.migratedCount).toBe(1);
+    expect(result.firstMigratedTripId).toBe('imported-1');
+    expect(result.failedCount).toBe(0);
+    expect(importTrip).toHaveBeenCalledTimes(1);
+
+    interface ImportedSpotPayload {
+      clientId: string;
+    }
+    interface ImportedPayload {
+      version: number;
+      trip: {
+        title: string;
+        spots: ImportedSpotPayload[];
+        clusterMeta: Array<{ customOrder: string[] }>;
+      };
+    }
+    const payload = importTrip.mock.calls[0]?.[0] as ImportedPayload;
+    expect(payload.version).toBe(1);
+    expect(payload.trip.title).toBe('Chuyến của khách');
+    expect(payload.trip.spots.map((spot) => spot.clientId)).toEqual(spots.map((spot) => spot.id));
+    expect(payload.trip.clusterMeta[0]?.customOrder).toEqual(spots.map((spot) => spot.id));
+
+    expect(rawGuestStorage()).toBeNull();
+  });
+
+  it('removes only migrated trips and retains failed ones on partial failure', async () => {
+    const remote = makeRemoteClient();
+    const importTrip = vi.mocked(remote.importTrip);
+    importTrip
+      .mockResolvedValueOnce({ id: 'ok-1' } as Trip)
+      .mockRejectedValueOnce(new Error('network'));
+
+    const client = createGuestClient(remote);
+    await client.createTrip({ title: 'Chuyến 1' });
+    await client.createTrip({ title: 'Chuyến 2' });
+
+    const result = await migrateGuestTrips(remote);
+
+    expect(result.migratedCount).toBe(1);
+    expect(result.firstMigratedTripId).toBe('ok-1');
+    expect(result.failedCount).toBe(1);
+
+    const remaining = getDirtyGuestTrips();
+    expect(remaining.map((trip) => trip.title)).toEqual(['Chuyến 1']);
+    expect(rawGuestStorage()).not.toBeNull();
+  });
+
+  it('does not mark the untouched auto-seeded trip dirty on no-op updateSettings', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const [demo] = await client.listTrips();
+    expect(demo).toBeDefined();
+    expect(countDirtyGuestTrips()).toBe(0);
+
+    await client.updateSettings(demo!.id, {
+      algorithm: demo!.algorithm,
+      epsKm: demo!.epsKm,
+      sectorDeg: demo!.sectorDeg,
+      coreRadiusKm: demo!.coreRadiusKm,
+    });
+
+    expect(countDirtyGuestTrips()).toBe(0);
+    expect(getDirtyGuestTrips()).toEqual([]);
+  });
+});
