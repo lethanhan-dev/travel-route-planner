@@ -55,6 +55,7 @@ pnpm test:e2e   # requires PostgreSQL running on port 5433
 2. **Backend (`apps/api` on Render or Railway):**
    - Deploy from GitHub using [render.yaml](render.yaml) (Docker build via `apps/api/Dockerfile`, health check `/health`).
    - Required env vars: `DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET` (≥ 32 random chars), `JWT_EXPIRES_IN=15m`, `CORS_ORIGIN=https://<your-web-domain>`.
+   - Optional env var (deferred): `GOONG_API_KEY` — improves Vietnam place/alley search (`GET /geo/search`) once activated by Goong (`admin@goong.io`); when unset, the API falls back to Photon + Nominatim.
    - Startup automatically runs `pnpm prisma:deploy && node dist/main.js`.
 3. **Frontend (`apps/web` on Vercel):**
    - Import the GitHub repo on Vercel with **Root Directory = `apps/web`** (`apps/web/vercel.json` handles monorepo build + SPA rewrites).
