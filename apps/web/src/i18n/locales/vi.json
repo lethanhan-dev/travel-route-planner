@@ -225,7 +225,13 @@
     "osrmToggle": "Đường thực tế",
     "sheetTitle": "{{name}} ({{count}} điểm) · {{distance}}",
     "editOnMap": "Trên bản đồ",
-    "editClusteringOnMapAria": "Chỉnh gom cụm trực tiếp trên bản đồ"
+    "editClusteringOnMapAria": "Chỉnh gom cụm trực tiếp trên bản đồ",
+    "fullscreenAria": "Xem toàn màn hình bản đồ",
+    "fullscreenTitle": "Toàn màn hình bản đồ",
+    "exitFullscreen": "Thu gọn",
+    "exitFullscreenAria": "Thoát toàn màn hình bản đồ",
+    "collapseSheetAria": "Thu gọn danh sách cụm",
+    "expandSheetAria": "Mở rộng danh sách cụm"
   },
   "cluster": {
     "straightSuffix": " · đường thẳng",
@@ -250,7 +256,9 @@
     "moveUpAria": "Đưa {{name}} lên trên",
     "moveDownAria": "Đưa {{name}} xuống dưới",
     "dragHandleAria": "Kéo để đổi thứ tự {{name}}",
-    "reorderDisabledFiltered": "Chọn 'Tất cả' danh mục để sắp xếp thứ tự"
+    "reorderDisabledFiltered": "Chọn 'Tất cả' danh mục để sắp xếp thứ tự",
+    "collapseAria": "Thu gọn cụm {{name}}",
+    "expandAria": "Mở rộng cụm {{name}}"
   },
   "startingPoint": {
     "label": "Điểm xuất phát",
@@ -453,15 +461,10 @@
   },
   "hours": {
     "label": "Giờ mở cửa",
-    "optional": "Tuỳ chọn",
-    "placeholder": "Ví dụ: 07:00 – 22:00 hoặc Mở cả ngày",
     "openNow": "Đang mở",
     "closingSoon": "Sắp đóng",
     "closed": "Đã đóng",
     "alwaysOpen": "Mở cả ngày",
-    "presetAllDay": "Mở cả ngày",
-    "presetMorningNight": "07:00 – 22:00",
-    "presetDaytime": "08:00 – 17:00",
-    "presetEvening": "17:00 – 23:00"
+    "readOnly": "Chỉ xem"
   }
 }

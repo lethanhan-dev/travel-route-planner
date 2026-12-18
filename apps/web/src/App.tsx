@@ -86,6 +86,7 @@ export function App(): React.JSX.Element {
   const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true);
   const [mobileClusterOpen, setMobileClusterOpen] = useState(false);
+  const [mobileMapFullscreen, setMobileMapFullscreen] = useState(false);
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
   const [focusCluster, setFocusCluster] = useState<MapFocusCluster | null>(null);
   const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
@@ -141,6 +142,14 @@ export function App(): React.JSX.Element {
     setMobileSheetOpen(false);
     setMobileClusterOpen(false);
     setMobileTab('map');
+    setMobileMapFullscreen(false);
+  }, []);
+
+  const handleMobileFullscreenChange = useCallback((next: boolean) => {
+    setMobileMapFullscreen(next);
+    if (next) {
+      setMobileClusterOpen(false);
+    }
   }, []);
 
   const handleCancelMapPick = useCallback(() => {
@@ -179,12 +188,14 @@ export function App(): React.JSX.Element {
     if (isDesktop) {
       setMobileTab('map');
       setMobileClusterOpen(false);
+      setMobileMapFullscreen(false);
     }
   }, [isDesktop]);
 
   useEffect(() => {
     if (mobileTab !== 'map') {
       setMobileClusterOpen(false);
+      setMobileMapFullscreen(false);
     }
   }, [mobileTab]);
 
@@ -326,6 +337,8 @@ export function App(): React.JSX.Element {
       : 'spot'
     : null;
 
+  const isMobileFullscreen = !isDesktop && mobileTab === 'map' && mobileMapFullscreen;
+
   const map = (
     <MapView
       planner={planner}
@@ -342,13 +355,16 @@ export function App(): React.JSX.Element {
       showMobileClusterToggle={!isDesktop && mobileTab === 'map'}
       mobileClusterOpen={mobileClusterOpen}
       onToggleMobileCluster={() => setMobileClusterOpen((value) => !value)}
+      showMobileFullscreenToggle={!isDesktop && mobileTab === 'map' && mapPickMode === null}
+      mobileFullscreen={isMobileFullscreen}
+      onToggleMobileFullscreen={() => handleMobileFullscreenChange(!mobileMapFullscreen)}
       hideBottomControls={
         !isDesktop &&
         mobileTab === 'map' &&
-        (mobileSheetOpen || mobileClusterOpen || mapPickSession !== null)
+        (mobileSheetOpen || mobileClusterOpen || mapPickSession !== null || mobileMapFullscreen)
       }
-      mobileBottomInset={!isDesktop}
-      mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen}
+      mobileBottomInset={!isDesktop && !isMobileFullscreen}
+      mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen && !isMobileFullscreen}
       userLocation={userLocation}
       onUserLocationChange={setUserLocation}
     />
@@ -405,6 +421,7 @@ export function App(): React.JSX.Element {
           onClusterDrawerOpenChange={setMobileClusterOpen}
           highlightedClusterKey={highlightedClusterKey}
           recommendedCity={recommendedCity}
+          mapFullscreen={mobileMapFullscreen}
           map={map}
         />
       )}

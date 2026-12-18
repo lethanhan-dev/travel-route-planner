@@ -225,7 +225,13 @@
     "osrmToggle": "Road route",
     "sheetTitle": "{{name}} ({{count}} spots) · {{distance}}",
     "editOnMap": "On map",
-    "editClusteringOnMapAria": "Adjust grouping live on the map"
+    "editClusteringOnMapAria": "Adjust grouping live on the map",
+    "fullscreenAria": "View full-screen map",
+    "fullscreenTitle": "Full-screen map",
+    "exitFullscreen": "Exit",
+    "exitFullscreenAria": "Exit full-screen map",
+    "collapseSheetAria": "Collapse cluster sheet",
+    "expandSheetAria": "Expand cluster sheet"
   },
   "cluster": {
     "straightSuffix": " · straight line",
@@ -250,7 +256,9 @@
     "moveUpAria": "Move {{name}} up",
     "moveDownAria": "Move {{name}} down",
     "dragHandleAria": "Drag to reorder {{name}}",
-    "reorderDisabledFiltered": "Switch to 'All' to reorder spots"
+    "reorderDisabledFiltered": "Switch to 'All' to reorder spots",
+    "collapseAria": "Collapse {{name}}",
+    "expandAria": "Expand {{name}}"
   },
   "startingPoint": {
     "label": "Starting point",
@@ -453,15 +461,10 @@
   },
   "hours": {
     "label": "Opening hours",
-    "optional": "Optional",
-    "placeholder": "e.g. 07:00 – 22:00 or 24/7",
     "openNow": "Open",
     "closingSoon": "Closing soon",
     "closed": "Closed",
     "alwaysOpen": "Open 24h",
-    "presetAllDay": "Open 24h",
-    "presetMorningNight": "07:00 – 22:00",
-    "presetDaytime": "08:00 – 17:00",
-    "presetEvening": "17:00 – 23:00"
+    "readOnly": "Read-only"
   }
 }

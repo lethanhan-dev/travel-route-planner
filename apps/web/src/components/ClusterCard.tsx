@@ -136,6 +136,13 @@ export function ClusterCard({
     }
   };
 
+  const toggleOpen = (): void => {
+    setOpen((current) => !current);
+    if (!open) {
+      onFocusCluster?.(cluster.key);
+    }
+  };
+
   useEffect(() => {
     if (!open || !canReorder) {
       setReorderMode(false);
@@ -249,12 +256,7 @@ export function ClusterCard({
       <header className="flex items-center gap-2 px-2.5 py-2">
         <button
           type="button"
-          onClick={() => {
-            setOpen((current) => !current);
-            if (!open) {
-              onFocusCluster?.(cluster.key);
-            }
-          }}
+          onClick={toggleOpen}
           aria-expanded={open}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
@@ -275,11 +277,6 @@ export function ClusterCard({
               {route?.source === 'haversine' ? t('cluster.straightSuffix') : ''}
             </span>
           </span>
-          {renaming ? null : (
-            <ChevronDown
-              className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition ${open ? 'rotate-180' : ''}`}
-            />
-          )}
         </button>
 
         {compact && open && spots.length >= 2 ? (
@@ -342,6 +339,29 @@ export function ClusterCard({
             className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
             <Pencil className="h-3 w-3" />
+          </button>
+        )}
+
+        {renaming ? null : (
+          <button
+            type="button"
+            onClick={toggleOpen}
+            aria-expanded={open}
+            aria-label={
+              open
+                ? t('cluster.collapseAria', { name: cluster.name })
+                : t('cluster.expandAria', { name: cluster.name })
+            }
+            title={
+              open
+                ? t('cluster.collapseAria', { name: cluster.name })
+                : t('cluster.expandAria', { name: cluster.name })
+            }
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 active:scale-95"
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition ${open ? 'rotate-180' : ''}`}
+            />
           </button>
         )}
       </header>

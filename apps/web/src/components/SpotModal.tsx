@@ -3,9 +3,9 @@ import { useTranslation } from 'react-i18next';
 import {
   Check,
   ChevronDown,
-  Clock,
   Crosshair,
   Loader2,
+  Lock,
   MapPin,
   Search,
   Trash2,
@@ -25,6 +25,7 @@ import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
+import { OpeningHoursBadge } from './OpeningHoursBadge';
 import { SearchDropdown } from './SearchDropdown';
 import type { BaseDraft, ClusterPreview, SpotDraft } from '../hooks/useTripPlanner';
 import type { PickedMapLocation } from '../App';
@@ -73,20 +74,6 @@ interface FormState {
   notes: string;
   openingHours: string;
 }
-
-const OPENING_HOURS_PRESETS: readonly {
-  value: string;
-  labelKey:
-    | 'hours.presetAllDay'
-    | 'hours.presetMorningNight'
-    | 'hours.presetDaytime'
-    | 'hours.presetEvening';
-}[] = [
-  { value: '24/7', labelKey: 'hours.presetAllDay' },
-  { value: '07:00 – 22:00', labelKey: 'hours.presetMorningNight' },
-  { value: '08:00 – 17:00', labelKey: 'hours.presetDaytime' },
-  { value: '17:00 – 23:00', labelKey: 'hours.presetEvening' },
-];
 
 function toForm(spot: Spot | null | undefined): FormState {
   return {
@@ -384,12 +371,9 @@ export function SpotModal({
           : current.name,
       lat: String(result.lat),
       lng: String(result.lng),
-      openingHours:
-        result.openingHours !== null &&
-        result.openingHours !== undefined &&
-        result.openingHours.trim().length > 0
-          ? result.openingHours
-          : current.openingHours,
+      openingHours: !isRawCoordName
+        ? (result.openingHours?.trim() || '')
+        : current.openingHours,
     }));
     setResults([]);
     setQuery('');
@@ -731,47 +715,17 @@ export function SpotModal({
           </div>
         ) : null}
 
-        {mode !== 'base' ? (
+        {mode !== 'base' && form.openingHours.trim().length > 0 ? (
           <div>
             <div className="mb-1 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-700">{t('hours.label')}</span>
-              <span className="text-[10.5px] text-slate-400">{t('hours.optional')}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                {t('hours.readOnly')}
+              </span>
             </div>
-            <div className="relative">
-              <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                maxLength={160}
-                value={form.openingHours}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setForm((current) => ({ ...current, openingHours: value }));
-                }}
-                placeholder={t('hours.placeholder')}
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 py-2 pl-9 pr-3 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-            </div>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {OPENING_HOURS_PRESETS.map((preset) => {
-                const active = form.openingHours === preset.value;
-                return (
-                  <button
-                    key={preset.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      setForm((current) => ({ ...current, openingHours: preset.value }));
-                    }}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-                      active
-                        ? 'border-brand-300 bg-brand-50 text-brand-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {t(preset.labelKey)}
-                  </button>
-                );
-              })}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50 px-3 py-2.5 select-text">
+              <OpeningHoursBadge openingHours={form.openingHours} size="sm" />
             </div>
           </div>
         ) : null}

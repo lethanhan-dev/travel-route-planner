@@ -16,6 +16,7 @@ import {
 import {
   Building2,
   Compass,
+  Expand,
   ExternalLink,
   Eye,
   EyeOff,
@@ -23,6 +24,7 @@ import {
   Loader2,
   LocateFixed,
   Maximize2,
+  Minimize2,
   Minus,
   Pencil,
   Plus,
@@ -487,6 +489,12 @@ export interface MapViewProps {
   mobileClusterOpen?: boolean;
   /** Toggles the mobile clustering drawer from the map pill. */
   onToggleMobileCluster?: () => void;
+  /** Shows the enter-fullscreen button on the mobile map (top-left). */
+  showMobileFullscreenToggle?: boolean;
+  /** When true, only the exit-fullscreen pill is rendered above the map. */
+  mobileFullscreen?: boolean;
+  /** Toggles the mobile map fullscreen mode. */
+  onToggleMobileFullscreen?: () => void;
   /** Enables the interactive pin-on-map picker ('spot' or 'base'). */
   pickMode?: 'spot' | 'base' | null;
   /** Confirms the draft pin in picker mode. */
@@ -516,6 +524,9 @@ export function MapView({
   showMobileClusterToggle = false,
   mobileClusterOpen = false,
   onToggleMobileCluster,
+  showMobileFullscreenToggle = false,
+  mobileFullscreen = false,
+  onToggleMobileFullscreen,
   pickMode = null,
   onConfirmPick,
   onCancelPick,
@@ -1329,7 +1340,30 @@ export function MapView({
       </MapContainer>
 
       <div className="pointer-events-none absolute inset-0 z-[1000]">
-        <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
+        {mobileFullscreen ? (
+          <button
+            type="button"
+            onClick={onToggleMobileFullscreen}
+            aria-label={t('mobile.exitFullscreenAria')}
+            className="pointer-events-auto absolute right-3 top-3 inline-flex h-[34px] items-center gap-1.5 rounded-xl bg-white/95 px-3 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition hover:bg-white hover:text-slate-950 active:scale-95"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span>{t('mobile.exitFullscreen')}</span>
+          </button>
+        ) : (
+          <>
+            {showMobileFullscreenToggle ? (
+              <button
+                type="button"
+                onClick={onToggleMobileFullscreen}
+                aria-label={t('mobile.fullscreenAria')}
+                title={t('mobile.fullscreenTitle')}
+                className="pointer-events-auto absolute left-3 top-3 inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl bg-white/95 text-slate-700 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition hover:bg-white hover:text-slate-950 active:scale-95"
+              >
+                <Expand className="h-4 w-4" />
+              </button>
+            ) : null}
+            <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
           <div className="w-[252px] rounded-xl bg-white/95 p-1 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
             <Segmented
               ariaLabel={t('map.routeModeAria')}
@@ -1457,7 +1491,9 @@ export function MapView({
               </div>
             </div>
           ) : null}
-        </div>
+            </div>
+          </>
+        )}
 
         <div className={`absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
           hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
