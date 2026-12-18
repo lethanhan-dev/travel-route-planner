@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { GeoPoint, Spot } from '@travel-planner/shared';
+import { recommendSampleTrip, type GeoPoint, type Spot } from '@travel-planner/shared';
 import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { AuthView } from './components/AuthView';
 import { MapView, type MapFocusCluster, type MapFocusSpot } from './components/MapView';
 import { MobileLayout } from './components/MobileLayout';
+import { SampleTripsModal } from './components/SampleTripsModal';
 import { TripSidebar } from './components/TripSidebar';
 import { SpotModal, type SpotModalMode } from './components/SpotModal';
 import { CreateTripModal } from './components/CreateTripModal';
@@ -15,6 +16,7 @@ import { EditTripModal } from './components/EditTripModal';
 import { ToastBanner, Spinner } from './components/common';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
+import { requestCurrentLocation, type UserLocation } from './lib/geolocation';
 
 const DESKTOP_QUERY = '(min-width: 768px)';
 const TOAST_TIMEOUT_MS = 4_000;
@@ -45,9 +47,17 @@ interface ModalState {
   spot: Spot | null;
   point: { lat: number; lng: number } | null;
   name: string | null;
+  openingHours: string | null;
 }
 
-const CLOSED_MODAL: ModalState = { open: false, mode: 'create', spot: null, point: null, name: null };
+const CLOSED_MODAL: ModalState = {
+  open: false,
+  mode: 'create',
+  spot: null,
+  point: null,
+  name: null,
+  openingHours: null,
+};
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState<boolean>(() =>
@@ -66,7 +76,7 @@ function useMediaQuery(query: string): boolean {
 }
 
 export function App(): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { status } = useAuth();
   const planner = useTripPlanner();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
@@ -84,6 +94,8 @@ export function App(): React.JSX.Element {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mapPickSession, setMapPickSession] = useState<MapPickSession | null>(null);
   const [pickedLocation, setPickedLocation] = useState<PickedMapLocation | null>(null);
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [sampleTripsOpen, setSampleTripsOpen] = useState(false);
   const focusSeqRef = useRef(0);
   const pickSeqRef = useRef(0);
 
@@ -108,6 +120,7 @@ export function App(): React.JSX.Element {
           spot: null,
           point: { lat: point.lat, lng: point.lng },
           name: session.initialName ?? null,
+          openingHours: null,
         });
         return;
       }
@@ -141,6 +154,7 @@ export function App(): React.JSX.Element {
       spot: null,
       point: { lat: point.lat, lng: point.lng },
       name: null,
+      openingHours: null,
     });
   }, []);
 
@@ -174,10 +188,59 @@ export function App(): React.JSX.Element {
     }
   }, [mobileTab]);
 
+  // Never trigger a permission prompt on load: only read the current geolocation
+  // permission state and silently resolve the position when it is already granted.
+  useEffect(() => {
+    if (status !== 'authenticated') {
+      return;
+    }
+    const permissions = navigator.permissions;
+    if (!permissions?.query) {
+      return;
+    }
+    let cancelled = false;
+    permissions
+      .query({ name: 'geolocation' as PermissionName })
+      .then((result) => {
+        if (cancelled || result.state !== 'granted') {
+          return;
+        }
+        requestCurrentLocation()
+          .then((location) => {
+            if (!cancelled) {
+              setUserLocation(location);
+            }
+          })
+          .catch(() => {
+            // Ignore quietly — the user can still opt in via the explicit buttons.
+          });
+      })
+      .catch(() => {
+        // Ignore quietly — some browsers throw for the geolocation permission query.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [status]);
+
+  const recommendedTemplate = useMemo(
+    () => (userLocation ? recommendSampleTrip(userLocation) : null),
+    [userLocation],
+  );
+
   const handlers = useMemo<PlannerHandlers>(
     () => ({
-      onEditSpot: (spot) => setModal({ open: true, mode: 'edit', spot, point: null, name: null }),
-      onCreateSpot: () => setModal({ open: true, mode: 'create', spot: null, point: null, name: null }),
+      onEditSpot: (spot) =>
+        setModal({
+          open: true,
+          mode: 'edit',
+          spot,
+          point: null,
+          name: null,
+          openingHours: spot.openingHours ?? null,
+        }),
+      onCreateSpot: () =>
+        setModal({ open: true, mode: 'create', spot: null, point: null, name: null, openingHours: null }),
       onCreateSpotFromPick: (pick: OmniboxPick) =>
         setModal({
           open: true,
@@ -185,8 +248,10 @@ export function App(): React.JSX.Element {
           spot: null,
           point: { lat: pick.lat, lng: pick.lng },
           name: pick.name,
+          openingHours: pick.openingHours ?? null,
         }),
-      onEditBase: () => setModal({ open: true, mode: 'base', spot: null, point: null, name: null }),
+      onEditBase: () =>
+        setModal({ open: true, mode: 'base', spot: null, point: null, name: null, openingHours: null }),
       onOpenMaps: (url, warnings) => {
         window.open(url, '_blank', 'noopener,noreferrer');
         if (warnings.length > 0) {
@@ -212,6 +277,7 @@ export function App(): React.JSX.Element {
         setMobileTab('map');
       },
       onOpenCreateTrip: () => setCreateTripOpen(true),
+      onOpenSampleTrips: () => setSampleTripsOpen(true),
       onEditTrip: (trip) => setEditingTripId(trip.id),
       onStartMapPickFromOmnibox: (initialName) => startMapPick('omnibox', initialName),
     }),
@@ -230,6 +296,13 @@ export function App(): React.JSX.Element {
   }, [planner.activeTripId]);
 
   const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
+
+  const recommendedCity =
+    recommendedTemplate?.isLocal
+      ? i18n.language === 'en'
+        ? recommendedTemplate.template.cityEn
+        : recommendedTemplate.template.city
+      : null;
 
   if (status === 'loading') {
     return (
@@ -276,6 +349,8 @@ export function App(): React.JSX.Element {
       }
       mobileBottomInset={!isDesktop}
       mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen}
+      userLocation={userLocation}
+      onUserLocationChange={setUserLocation}
     />
   );
 
@@ -293,6 +368,7 @@ export function App(): React.JSX.Element {
               planner={planner}
               handlers={handlers}
               highlightedClusterKey={highlightedClusterKey}
+              recommendedCity={recommendedCity}
             />
           </div>
           <main className="relative min-w-0 flex-1">
@@ -328,6 +404,7 @@ export function App(): React.JSX.Element {
           clusterDrawerOpen={mobileClusterOpen}
           onClusterDrawerOpenChange={setMobileClusterOpen}
           highlightedClusterKey={highlightedClusterKey}
+          recommendedCity={recommendedCity}
           map={map}
         />
       )}
@@ -352,6 +429,7 @@ export function App(): React.JSX.Element {
         base={planner.base}
         initialPoint={modal.point}
         initialName={modal.name}
+        initialOpeningHours={modal.openingHours}
         layout={isDesktop ? 'desktop' : 'mobile'}
         onClose={closeModal}
         onCreate={planner.createSpot}
@@ -412,6 +490,20 @@ export function App(): React.JSX.Element {
         }
         onPickBaseOnMap={(query) => startMapPick('editTripBase', query)}
         onPickSpotOnMap={(query) => startMapPick('editTripSpot', query)}
+      />
+
+      <SampleTripsModal
+        open={sampleTripsOpen}
+        layout={isDesktop ? 'desktop' : 'mobile'}
+        userLocation={userLocation}
+        onUserLocationChange={setUserLocation}
+        busy={planner.saving}
+        onSelectTemplate={async (id) => {
+          await planner.seedTemplate(id);
+          setSampleTripsOpen(false);
+        }}
+        onNotify={planner.notify}
+        onClose={() => setSampleTripsOpen(false)}
       />
     </div>
   );

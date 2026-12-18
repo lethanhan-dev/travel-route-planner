@@ -206,6 +206,16 @@ describe('createApiClient', () => {
     expect(calls[1]?.init.body).toBe(JSON.stringify({ customName: 'Trung tâm' }));
   });
 
+  it('seeds a sample trip template by id', async () => {
+    const { client, calls } = makeClient(() => jsonResponse({ id: 't1', title: 'Sài Gòn 2N1Đ' }));
+
+    await client.seedTemplate('saigon');
+
+    expect(calls[0]?.url).toBe('http://api.test/trips/seed/saigon');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(JSON.stringify({}));
+  });
+
   it('passes the abort signal to /geo/route and prepends the profile', async () => {
     const { client, calls } = makeClient(() => jsonResponse({ source: 'osrm' }));
     const controller = new AbortController();

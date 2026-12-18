@@ -61,6 +61,8 @@ export interface MobileLayoutProps {
   onClusterDrawerOpenChange: (open: boolean) => void;
   /** Cluster currently expanded/focused — other cards are dimmed. */
   highlightedClusterKey?: string | null;
+  /** Localized city for the location-aware sample-trip trigger (optional). */
+  recommendedCity?: string | null;
   map: React.ReactNode;
 }
 
@@ -76,6 +78,7 @@ export function MobileLayout({
   clusterDrawerOpen,
   onClusterDrawerOpenChange,
   highlightedClusterKey = null,
+  recommendedCity = null,
   map,
 }: MobileLayoutProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -254,13 +257,15 @@ export function MobileLayout({
               <button
                 type="button"
                 onClick={() => {
-                  void planner.seedDalat();
+                  handlers.onOpenSampleTrips();
                   setTripMenuOpen(false);
                 }}
                 className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-brand-700 transition hover:bg-brand-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                {t('sidebar.seedDalat')}
+                {recommendedCity
+                  ? t('templates.triggerButtonCity', { city: recommendedCity })
+                  : t('templates.triggerButton')}
               </button>
               {activeTrip ? (
                 <>

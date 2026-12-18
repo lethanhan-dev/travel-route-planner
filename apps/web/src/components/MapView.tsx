@@ -56,6 +56,7 @@ import { GeolocationError, requestCurrentLocation, type UserLocation } from '../
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallback, type PoiBounds } from '../lib/poi';
 import { Segmented } from './common';
+import { OpeningHoursBadge } from './OpeningHoursBadge';
 
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION =
@@ -494,6 +495,10 @@ export interface MapViewProps {
   onCancelPick?: () => void;
   /** Right-click quick add on empty canvas when the picker is inactive. */
   onQuickAddAtPoint?: (point: GeoPoint) => void;
+  /** Optional externally-controlled user location (lifted to `App` for sample suggestions). */
+  userLocation?: UserLocation | null;
+  /** Reports a newly-resolved position so the shell can reuse it (sample suggestions). */
+  onUserLocationChange?: (location: UserLocation) => void;
   className?: string;
 }
 
@@ -515,6 +520,8 @@ export function MapView({
   onConfirmPick,
   onCancelPick,
   onQuickAddAtPoint,
+  userLocation: controlledUserLocation = null,
+  onUserLocationChange,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -524,8 +531,9 @@ export function MapView({
   const mapRef = useRef<L.Map | null>(null);
 
   /* ------------------------------------------------- gps recenter & go-to-base */
-  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [internalUserLocation, setInternalUserLocation] = useState<UserLocation | null>(null);
   const [locatingUser, setLocatingUser] = useState(false);
+  const userLocation = controlledUserLocation ?? internalUserLocation;
 
   /* ------------------------------------------------------- pin-on-map picker */
   const [draftPick, setDraftPick] = useState<GeoPoint | null>(null);
@@ -538,7 +546,8 @@ export function MapView({
     setLocatingUser(true);
     requestCurrentLocation()
       .then((location) => {
-        setUserLocation(location);
+        setInternalUserLocation(location);
+        onUserLocationChange?.(location);
         const map = mapRef.current;
         if (map) {
           map.flyTo([location.lat, location.lng], Math.max(map.getZoom(), 15), {
@@ -556,7 +565,7 @@ export function MapView({
       .finally(() => {
         setLocatingUser(false);
       });
-  }, [planner.notify]);
+  }, [planner.notify, onUserLocationChange]);
 
   const goToBase = useCallback(() => {
     if (!base) {
@@ -805,6 +814,7 @@ export function MapView({
           lng: poi.lng,
           category: poi.category,
           notes: poi.address ?? '',
+          openingHours: poi.openingHours ?? null,
           manualClusterId,
         });
         if (created) {
@@ -1176,6 +1186,13 @@ export function MapView({
                       {categoryLabel(spot.category)}
                     </span>
                   </div>
+                  {spot.openingHours ? (
+                    <OpeningHoursBadge
+                      openingHours={spot.openingHours}
+                      size="sm"
+                      className="mt-1"
+                    />
+                  ) : null}
                   {spot.notes ? (
                     <p className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed text-slate-500">
                       {spot.notes}
@@ -1245,6 +1262,13 @@ export function MapView({
                       {categoryLabel(poi.category)}
                     </span>
                   </div>
+                  {poi.openingHours ? (
+                    <OpeningHoursBadge
+                      openingHours={poi.openingHours}
+                      size="sm"
+                      className="mt-1"
+                    />
+                  ) : null}
                   {poi.address ? (
                     <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
                       {poi.address}

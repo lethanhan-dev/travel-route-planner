@@ -5,3 +5,5 @@ export * from './clustering.js';
 export * from './routing.js';
 export * from './mapLinkParser.js';
 export * from './poi.js';
+export * from './openingHours.js';
+export * from './sampleTrips.js';

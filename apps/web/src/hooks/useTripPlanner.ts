@@ -17,6 +17,7 @@ import {
   type GeoPoint,
   type MessageRef,
   type RoutePlan,
+  type SampleTripTemplateId,
   type Spot,
   type Trip,
 } from '@travel-planner/shared';
@@ -43,6 +44,7 @@ export interface SpotDraft {
   lng: number;
   category: SpotCategory;
   notes: string;
+  openingHours?: string | null;
   manualClusterId?: string | null;
 }
 
@@ -112,6 +114,7 @@ export interface PlannerActions {
   updateTrip: (tripId: string, payload: UpdateTripPayload, spotDiff?: TripSpotsDiff) => Promise<Trip>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: () => Promise<void>;
+  seedTemplate: (templateId: SampleTripTemplateId) => Promise<void>;
   setSettings: (patch: Partial<PlannerSettings>) => void;
   setRouteMode: (mode: RouteMode) => void;
   setCategoryFilter: (id: string) => void;
@@ -609,19 +612,26 @@ export function useTripPlanner(): TripPlanner {
     [client, notify, trips],
   );
 
+  const seedTemplate = useCallback(
+    async (templateId: SampleTripTemplateId) => {
+      setSaving(true);
+      try {
+        const created = await client.seedTemplate(templateId);
+        setTrips((current) => upsertTrip(current, created));
+        setActiveTripId(created.id);
+        notify(i18n.t('templates.toastCreated', { title: created.title }), 'success');
+      } catch (caught) {
+        notify(describeApiError(caught), 'error');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [client, notify],
+  );
+
   const seedDalat = useCallback(async () => {
-    setSaving(true);
-    try {
-      const created = await client.seedDalat();
-      setTrips((current) => upsertTrip(current, created));
-      setActiveTripId(created.id);
-      notify(i18n.t('toasts.dalatSeeded'), 'success');
-    } catch (caught) {
-      notify(describeApiError(caught), 'error');
-    } finally {
-      setSaving(false);
-    }
-  }, [client, notify]);
+    await seedTemplate('dalat');
+  }, [seedTemplate]);
 
   /* ----------------------------------------------------------------- spots */
 
@@ -636,6 +646,9 @@ export function useTripPlanner(): TripPlanner {
         lng: draft.lng,
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
+        ...(draft.openingHours !== undefined
+          ? { openingHours: draft.openingHours?.trim() || null }
+          : {}),
       };
       if (draft.manualClusterId !== undefined) {
         payload.manualClusterId = draft.manualClusterId;
@@ -686,6 +699,9 @@ export function useTripPlanner(): TripPlanner {
         lng: draft.lng,
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
+        ...(draft.openingHours !== undefined
+          ? { openingHours: draft.openingHours?.trim() || null }
+          : {}),
       };
       const prevSpots = activeTrip?.spots ?? [];
       const prevCluster =
@@ -1253,6 +1269,7 @@ export function useTripPlanner(): TripPlanner {
     updateTrip,
     deleteTrip,
     seedDalat,
+    seedTemplate,
     setSettings,
     setRouteMode,
     setCategoryFilter,

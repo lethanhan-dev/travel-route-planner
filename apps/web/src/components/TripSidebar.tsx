@@ -35,12 +35,15 @@ export interface TripSidebarProps {
   handlers: PlannerHandlers;
   /** Cluster currently expanded/focused — other cards are dimmed. */
   highlightedClusterKey?: string | null;
+  /** Localized city for the location-aware sample-trip trigger (optional). */
+  recommendedCity?: string | null;
 }
 
 export function TripSidebar({
   planner,
   handlers,
   highlightedClusterKey = null,
+  recommendedCity = null,
 }: TripSidebarProps): React.JSX.Element {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
@@ -306,13 +309,14 @@ export function TripSidebar({
           </div>
           <button
             type="button"
-            onClick={() => void planner.seedDalat()}
-            disabled={planner.saving}
-            title={t('sidebar.seedDalatTitle')}
-            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-brand-50 px-2 py-1.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100 disabled:opacity-60"
+            onClick={handlers.onOpenSampleTrips}
+            title={t('templates.triggerTitle')}
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-brand-50 px-2 py-1.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {t('sidebar.seedDalat')}
+            {recommendedCity
+              ? t('templates.triggerButtonCity', { city: recommendedCity })
+              : t('templates.triggerButton')}
           </button>
         </div>
 

@@ -44,6 +44,8 @@ export interface Spot {
   lng: number;
   category: SpotCategory | string;
   notes?: string | null;
+  /** Optional opening hours text (e.g. `"07:00 – 22:00"`, `"24/7"`, OSM syntax). */
+  openingHours?: string | null;
   /** Whether the user has visited this spot. */
   visited?: boolean;
   /** User pin order inside the trip (used as a stable tie-breaker). */
@@ -58,6 +60,7 @@ export interface SpotInput {
   lng: number;
   category?: SpotCategory | string;
   notes?: string | null;
+  openingHours?: string | null;
   visited?: boolean;
   manualClusterId?: string | null;
 }
@@ -174,6 +177,7 @@ export interface GeoSearchResult {
   category?: string | null;
   /** Concise city/province label such as `"TP.HCM"`, `"Hà Nội"`, `"Lâm Đồng"`. */
   region?: string | null;
+  openingHours?: string | null;
   source: 'goong' | 'photon' | 'nominatim';
 }
 
@@ -189,6 +193,7 @@ export interface MapPoi {
   category: SpotCategory;
   osmTag: string;
   address?: string | null;
+  openingHours?: string | null;
 }
 
 export interface ResolvedMapLink {
@@ -222,3 +227,54 @@ export type MapLinkStrategy =
   | 'query'
   | 'raw'
   | 'destination';
+
+export type SampleTripRegion = 'south' | 'central' | 'north';
+
+export type SampleTripTemplateId =
+  | 'saigon'
+  | 'dalat'
+  | 'hanoi'
+  | 'danang-hoian'
+  | 'vungtau'
+  | 'nhatrang'
+  | 'phuquoc'
+  | 'hue';
+
+export interface SampleTripSpot {
+  name: string;
+  lat: number;
+  lng: number;
+  category: SpotCategory;
+  notes: string;
+  openingHours: string;
+}
+
+export interface SampleTripCluster {
+  key: string;
+  name: string;
+}
+
+export interface SampleTripTemplate {
+  id: SampleTripTemplateId;
+  title: string;
+  titleEn: string;
+  city: string;
+  cityEn: string;
+  province: string;
+  provinceEn: string;
+  region: SampleTripRegion;
+  description: string;
+  descriptionEn: string;
+  center: GeoPoint;
+  baseName: string;
+  base: GeoPoint;
+  epsKm: number;
+  clusters: readonly SampleTripCluster[];
+  spots: readonly SampleTripSpot[];
+}
+
+export interface SampleTripRecommendation {
+  template: SampleTripTemplate;
+  distanceKm: number;
+  isLocal: boolean;
+}

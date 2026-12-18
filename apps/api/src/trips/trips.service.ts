@@ -2,13 +2,13 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import {
   ClusteringAlgorithm,
   ExportFormat,
+  getSampleTripTemplate,
   MessageCode,
   type Trip,
   type TripExport,
 } from '@travel-planner/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
-import { DALAT_BASE, DALAT_BASE_NAME, DALAT_CLUSTERS, DALAT_SPOTS } from './dalat-seed.js';
 import {
   CreateTripDto,
   ImportTripDto,
@@ -81,6 +81,7 @@ export class TripsService {
             lng: spot.lng,
             category: spot.category ?? 'other',
             notes: spot.notes?.trim() || null,
+            openingHours: spot.openingHours?.trim() || null,
             visited: spot.visited ?? false,
             manualClusterId: spot.manualClusterId?.trim() || null,
             sortOrder: spot.sortOrder ?? index,
@@ -151,9 +152,23 @@ export class TripsService {
 
   /** Creates the Da Lat demo trip: base hotel + 8 real spots in 3 areas. */
   async seedDalat(user: AuthenticatedUser, dto: SeedDalatDto = {}): Promise<Trip> {
+    return this.seedTemplate(user, 'dalat', dto);
+  }
+
+  /** Seeds a curated sample-trip template (e.g. `'dalat'`, `'saigon'`) for a user. */
+  async seedTemplate(
+    user: AuthenticatedUser,
+    templateId: string,
+    dto: SeedDalatDto = {},
+  ): Promise<Trip> {
+    const template = getSampleTripTemplate(templateId);
+    if (!template) {
+      throw new NotFoundException(MessageCode.TRIP_NOT_FOUND);
+    }
+
     const title = await this.nextAvailableTitle(
       user,
-      dto.title?.trim() || 'Đà Lạt 2N1Đ',
+      dto.title?.trim() || template.title,
     );
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -161,12 +176,11 @@ export class TripsService {
         data: {
           userId: user.id,
           title,
-          description:
-            'Lịch trình mẫu Đà Lạt với 8 điểm thực tế thuộc Trung tâm, Trại Mát và Hồ Tuyền Lâm.',
-          baseName: DALAT_BASE_NAME,
-          baseLat: DALAT_BASE.lat,
-          baseLng: DALAT_BASE.lng,
-          epsKm: DEFAULT_SETTINGS.epsKm,
+          description: template.description,
+          baseName: template.baseName,
+          baseLat: template.base.lat,
+          baseLng: template.base.lng,
+          epsKm: template.epsKm,
           sectorDeg: DEFAULT_SETTINGS.sectorDeg,
           coreRadiusKm: DEFAULT_SETTINGS.coreRadiusKm,
           algorithm: ClusteringAlgorithm.DBSCAN,
@@ -174,19 +188,20 @@ export class TripsService {
       });
 
       await tx.spot.createMany({
-        data: DALAT_SPOTS.map((spot, index) => ({
+        data: template.spots.map((spot, index) => ({
           tripId: trip.id,
           name: spot.name,
           lat: spot.lat,
           lng: spot.lng,
           category: spot.category,
           notes: spot.notes,
+          openingHours: spot.openingHours,
           sortOrder: index,
         })),
       });
 
       await tx.clusterMeta.createMany({
-        data: DALAT_CLUSTERS.map((cluster) => ({
+        data: template.clusters.map((cluster) => ({
           tripId: trip.id,
           clusterKey: cluster.key,
           customName: cluster.name,
@@ -279,6 +294,7 @@ export class TripsService {
             lng: spot.lng,
             category: spot.category ?? 'other',
             notes: spot.notes?.trim() || null,
+            openingHours: spot.openingHours?.trim() || null,
             visited: spot.visited ?? false,
             manualClusterId: spot.manualClusterId?.trim() || null,
             sortOrder: spot.sortOrder ?? index,

@@ -29,6 +29,7 @@ import { translateMessage } from '../i18n';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm, visitedCounter } from '../lib/format';
+import { OpeningHoursBadge } from './OpeningHoursBadge';
 
 export type ClusterVariant = 'desktop' | 'mobile';
 
@@ -551,6 +552,13 @@ export function ClusterCard({
                       <span className="text-slate-300">·</span>
                       {formatDistanceFromBase(spot, planner.base)}
                     </span>
+                    {spot.openingHours ? (
+                      <OpeningHoursBadge
+                        openingHours={spot.openingHours}
+                        size="xs"
+                        className="mt-0.5"
+                      />
+                    ) : null}
                   </button>
                   {!compact && canReorder ? (
                     <span

@@ -7,6 +7,7 @@ import { categoryColor, styleForClusterKey, withAlpha } from '../lib/clusterColo
 import { categoryLabel } from '../lib/categories';
 import { filterMasterSpots, type SpotVisitedFilter } from '../lib/spotList';
 import { SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
+import { OpeningHoursBadge } from './OpeningHoursBadge';
 
 export interface AllSpotsListProps {
   planner: TripPlanner;
@@ -220,6 +221,13 @@ export function AllSpotsList({
                       </span>
                     ) : null}
                   </span>
+                  {spot.openingHours ? (
+                    <OpeningHoursBadge
+                      openingHours={spot.openingHours}
+                      size="xs"
+                      className="mt-0.5"
+                    />
+                  ) : null}
                 </button>
                 <a
                   href={mapsUrl}

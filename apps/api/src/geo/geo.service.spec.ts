@@ -268,6 +268,95 @@ describe('GeocodingService', () => {
     expect(results[0]?.region).toBe('Lâm Đồng');
   });
 
+  it('extracts opening hours from Goong Place/Detail periods', async () => {
+    const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ predictions: [{ place_id: 'abc123', description: 'Da Lat' }] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          result: {
+            name: 'Chợ Đà Lạt',
+            formatted_address: 'Chợ Đà Lạt, Lâm Đồng, Việt Nam',
+            geometry: { location: { lat: 11.94, lng: 108.44 } },
+            compound: { province: 'Lâm Đồng' },
+            opening_hours: {
+              periods: [
+                { open: { day: 0, time: '0700' }, close: { day: 0, time: '2200' } },
+                { open: { day: 1, time: '0700' }, close: { day: 1, time: '2200' } },
+                { open: { day: 2, time: '0700' }, close: { day: 2, time: '2200' } },
+              ],
+            },
+          },
+        }),
+      );
+    const service = new GeocodingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    const results = await service.search('Chợ Đà Lạt');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.openingHours).toBe('07:00 – 22:00');
+  });
+
+  it('extracts 24/7 opening hours from a Goong open-only period', async () => {
+    const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({ predictions: [{ place_id: 'abc123', description: 'Da Lat' }] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          result: {
+            name: 'Hồ Xuân Hương',
+            formatted_address: 'Hồ Xuân Hương, Đà Lạt, Việt Nam',
+            geometry: { location: { lat: 11.94, lng: 108.44 } },
+            opening_hours: {
+              periods: [{ open: { day: 0, time: '0000' } }],
+            },
+          },
+        }),
+      );
+    const service = new GeocodingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    const results = await service.search('Hồ Xuân Hương');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.openingHours).toBe('24/7');
+  });
+
+  it('extracts opening hours from Nominatim extratags', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ features: [] }))
+      .mockResolvedValueOnce(
+        jsonResponse([
+          {
+            display_name: 'Chợ Đà Lạt, Lâm Đồng, Việt Nam',
+            lat: '11.9428',
+            lon: '108.4374',
+            type: 'marketplace',
+            extratags: { opening_hours: 'Mo-Su 07:00-22:00' },
+          },
+        ]),
+      );
+    const service = new GeocodingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const results = await service.search('Chợ Đà Lạt');
+
+    expect(results).toHaveLength(1);
+    expect(results[0]?.source).toBe('nominatim');
+    expect(results[0]?.openingHours).toBe('07:00 – 22:00');
+  });
+
   it('falls back to OSM when Goong fails', async () => {
     const configMock = { get: vi.fn((key: string) => (key === 'GOONG_API_KEY' ? 'test-key' : undefined)) };
     const fetchMock = vi
@@ -491,6 +580,28 @@ describe('PoiService', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[0]).toContain('photon.komoot.io/reverse');
     expect(fetchMock.mock.calls[1]?.[0]).toContain('overpass-api.de');
+  });
+
+  it('extracts opening hours from Overpass element tags', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'down' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          elements: [
+            nodeElement('1', 'Quán', 11.935, 108.425, {
+              amenity: 'cafe',
+              opening_hours: 'Mo-Su 07:00-22:00',
+            }),
+          ],
+        }),
+      );
+    const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const pois = await service.listPois(VALID_BBOX);
+
+    expect(pois).toHaveLength(1);
+    expect(pois[0]?.openingHours).toBe('07:00 – 22:00');
   });
 
   it('falls back to the second Overpass mirror when Photon rejects and the first returns 429', async () => {

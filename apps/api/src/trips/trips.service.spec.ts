@@ -194,6 +194,58 @@ describe('TripsService', () => {
     ]);
   });
 
+  it('seeds a Saigon template with opening hours and clusters', async () => {
+    const { service, tx } = createTripsService();
+    await service.seedTemplate(USER, 'saigon', {});
+
+    expect(tx.trip.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: USER.id,
+        baseName: 'Khách sạn: Quận 1 (Chợ Bến Thành)',
+        baseLat: 10.7725,
+        baseLng: 106.698,
+        epsKm: 2.2,
+        algorithm: ClusteringAlgorithm.DBSCAN,
+      }),
+    });
+
+    const spotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(spotCall.data).toHaveLength(8);
+    expect(spotCall.data[0]).toEqual(
+      expect.objectContaining({
+        name: 'Chợ Bến Thành',
+        openingHours: '06:00 – 22:00',
+      }),
+    );
+    for (const spot of spotCall.data) {
+      expect(spot).not.toHaveProperty('manualClusterId');
+    }
+
+    const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+      data: Array<{ clusterKey: string; customName: string }>;
+    };
+    expect(metaCall.data).toHaveLength(3);
+    expect(metaCall.data.map((entry) => entry.clusterKey)).toEqual([
+      'cluster-1',
+      'cluster-2',
+      'cluster-3',
+    ]);
+    expect(metaCall.data.map((entry) => entry.customName)).toEqual([
+      'Quận 1',
+      'Chợ Lớn',
+      'Thảo Điền',
+    ]);
+  });
+
+  it('throws 404 when seeding an unknown template', async () => {
+    const { service } = createTripsService();
+    await expect(service.seedTemplate(USER, 'invalid')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
   it('rejects creating a trip with a duplicate title', async () => {
     const { service, prisma } = createTripsService();
     prisma.trip.findFirst.mockResolvedValue({ id: 'trip-existing' });

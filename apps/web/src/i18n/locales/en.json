@@ -431,5 +431,37 @@
     "defaultTripTitle": "Trip",
     "manualClustersCleared": "Regrouped all spots automatically.",
     "orderReset": "Reordered the route by shortest path."
+  },
+  "templates": {
+    "triggerButton": "Sample trips",
+    "triggerButtonCity": "Try {{city}}",
+    "triggerTitle": "Browse sample trips by destination",
+    "modalTitle": "Try a sample trip",
+    "modalDescription": "Pick a curated Vietnam itinerary with clusters and opening hours included.",
+    "recommendedLocal": "Recommended near you · {{province}}",
+    "recommendedNearest": "Closest destination (~{{distance}})",
+    "useTemplate": "Use sample",
+    "creating": "Creating…",
+    "locatePrompt": "Want a sample trip suggested near your location?",
+    "locateButton": "Suggest near me",
+    "locating": "Locating…",
+    "regionAll": "All",
+    "regionSouth": "South",
+    "regionCentral": "Central",
+    "regionNorth": "North",
+    "toastCreated": "Created sample trip “{{title}}”."
+  },
+  "hours": {
+    "label": "Opening hours",
+    "optional": "Optional",
+    "placeholder": "e.g. 07:00 – 22:00 or 24/7",
+    "openNow": "Open",
+    "closingSoon": "Closing soon",
+    "closed": "Closed",
+    "alwaysOpen": "Open 24h",
+    "presetAllDay": "Open 24h",
+    "presetMorningNight": "07:00 – 22:00",
+    "presetDaytime": "08:00 – 17:00",
+    "presetEvening": "17:00 – 23:00"
   }
 }

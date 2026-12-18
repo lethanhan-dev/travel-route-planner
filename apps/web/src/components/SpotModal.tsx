@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Check,
   ChevronDown,
+  Clock,
   Crosshair,
   Loader2,
   MapPin,
@@ -40,6 +41,8 @@ export interface SpotModalProps {
   /** Prefills a brand-new spot (map pin or omnibox pick). */
   initialPoint?: { lat: number; lng: number } | null;
   initialName?: string | null;
+  /** Prefills opening hours for a brand-new spot (omnibox/POI pick). */
+  initialOpeningHours?: string | null;
   onClose: () => void;
   onCreate: (draft: SpotDraft) => Promise<Spot | null>;
   onUpdate: (spotId: string, draft: SpotDraft) => Promise<Spot | null>;
@@ -68,7 +71,22 @@ interface FormState {
   lng: string;
   category: SpotCategory;
   notes: string;
+  openingHours: string;
 }
+
+const OPENING_HOURS_PRESETS: readonly {
+  value: string;
+  labelKey:
+    | 'hours.presetAllDay'
+    | 'hours.presetMorningNight'
+    | 'hours.presetDaytime'
+    | 'hours.presetEvening';
+}[] = [
+  { value: '24/7', labelKey: 'hours.presetAllDay' },
+  { value: '07:00 – 22:00', labelKey: 'hours.presetMorningNight' },
+  { value: '08:00 – 17:00', labelKey: 'hours.presetDaytime' },
+  { value: '17:00 – 23:00', labelKey: 'hours.presetEvening' },
+];
 
 function toForm(spot: Spot | null | undefined): FormState {
   return {
@@ -77,6 +95,7 @@ function toForm(spot: Spot | null | undefined): FormState {
     lng: spot ? String(spot.lng) : '',
     category: normalizeCategory(spot?.category),
     notes: spot?.notes ?? '',
+    openingHours: spot?.openingHours ?? '',
   };
 }
 
@@ -84,15 +103,18 @@ function toDraftForm(
   point: { lat: number; lng: number } | null | undefined,
   name: string | null | undefined,
   fallback: FormState,
+  initialOpeningHours: string | null = null,
 ): FormState {
+  const openingHours = initialOpeningHours ?? fallback.openingHours;
   if (!point) {
-    return { ...fallback, name: name ?? fallback.name };
+    return { ...fallback, name: name ?? fallback.name, openingHours };
   }
   return {
     ...fallback,
     name: name ?? fallback.name,
     lat: String(point.lat),
     lng: String(point.lng),
+    openingHours,
   };
 }
 
@@ -103,6 +125,7 @@ function toBaseForm(baseName: string | null | undefined, base: { lat: number; ln
     lng: base ? String(base.lng) : '',
     category: SpotCategory.LODGING,
     notes: '',
+    openingHours: '',
   };
 }
 
@@ -120,6 +143,7 @@ export function SpotModal({
   base,
   initialPoint = null,
   initialName = null,
+  initialOpeningHours = null,
   onClose,
   onCreate,
   onUpdate,
@@ -162,11 +186,11 @@ export function SpotModal({
       return;
     }
     if (mode === 'create') {
-      setForm(toDraftForm(initialPoint, initialName, toForm(null)));
+      setForm(toDraftForm(initialPoint, initialName, toForm(null), initialOpeningHours));
       return;
     }
     setForm(toForm(spot));
-  }, [open, mode, spot, baseName, base, initialPoint, initialName]);
+  }, [open, mode, spot, baseName, base, initialPoint, initialName, initialOpeningHours]);
 
   useEffect(() => {
     if (!open || !pickedLocation) {
@@ -360,6 +384,12 @@ export function SpotModal({
           : current.name,
       lat: String(result.lat),
       lng: String(result.lng),
+      openingHours:
+        result.openingHours !== null &&
+        result.openingHours !== undefined &&
+        result.openingHours.trim().length > 0
+          ? result.openingHours
+          : current.openingHours,
     }));
     setResults([]);
     setQuery('');
@@ -393,6 +423,7 @@ export function SpotModal({
           lng,
           category: form.category,
           notes: form.notes,
+          openingHours: form.openingHours.trim() || null,
         });
         if (!created) {
           setError(t('spotModal.errors.saveSpotFailed'));
@@ -405,6 +436,7 @@ export function SpotModal({
           lng,
           category: form.category,
           notes: form.notes,
+          openingHours: form.openingHours.trim() || null,
         });
         if (!updated) {
           setError(t('spotModal.errors.saveChangesFailed'));
@@ -692,6 +724,51 @@ export function SpotModal({
                     }`}
                   >
                     {t(option.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {mode !== 'base' ? (
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-700">{t('hours.label')}</span>
+              <span className="text-[10.5px] text-slate-400">{t('hours.optional')}</span>
+            </div>
+            <div className="relative">
+              <Clock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                maxLength={160}
+                value={form.openingHours}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setForm((current) => ({ ...current, openingHours: value }));
+                }}
+                placeholder={t('hours.placeholder')}
+                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 py-2 pl-9 pr-3 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              />
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {OPENING_HOURS_PRESETS.map((preset) => {
+                const active = form.openingHours === preset.value;
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setForm((current) => ({ ...current, openingHours: preset.value }));
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? 'border-brand-300 bg-brand-50 text-brand-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {t(preset.labelKey)}
                   </button>
                 );
               })}

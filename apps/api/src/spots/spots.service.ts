@@ -27,6 +27,7 @@ export class SpotsService {
         lng: dto.lng,
         category: dto.category ?? 'other',
         notes: dto.notes?.trim() || null,
+        openingHours: dto.openingHours?.trim() || null,
         visited: dto.visited ?? false,
         manualClusterId: dto.manualClusterId?.trim() || null,
         sortOrder: nextOrder,
@@ -58,6 +59,9 @@ export class SpotsService {
     }
     if (dto.notes !== undefined) {
       data.notes = dto.notes?.trim() || null;
+    }
+    if (dto.openingHours !== undefined) {
+      data.openingHours = dto.openingHours?.trim() || null;
     }
     if (dto.visited !== undefined) {
       data.visited = dto.visited;

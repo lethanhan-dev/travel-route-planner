@@ -431,5 +431,37 @@
     "defaultTripTitle": "Chuyến đi",
     "manualClustersCleared": "Đã tự chia lại tất cả địa điểm.",
     "orderReset": "Đã sắp xếp lại tuyến theo đường ngắn nhất."
+  },
+  "templates": {
+    "triggerButton": "Thử mẫu",
+    "triggerButtonCity": "Thử mẫu {{city}}",
+    "triggerTitle": "Chọn lịch trình mẫu theo tỉnh thành",
+    "modalTitle": "Thử mẫu chuyến đi",
+    "modalDescription": "Chọn sẵn lịch trình gợi ý theo tỉnh thành — đã kèm giờ mở cửa.",
+    "recommendedLocal": "Gợi ý gần vị trí của bạn · {{province}}",
+    "recommendedNearest": "Gần vị trí của bạn nhất (~{{distance}})",
+    "useTemplate": "Dùng mẫu này",
+    "creating": "Đang tạo…",
+    "locatePrompt": "Muốn app tự gợi ý mẫu gần chỗ bạn đang ở?",
+    "locateButton": "Gợi ý theo vị trí của tôi",
+    "locating": "Đang định vị…",
+    "regionAll": "Tất cả",
+    "regionSouth": "Miền Nam",
+    "regionCentral": "Miền Trung",
+    "regionNorth": "Miền Bắc",
+    "toastCreated": "Đã tạo chuyến mẫu “{{title}}”."
+  },
+  "hours": {
+    "label": "Giờ mở cửa",
+    "optional": "Tuỳ chọn",
+    "placeholder": "Ví dụ: 07:00 – 22:00 hoặc Mở cả ngày",
+    "openNow": "Đang mở",
+    "closingSoon": "Sắp đóng",
+    "closed": "Đã đóng",
+    "alwaysOpen": "Mở cả ngày",
+    "presetAllDay": "Mở cả ngày",
+    "presetMorningNight": "07:00 – 22:00",
+    "presetDaytime": "08:00 – 17:00",
+    "presetEvening": "17:00 – 23:00"
   }
 }

@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   haversineKm,
   MessageCode,
+  normalizeOpeningHours,
   roundTo,
   type GeoSearchResult,
 } from '@travel-planner/shared';
@@ -54,6 +55,9 @@ interface NominatimPlace {
     province?: string;
     county?: string;
   };
+  extratags?: {
+    opening_hours?: string;
+  };
 }
 
 interface GoongPrediction {
@@ -67,12 +71,21 @@ interface GoongAutoCompleteResponse {
   predictions?: GoongPrediction[];
 }
 
+interface GoongOpeningHours {
+  weekday_text?: string[];
+  periods?: Array<{
+    open?: { day?: number; time?: string };
+    close?: { day?: number; time?: string };
+  }>;
+}
+
 interface GoongDetailResponse {
   result?: {
     name?: string;
     formatted_address?: string;
     geometry?: { location?: { lat?: number; lng?: number } };
     compound?: { province?: string };
+    opening_hours?: GoongOpeningHours;
   };
 }
 
@@ -217,6 +230,8 @@ export class GeocodingService {
       return null;
     }
 
+    const openingHours = extractGoongOpeningHours(result?.opening_hours);
+
     return {
       name,
       displayName: displayName || name,
@@ -224,6 +239,7 @@ export class GeocodingService {
       lng: roundTo(lng, 6),
       region: normalizeRegion(result?.compound?.province),
       source: 'goong',
+      ...(openingHours ? { openingHours } : {}),
     };
   }
 
@@ -335,6 +351,7 @@ export class GeocodingService {
       q: query,
       format: 'jsonv2',
       addressdetails: '1',
+      extratags: '1',
       countrycodes: 'vn',
       limit: String(limit),
     });
@@ -363,6 +380,7 @@ export class GeocodingService {
       const region = normalizeRegion(
         address?.city ?? address?.state ?? address?.province ?? address?.county,
       );
+      const openingHours = normalizeOpeningHours(place.extratags?.opening_hours);
       return [
         {
           name,
@@ -372,6 +390,7 @@ export class GeocodingService {
           category: place.type ?? place.class ?? null,
           region,
           source: 'nominatim',
+          ...(openingHours ? { openingHours } : {}),
         },
       ];
     });
@@ -430,6 +449,75 @@ export function normalizeRegion(raw?: string | null): string | null {
     .replace(/^Thành phố\s+/i, '')
     .trim();
   return stripped.length > 0 ? stripped : null;
+}
+
+/** Formats a Goong `HHmm` (or `HH:mm`) time token as `HH:mm`. */
+function formatGoongTime(time: string): string {
+  const value = time.trim();
+  if (/^\d{4}$/.test(value)) {
+    return `${value.slice(0, 2)}:${value.slice(2)}`;
+  }
+  return value;
+}
+
+/** Strips a leading weekday label (e.g. `Thứ Hai: `, `Monday: `) from Goong weekday text. */
+function stripWeekdayPrefix(entry: string): string {
+  return entry
+    .replace(/^(?:Thứ\s+\S+|Chủ\s+Nhật|[A-Za-z]+day)\s*:\s*/i, '')
+    .trim();
+}
+
+/** Extracts a concise opening-hours string from a Goong Place/Detail `opening_hours`. */
+function extractGoongOpeningHours(
+  openingHours: GoongOpeningHours | undefined,
+): string | null {
+  if (!openingHours) {
+    return null;
+  }
+
+  const periods = openingHours.periods;
+  if (Array.isArray(periods) && periods.length > 0) {
+    if (
+      periods.some(
+        (period) =>
+          typeof period.open?.time === 'string' &&
+          period.open.time === '0000' &&
+          period.close === undefined,
+      )
+    ) {
+      return '24/7';
+    }
+
+    const times = periods
+      .map((period) => ({ open: period.open?.time, close: period.close?.time }))
+      .filter(
+        (entry): entry is { open: string; close: string } =>
+          typeof entry.open === 'string' &&
+          entry.open.length > 0 &&
+          typeof entry.close === 'string' &&
+          entry.close.length > 0,
+      );
+
+    const first = times[0];
+    if (
+      first !== undefined &&
+      times.every((entry) => entry.open === first.open && entry.close === first.close)
+    ) {
+      return `${formatGoongTime(first.open)} – ${formatGoongTime(first.close)}`;
+    }
+  }
+
+  const weekdayText = openingHours.weekday_text;
+  if (Array.isArray(weekdayText)) {
+    const entry = weekdayText.find(
+      (line) => typeof line === 'string' && line.trim().length > 0,
+    );
+    if (entry) {
+      return normalizeOpeningHours(stripWeekdayPrefix(entry));
+    }
+  }
+
+  return null;
 }
 
 /** Merges two result lists, deduping same-name or <50m entries, keeping the richer one. */

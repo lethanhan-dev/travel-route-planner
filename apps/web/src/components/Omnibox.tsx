@@ -12,6 +12,7 @@ export interface OmniboxPick {
   name: string;
   lat: number;
   lng: number;
+  openingHours?: string | null;
 }
 
 export interface OmniboxProps {
@@ -168,7 +169,12 @@ export function Omnibox({
   }, [query, client, base, report, t]);
 
   const choose = (result: GeoSearchResult): void => {
-    onPick({ name: result.name, lat: result.lat, lng: result.lng });
+    onPick({
+      name: result.name,
+      lat: result.lat,
+      lng: result.lng,
+      openingHours: result.openingHours ?? null,
+    });
     setQuery('');
     setResults([]);
     setSettledQuery('');

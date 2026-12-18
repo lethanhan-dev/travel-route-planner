@@ -10,6 +10,7 @@ export const CSV_COLUMNS = [
   'visited',
   'sortOrder',
   'notes',
+  'openingHours',
 ] as const;
 
 export const UTF8_BOM = '\uFEFF';
@@ -36,6 +37,7 @@ export function spotsToCsv(spots: readonly Spot[]): string {
       spot.visited ? 'true' : 'false',
       spot.sortOrder,
       spot.notes ?? '',
+      spot.openingHours ?? '',
     ]
       .map(escapeCsvValue)
       .join(','),

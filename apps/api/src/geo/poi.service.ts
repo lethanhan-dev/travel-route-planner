@@ -5,6 +5,7 @@ import {
   classifyOsmTags,
   dedupePois,
   MessageCode,
+  normalizeOpeningHours,
   POI_DEFAULT_LIMIT,
   POI_MAX_BBOX_SPAN_DEG,
   processPhotonFeatures,
@@ -218,6 +219,8 @@ function toPoi(element: OverpassElement): MapPoi | null {
     return null;
   }
 
+  const openingHours = normalizeOpeningHours(element.tags?.opening_hours);
+
   return {
     id: elementId(element),
     name,
@@ -226,6 +229,7 @@ function toPoi(element: OverpassElement): MapPoi | null {
     category: classified.category,
     osmTag: classified.osmTag,
     address: extractAddress(element.tags),
+    ...(openingHours ? { openingHours } : {}),
   };
 }
 
