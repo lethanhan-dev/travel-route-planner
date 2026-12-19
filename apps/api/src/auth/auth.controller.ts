@@ -3,23 +3,30 @@ import {
   Controller,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   Patch,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { AuthResponse, UserProfile } from '@travel-planner/shared';
+import type { AuthProvidersResponse, AuthResponse, UserProfile } from '@travel-planner/shared';
+import { isMessageCode, MessageCode } from '@travel-planner/shared';
 import type { Request, Response } from 'express';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import {
+  clearOAuthStateCookie,
   clearRefreshCookie,
+  readOAuthStateCookie,
   readRefreshCookie,
+  setOAuthStateCookie,
   setRefreshCookie,
 } from './auth.cookies.js';
 import { AuthService } from './auth.service.js';
 import type { AuthSession, AuthenticatedUser } from './auth.types.js';
+import { GoogleOAuthService } from './google-oauth.service.js';
 import { CurrentUser, JwtAuthGuard } from './jwt-auth.guard.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -28,7 +35,95 @@ import { UpdateProfileDto } from './dto/update-profile.dto.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly googleOAuthService: GoogleOAuthService,
+  ) {}
+
+  @Get('providers')
+  providers(): AuthProvidersResponse {
+    return { google: this.googleOAuthService.isConfigured() };
+  }
+
+  @Get('google')
+  @UseGuards(AuthRateLimitGuard)
+  google(@Res() response: Response): void {
+    if (!this.googleOAuthService.isConfigured()) {
+      response.redirect(
+        HttpStatus.FOUND,
+        this.googleOAuthService.buildFrontendRedirectUrl({
+          ok: false,
+          error: MessageCode.AUTH_GOOGLE_NOT_CONFIGURED,
+        }),
+      );
+      return;
+    }
+    const { authorizeUrl, stateCookie } =
+      this.googleOAuthService.createAuthorizationRequest();
+    setOAuthStateCookie(response, stateCookie);
+    response.redirect(HttpStatus.FOUND, authorizeUrl);
+  }
+
+  @Get('google/callback')
+  @UseGuards(AuthRateLimitGuard)
+  async googleCallback(
+    @Query() query: Record<string, unknown>,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    clearOAuthStateCookie(response);
+
+    const redirectError = (error: MessageCode): void => {
+      response.redirect(
+        HttpStatus.FOUND,
+        this.googleOAuthService.buildFrontendRedirectUrl({ ok: false, error }),
+      );
+    };
+
+    if (!this.googleOAuthService.isConfigured()) {
+      redirectError(MessageCode.AUTH_GOOGLE_NOT_CONFIGURED);
+      return;
+    }
+
+    const errorParam = typeof query.error === 'string' ? query.error : undefined;
+    const code = typeof query.code === 'string' ? query.code : undefined;
+    const state = typeof query.state === 'string' ? query.state : undefined;
+
+    if (errorParam === 'access_denied') {
+      redirectError(MessageCode.AUTH_GOOGLE_CANCELLED);
+      return;
+    }
+    if (errorParam) {
+      redirectError(MessageCode.AUTH_GOOGLE_FAILED);
+      return;
+    }
+    if (!code || !state) {
+      redirectError(MessageCode.AUTH_GOOGLE_INVALID_STATE);
+      return;
+    }
+
+    try {
+      const { codeVerifier } = this.googleOAuthService.verifyStateCookie(
+        readOAuthStateCookie(request),
+        state,
+      );
+      const profile = await this.googleOAuthService.exchangeCodeForProfile(
+        code,
+        codeVerifier,
+      );
+      const session = await this.authService.loginWithGoogle(
+        profile,
+        request.get('user-agent') ?? null,
+      );
+      setRefreshCookie(response, session.refreshToken, true, session.refreshExpiresAt);
+      response.redirect(
+        HttpStatus.FOUND,
+        this.googleOAuthService.buildFrontendRedirectUrl({ ok: true }),
+      );
+    } catch (error: unknown) {
+      redirectError(extractMessageCode(error));
+    }
+  }
 
   @Post('register')
   @UseGuards(AuthRateLimitGuard)
@@ -134,4 +229,21 @@ function applySession(response: Response, session: AuthSession): AuthResponse {
     expiresIn: session.expiresIn,
     user: session.user,
   };
+}
+
+/** Extracts a known {@link MessageCode} from a caught error, never leaking details. */
+function extractMessageCode(error: unknown): MessageCode {
+  if (error instanceof HttpException) {
+    if (typeof error.message === 'string' && isMessageCode(error.message)) {
+      return error.message;
+    }
+    const response = error.getResponse();
+    if (typeof response === 'object' && response !== null) {
+      const message = (response as { message?: unknown }).message;
+      if (typeof message === 'string' && isMessageCode(message)) {
+        return message;
+      }
+    }
+  }
+  return MessageCode.AUTH_GOOGLE_FAILED;
 }

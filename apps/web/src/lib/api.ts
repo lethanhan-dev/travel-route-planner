@@ -2,6 +2,7 @@ import {
   ClusteringAlgorithm,
   ExportFormat,
   MessageCode,
+  type AuthProvidersResponse,
   type AuthResponse,
   type ClusterMetaEntry,
   type GeoSearchResult,
@@ -31,6 +32,11 @@ function resolveBaseUrl(): string {
 
 /** Resolved API origin, without a trailing slash. */
 export const API_BASE_URL = resolveBaseUrl();
+
+/** Google OAuth start URL (the backend issues the redirect to Google). */
+export function getGoogleAuthUrl(baseUrl: string = API_BASE_URL): string {
+  return `${baseUrl.replace(/\/+$/, '')}/auth/google`;
+}
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -254,6 +260,7 @@ export interface ApiClient {
   register: (payload: RegisterPayload) => Promise<AuthResponse>;
   login: (payload: AuthCredentials) => Promise<AuthResponse>;
   refresh: () => Promise<AuthResponse>;
+  authProviders: () => Promise<AuthProvidersResponse>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   me: () => Promise<UserProfile>;
@@ -445,6 +452,7 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
     login: (payload) =>
       request<AuthResponse>('/auth/login', { method: 'POST', body: payload, anonymous: true }),
     refresh,
+    authProviders: () => request<AuthProvidersResponse>('/auth/providers', { anonymous: true }),
     logout: () => request<void>('/auth/logout', { method: 'POST', anonymous: true }),
     logoutAll: () => request<void>('/auth/logout-all', { method: 'POST' }),
     me: () => request<UserProfile>('/auth/me'),

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import { GUEST_MAX_TRIPS } from '../lib/guestStore';
 import { Modal } from './common';
 import { AuthForm, type AuthMode } from './AuthView';
@@ -21,6 +22,7 @@ export function AuthModal({
   onClose,
 }: AuthModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
+  const { oauthModalError, clearOAuthModalError } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode);
 
   useEffect(() => {
@@ -28,6 +30,11 @@ export function AuthModal({
       setMode(initialMode);
     }
   }, [open, initialMode]);
+
+  const handleClose = (): void => {
+    clearOAuthModalError();
+    onClose();
+  };
 
   const title =
     mode === 'register' ? t('guest.modalTitleRegister') : t('guest.modalTitleLogin');
@@ -37,7 +44,7 @@ export function AuthModal({
       open={open}
       title={title}
       description={t('guest.modalDescription')}
-      onClose={onClose}
+      onClose={handleClose}
       widthClass="max-w-md"
       bodyMaxHeightClass="max-h-[calc(100dvh-6.5rem)]"
     >
@@ -60,13 +67,16 @@ export function AuthModal({
           mode={mode}
           onModeChange={setMode}
           submitRegisterLabel={dirtyTripCount > 0 ? t('guest.submitRegisterAndSave') : undefined}
-          onSuccess={onClose}
+          onSuccess={handleClose}
+          oauthOrigin="auth-modal"
+          externalError={oauthModalError}
+          onClearExternalError={clearOAuthModalError}
         />
 
         <div className="border-t border-slate-100 pt-3">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="w-full text-center text-xs font-semibold text-slate-500 transition hover:text-slate-700"
           >
             {t('guest.continueAsGuest')}

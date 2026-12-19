@@ -4,6 +4,16 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Database & Deployment (`prisma`, `supabase`, `render`, `docker`)
 
+### [2026-12-19] Google Auth Platform requires Branding URLs (and NO App Logo) to publish (`oauth`, `gcp`)
+- **Symptom:** The `Publish app` button in Google Auth Platform (`Audience`) stayed disabled with `"complete your configuration on the Branding page"`, and uploading an App Logo triggers manual Google verification.
+- **Root Cause:** For External apps, Google requires `Application home page`, `Application privacy policy link`, and `Authorized domain` (`vercel.app` or `<app>.vercel.app`) before unlocking publishing.
+- **Prevention:** Leave **App logo** empty, fill `Application home page` + `Application privacy policy link` + `Authorized domain` on **Branding**, save, then click **Publish app** (basic `openid`/`email`/`profile` scopes need no verification).
+
+### [2026-12-19] Same-origin OAuth callbacks via Vercel rewrite for iOS Safari (`oauth`, `render`, `vercel`)
+- **Symptom:** Routing `GOOGLE_CALLBACK_URL` directly to Render's `*.onrender.com` origin risks iOS Safari ITP dropping `trp_oauth_state` / `trp_refresh` cookies, and passing JWTs in redirect URLs leaks tokens to browser history.
+- **Root Cause:** Cross-site redirects treat Render and Vercel as third-party origins for `SameSite=Lax` `httpOnly` cookies.
+- **Prevention:** Point `GOOGLE_CALLBACK_URL` to `https://<vercel-domain>/api/auth/google/callback` (proxied by `apps/web/vercel.json`) and redirect only to `/?oauth=google_success` or `/?oauth_error=<MessageCode>`.
+
 ### [2026-12-18] `GOONG_API_KEY` is optional; new Goong accounts return `E218` until admin activation (`render`, `apps/api/src/geo`)
 - **Symptom:** Creating a Goong REST API key on `account.goong.io` fails with `E218` (`Bạn chỉ có thể tạo key khi được admin kích hoạt`).
 - **Root Cause:** Since 04/2026 Goong requires manual admin activation (`admin@goong.io` / `0869697502`) before new accounts can generate keys.
@@ -82,6 +92,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Prevention:** Handle both object and string shapes in `decodeGeoJsonLine()` and keep Haversine fallback from duplicating stop `0`.
 
 ## Frontend (`apps/web`)
+
+### [2026-12-19] OAuth boot refresh triggered premature `authenticated` and StrictMode double-rotation (`apps/web`)
+- **Symptom:** On `/?oauth=google_success`, calling `client.refresh()` flipped `status = 'authenticated'` before `migrateGuestTrips()` finished, and React 19 StrictMode double-mount could rotate the one-shot refresh cookie twice.
+- **Root Cause:** `client.refresh()` invokes `onAuthRefreshed` (`consumeAuthResponse` -> `setStatus('authenticated')`) immediately, racing `useTripPlanner`'s `listTrips()` against guest import.
+- **Prevention:** In [AuthContext.tsx](../apps/web/src/contexts/AuthContext.tsx), call `client.request<AuthResponse>('/auth/refresh', { method: 'POST', anonymous: true })` inside a single shared `oauthSuccessPromiseRef` promise and await `migrateGuestTrips(client)` before calling `setStatus('authenticated')`.
 
 ### [2026-12-18] `SearchDropdown` inside scrollable `<Modal>` clips unless `inline` (`apps/web`)
 - **Symptom:** Absolute-positioned search dropdowns (`top-full`) inside `CreateTripModal`, `EditTripModal`, `TripSpotsEditor`, and `SpotModal` clipped at the modal's `max-h-[65vh] overflow-y-auto` scroll boundary.

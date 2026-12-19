@@ -4,6 +4,7 @@ import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { AuthController } from './auth.controller.js';
 import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import { AuthService } from './auth.service.js';
+import { GoogleOAuthService } from './google-oauth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 
 @Module({
@@ -22,7 +23,7 @@ import { JwtAuthGuard } from './jwt-auth.guard.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuthGuard, AuthRateLimitGuard],
-  exports: [AuthService, JwtAuthGuard, AuthRateLimitGuard, JwtModule],
+  providers: [AuthService, GoogleOAuthService, JwtAuthGuard, AuthRateLimitGuard],
+  exports: [AuthService, GoogleOAuthService, JwtAuthGuard, AuthRateLimitGuard, JwtModule],
 })
 export class AuthModule {}

@@ -1,19 +1,23 @@
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { AuthResponse, UserProfile } from '@travel-planner/shared';
+import { isMessageCode, MessageCode, type AuthResponse, type UserProfile } from '@travel-planner/shared';
 import {
+  ApiError,
   AUTH_TOKEN_STORAGE_KEY,
   createApiClient,
   describeApiError,
+  getGoogleAuthUrl,
   type ApiClient,
   type AuthCredentials,
   type ChangePasswordPayload,
   type RegisterPayload,
 } from '../lib/api';
-import { i18n, LOCALE_STORAGE_KEY } from '../i18n';
+import { i18n, LOCALE_STORAGE_KEY, translateMessage } from '../i18n';
 import { GUEST_STORAGE_KEY, migrateGuestTrips, type GuestMigrationResult } from '../lib/guestStore';
 
 export type AuthStatus = 'loading' | 'guest' | 'anonymous' | 'authenticated';
+
+export type OAuthOrigin = 'auth-view' | 'auth-modal';
 
 export interface AuthContextValue {
   client: ApiClient;
@@ -33,10 +37,17 @@ export interface AuthContextValue {
   enterGuestMode: () => void;
   lastMigration: GuestMigrationResult | null;
   clearLastMigration: () => void;
+  googleAuthEnabled: boolean;
+  startGoogleLogin: (origin: OAuthOrigin) => void;
+  oauthModalError: string | null;
+  clearOAuthModalError: () => void;
 }
 
 /** Every key written by this app shares this prefix, so a sign-out can purge the cache. */
 const STORAGE_PREFIX = 'travel-route-planner';
+
+/** Session-scoped key remembering where to return after the Google redirect. */
+const OAUTH_RETURN_STORAGE_KEY = `${STORAGE_PREFIX}.oauthReturn`;
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -83,6 +94,43 @@ function clearStoredAuth(): void {
   }
 }
 
+interface OAuthReturnParams {
+  oauth: string | null;
+  oauthError: string | null;
+}
+
+/** Reads and strips the one-shot OAuth result query params from the URL. */
+function readAndClearOAuthParams(): OAuthReturnParams {
+  try {
+    const url = new URL(window.location.href);
+    const oauth = url.searchParams.get('oauth');
+    const oauthError = url.searchParams.get('oauth_error');
+    if (oauth !== null || oauthError !== null) {
+      url.searchParams.delete('oauth');
+      url.searchParams.delete('oauth_error');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+    return { oauth, oauthError };
+  } catch {
+    return { oauth: null, oauthError: null };
+  }
+}
+
+/** Reads and clears the stored OAuth return origin, defaulting to the modal-safe value. */
+function readAndClearOAuthOrigin(): OAuthOrigin {
+  try {
+    const origin = window.sessionStorage.getItem(OAUTH_RETURN_STORAGE_KEY);
+    window.sessionStorage.removeItem(OAUTH_RETURN_STORAGE_KEY);
+    return origin === 'auth-view' ? 'auth-view' : 'auth-modal';
+  } catch {
+    return 'auth-modal';
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [token, setToken] = useState<string | null>(() => readStoredToken());
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -90,9 +138,21 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [lastMigration, setLastMigration] = useState<GuestMigrationResult | null>(null);
+  const [googleAuthEnabled, setGoogleAuthEnabled] = useState(false);
+  const [oauthModalError, setOAuthModalError] = useState<string | null>(null);
 
   const tokenRef = useRef<string | null>(token);
   tokenRef.current = token;
+
+  const pendingOAuthRef = useRef<{
+    oauth: string | null;
+    oauthError: string | null;
+    origin: OAuthOrigin;
+  } | null>(null);
+  const oauthSuccessPromiseRef = useRef<Promise<{
+    session: AuthResponse;
+    migration: GuestMigrationResult;
+  }> | null>(null);
 
   const applyToken = useCallback((next: string | null) => {
     tokenRef.current = next;
@@ -133,10 +193,82 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
   // `/auth/me` runs first because a stored access token may still be valid; the
   // API client transparently falls back to a silent `/auth/refresh` (httpOnly
   // cookie) on 401, and a bare refresh covers the "no token at all" case.
+  // A returning Google OAuth flow is handled before the normal boot so the
+  // one-shot `oauth`/`oauth_error` query params survive StrictMode remounts.
   useEffect(() => {
     let cancelled = false;
 
     const restore = async (): Promise<void> => {
+      if (pendingOAuthRef.current === null) {
+        const { oauth, oauthError } = readAndClearOAuthParams();
+        pendingOAuthRef.current = { oauth, oauthError, origin: readAndClearOAuthOrigin() };
+      }
+      const { oauth, oauthError, origin } = pendingOAuthRef.current;
+
+      if (oauth === 'google_success') {
+        if (oauthSuccessPromiseRef.current === null) {
+          applyToken(null);
+          oauthSuccessPromiseRef.current = (async () => {
+            // Bypass `client.refresh()` so `onAuthRefreshed` does not flip
+            // status to `'authenticated'` before guest trips finish migrating.
+            const session = await client.request<AuthResponse>('/auth/refresh', {
+              method: 'POST',
+              anonymous: true,
+            });
+            applyToken(session.accessToken);
+            const migration = await migrateGuestTrips(client);
+            return { session, migration };
+          })();
+        }
+        try {
+          const { session, migration } = await oauthSuccessPromiseRef.current;
+          if (cancelled) {
+            return;
+          }
+          setUser(session.user);
+          setError(null);
+          setOAuthModalError(null);
+          if (migration.migratedCount > 0 || migration.failedCount > 0) {
+            setLastMigration(migration);
+          }
+          setStatus('authenticated');
+        } catch (caught) {
+          if (cancelled) {
+            return;
+          }
+          applyToken(null);
+          setUser(null);
+          const message =
+            caught instanceof ApiError
+              ? describeApiError(caught)
+              : translateMessage(MessageCode.AUTH_GOOGLE_FAILED);
+          if (origin === 'auth-view') {
+            setError(message);
+            setStatus('anonymous');
+          } else {
+            setOAuthModalError(message);
+            setStatus('guest');
+          }
+        }
+        return;
+      }
+
+      if (oauthError !== null) {
+        const code = isMessageCode(oauthError) ? oauthError : MessageCode.AUTH_GOOGLE_FAILED;
+        const isCancelled = code === MessageCode.AUTH_GOOGLE_CANCELLED;
+        const message = translateMessage(code);
+        applyToken(null);
+        setUser(null);
+        if (origin === 'auth-view') {
+          setError(isCancelled ? null : message);
+          setStatus('anonymous');
+        } else {
+          setOAuthModalError(isCancelled ? null : message);
+          setStatus('guest');
+        }
+        return;
+      }
+
       if (readStoredToken()) {
         try {
           const profile = await client.me();
@@ -175,6 +307,25 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       cancelled = true;
     };
   }, [client, applyToken, consumeAuthResponse]);
+
+  useEffect(() => {
+    let cancelled = false;
+    client
+      .authProviders()
+      .then((result) => {
+        if (!cancelled) {
+          setGoogleAuthEnabled(result.google === true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGoogleAuthEnabled(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
 
   const login = useCallback(
     async (credentials: AuthCredentials): Promise<boolean> => {
@@ -281,6 +432,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       setError(null);
       try {
         await client.changePassword(payload);
+        setUser((current) => (current ? { ...current, hasPassword: true } : current));
         return true;
       } catch (caught) {
         setError(describeApiError(caught));
@@ -300,6 +452,20 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
   }, []);
 
   const clearLastMigration = useCallback(() => setLastMigration(null), []);
+
+  const startGoogleLogin = useCallback(
+    (origin: OAuthOrigin): void => {
+      try {
+        window.sessionStorage.setItem(OAUTH_RETURN_STORAGE_KEY, origin);
+      } catch {
+        /* private mode: still proceed with the OAuth redirect */
+      }
+      window.location.assign(getGoogleAuthUrl(client.baseUrl));
+    },
+    [client],
+  );
+
+  const clearOAuthModalError = useCallback(() => setOAuthModalError(null), []);
 
   const isGuest = status === 'guest';
 
@@ -322,6 +488,10 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       enterGuestMode,
       lastMigration,
       clearLastMigration,
+      googleAuthEnabled,
+      startGoogleLogin,
+      oauthModalError,
+      clearOAuthModalError,
     }),
     [
       client,
@@ -341,6 +511,10 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       enterGuestMode,
       lastMigration,
       clearLastMigration,
+      googleAuthEnabled,
+      startGoogleLogin,
+      oauthModalError,
+      clearOAuthModalError,
     ],
   );
 

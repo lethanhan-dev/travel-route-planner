@@ -4,6 +4,7 @@ import { KeyRound, Loader2, LogOut, ShieldAlert, UserCog } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../lib/password-strength';
 import { Modal } from './common';
+import { GoogleLogo } from './AuthView';
 
 export interface AccountModalProps {
   open: boolean;
@@ -120,7 +121,15 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
       <div className="space-y-5">
         {/* ------------------------------------------------------- profile */}
         <form className="space-y-2" onSubmit={(event) => void submitProfile(event)}>
-          <SectionTitle icon={<UserCog className="h-3.5 w-3.5" />} label={t('account.profileSection')} />
+          <div className="flex items-center justify-between">
+            <SectionTitle icon={<UserCog className="h-3.5 w-3.5" />} label={t('account.profileSection')} />
+            {user?.googleLinked === true ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                <GoogleLogo className="h-3.5 w-3.5 shrink-0" />
+                {t('account.googleLinkedBadge')}
+              </span>
+            ) : null}
+          </div>
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-700">
               {t('auth.displayName')}
