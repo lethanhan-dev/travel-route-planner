@@ -20,14 +20,25 @@ import type { PoiQueryDto } from './dto/geo.dto.js';
 
 const USER_AGENT = 'TravelRoutePlanner/1.0 (+https://github.com/lethanhan-dev/travel-route-planner)';
 const PHOTON_TIMEOUT_MS = 6_000;
-const OVERPASS_TIMEOUT_MS = 6_000;
+const OVERPASS_TIMEOUT_MS = 7_000;
 const POI_TTL_MS = 10 * 60 * 1000;
 const POI_CACHE_MAX_ENTRIES = 200;
+const PROVIDER_COOLDOWN_MS = 3 * 60 * 1000;
 
-const OVERPASS_MIRRORS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-] as const;
+type PoiProvider =
+  | { readonly id: string; readonly kind: 'photon' }
+  | { readonly id: string; readonly kind: 'overpass'; readonly url: string };
+
+const POI_PROVIDERS: readonly PoiProvider[] = [
+  { id: 'overpass-fr', kind: 'overpass', url: 'https://overpass.openstreetmap.fr/api/interpreter' },
+  { id: 'photon', kind: 'photon' },
+  { id: 'overpass-de', kind: 'overpass', url: 'https://overpass-api.de/api/interpreter' },
+  {
+    id: 'overpass-private-coffee',
+    kind: 'overpass',
+    url: 'https://overpass.private.coffee/api/interpreter',
+  },
+];
 
 interface OverpassElement {
   type?: string;
@@ -47,6 +58,7 @@ export class PoiService {
   private readonly logger = new Logger(PoiService.name);
   private readonly cache = new TtlCache<MapPoi[]>(POI_TTL_MS, POI_CACHE_MAX_ENTRIES);
   private readonly inFlight = new Map<string, Promise<MapPoi[]>>();
+  private readonly providerCooldownUntil = new Map<string, number>();
 
   constructor(private readonly http: HttpClient) {}
 
@@ -97,19 +109,37 @@ export class PoiService {
     east: number,
     limit: number,
   ): Promise<MapPoi[]> {
-    try {
-      return await this.queryPhoton(south, west, north, east, limit);
-    } catch (error: unknown) {
-      this.logger.warn(`Photon reverse thất bại: ${describe(error)}`);
+    const now = Date.now();
+    const healthy: PoiProvider[] = [];
+    const cooledDown: PoiProvider[] = [];
+    for (const provider of POI_PROVIDERS) {
+      if ((this.providerCooldownUntil.get(provider.id) ?? 0) <= now) {
+        healthy.push(provider);
+      } else {
+        cooledDown.push(provider);
+      }
     }
 
-    const ql = buildOverpassQuery(south, west, north, east);
-
-    for (const mirror of OVERPASS_MIRRORS) {
+    let ql: string | null = null;
+    for (const provider of [...healthy, ...cooledDown]) {
       try {
-        return await this.queryMirror(mirror, ql, south, west, north, east, limit);
+        let result: MapPoi[];
+        if (provider.kind === 'photon') {
+          result = await this.queryPhoton(south, west, north, east, limit);
+        } else {
+          if (ql === null) {
+            ql = buildOverpassQuery(south, west, north, east);
+          }
+          result = await this.queryMirror(provider.url, ql, south, west, north, east, limit);
+        }
+        this.providerCooldownUntil.delete(provider.id);
+        return result;
       } catch (error: unknown) {
-        this.logger.warn(`Overpass mirror thất bại (${mirror}): ${describe(error)}`);
+        this.providerCooldownUntil.set(provider.id, Date.now() + PROVIDER_COOLDOWN_MS);
+        const target = provider.kind === 'photon' ? 'photon.komoot.io/reverse' : provider.url;
+        this.logger.warn(
+          `POI provider thất bại (${provider.id}: ${target}): ${describe(error)}`,
+        );
       }
     }
 

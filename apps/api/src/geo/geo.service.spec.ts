@@ -479,30 +479,35 @@ describe('PoiService', () => {
   });
 
   it('maps Photon GeoJSON features, extracts addresses, and covers all 6 categories', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      jsonResponse({
-        features: [
-          photonFeature('1', 'Nhà hàng A', 108.425, 11.935, 'amenity', 'restaurant', {
-            housenumber: '10',
-            street: 'Trần Phú',
-          }),
-          photonFeature('2', 'Khách sạn B', 108.4255, 11.9355, 'tourism', 'hotel'),
-          photonFeature('3', 'Cà phê C', 108.426, 11.934, 'amenity', 'cafe', {
-            housenumber: '12',
-            street: 'Hoà Bình',
-            city: 'Đà Lạt',
-          }),
-          photonFeature('4', 'Bảo tàng D', 108.427, 11.933, 'tourism', 'museum'),
-          photonFeature('5', 'Công viên E', 108.428, 11.932, 'leisure', 'park'),
-          photonFeature('6', 'Thương mại F', 108.429, 11.931, 'shop', 'mall'),
-        ],
-      }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'down' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [
+            photonFeature('1', 'Nhà hàng A', 108.425, 11.935, 'amenity', 'restaurant', {
+              housenumber: '10',
+              street: 'Trần Phú',
+            }),
+            photonFeature('2', 'Khách sạn B', 108.4255, 11.9355, 'tourism', 'hotel'),
+            photonFeature('3', 'Cà phê C', 108.426, 11.934, 'amenity', 'cafe', {
+              housenumber: '12',
+              street: 'Hoà Bình',
+              city: 'Đà Lạt',
+            }),
+            photonFeature('4', 'Bảo tàng D', 108.427, 11.933, 'tourism', 'museum'),
+            photonFeature('5', 'Công viên E', 108.428, 11.932, 'leisure', 'park'),
+            photonFeature('6', 'Thương mại F', 108.429, 11.931, 'shop', 'mall'),
+          ],
+        }),
+      );
     const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
 
     const pois = await service.listPois(VALID_BBOX);
 
     expect(pois).toHaveLength(6);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('overpass.openstreetmap.fr');
+    expect(fetchMock.mock.calls[1]?.[0]).toContain('photon.komoot.io/reverse');
     const byName = new Map(pois.map((poi) => [poi.name, poi]));
 
     expect(byName.get('Nhà hàng A')?.category).toBe(SpotCategory.FOOD);
@@ -523,17 +528,20 @@ describe('PoiService', () => {
   });
 
   it('filters out-of-bbox and unnamed features, deduplicates same-name <30m, respects limit', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      jsonResponse({
-        features: [
-          photonFeature('1', 'Quán trùng', 108.425, 11.935, 'amenity', 'restaurant'),
-          photonFeature('2', 'Quán trùng', 108.4251, 11.9351, 'amenity', 'restaurant'),
-          photonFeature('3', 'Quán trùng xa', 108.4, 11.9, 'amenity', 'cafe'),
-          photonFeature('4', '', 108.429, 11.931, 'amenity', 'restaurant'),
-          photonFeature('5', 'Điểm thứ năm', 108.428, 11.932, 'shop', 'mall'),
-        ],
-      }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'down' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [
+            photonFeature('1', 'Quán trùng', 108.425, 11.935, 'amenity', 'restaurant'),
+            photonFeature('2', 'Quán trùng', 108.4251, 11.9351, 'amenity', 'restaurant'),
+            photonFeature('3', 'Quán trùng xa', 108.4, 11.9, 'amenity', 'cafe'),
+            photonFeature('4', '', 108.429, 11.931, 'amenity', 'restaurant'),
+            photonFeature('5', 'Điểm thứ năm', 108.428, 11.932, 'shop', 'mall'),
+          ],
+        }),
+      );
     const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
 
     const pois = await service.listPois({ ...VALID_BBOX, limit: 2 });
@@ -546,7 +554,7 @@ describe('PoiService', () => {
   it('returns cached results on a repeated quantized bbox without re-fetching', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
-        features: [photonFeature('1', 'Nhà hàng A', 108.425, 11.935, 'amenity', 'restaurant')],
+        elements: [nodeElement('1', 'Nhà hàng A', 11.935, 108.425, { amenity: 'restaurant' })],
       }),
     );
     const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
@@ -561,53 +569,35 @@ describe('PoiService', () => {
 
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('overpass.openstreetmap.fr');
   });
 
-  it('falls back to the Overpass primary mirror when Photon returns 503', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse({ error: 'down' }, 503))
-      .mockResolvedValueOnce(
-        jsonResponse({
-          elements: [nodeElement('1', 'Quán', 11.935, 108.425, { amenity: 'cafe' })],
-        }),
-      );
-    const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
-
-    const pois = await service.listPois(VALID_BBOX);
-
-    expect(pois).toHaveLength(1);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0]?.[0]).toContain('photon.komoot.io/reverse');
-    expect(fetchMock.mock.calls[1]?.[0]).toContain('overpass-api.de');
-  });
-
-  it('extracts opening hours from Overpass element tags', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse({ error: 'down' }, 503))
-      .mockResolvedValueOnce(
-        jsonResponse({
-          elements: [
-            nodeElement('1', 'Quán', 11.935, 108.425, {
-              amenity: 'cafe',
-              opening_hours: 'Mo-Su 07:00-22:00',
-            }),
-          ],
-        }),
-      );
+  it('extracts opening hours from the primary Overpass provider', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        elements: [
+          nodeElement('1', 'Quán', 11.935, 108.425, {
+            amenity: 'cafe',
+            opening_hours: 'Mo-Su 07:00-22:00',
+          }),
+        ],
+      }),
+    );
     const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
 
     const pois = await service.listPois(VALID_BBOX);
 
     expect(pois).toHaveLength(1);
     expect(pois[0]?.openingHours).toBe('07:00 – 22:00');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('overpass.openstreetmap.fr');
   });
 
-  it('falls back to the second Overpass mirror when Photon rejects and the first returns 429', async () => {
+  it('falls back through Photon and overpass-api.de to overpass.private.coffee', async () => {
     const fetchMock = vi
       .fn()
-      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(jsonResponse({ error: 'fr down' }, 503))
+      .mockRejectedValueOnce(new Error('photon down'))
       .mockResolvedValueOnce(jsonResponse({ error: 'rate limited' }, 429))
       .mockResolvedValueOnce(
         jsonResponse({
@@ -619,25 +609,27 @@ describe('PoiService', () => {
     const pois = await service.listPois(VALID_BBOX);
 
     expect(pois).toHaveLength(1);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fetchMock.mock.calls[0]?.[0]).toContain('photon.komoot.io/reverse');
-    expect(fetchMock.mock.calls[1]?.[0]).toContain('overpass-api.de');
-    expect(fetchMock.mock.calls[2]?.[0]).toContain('overpass.private.coffee');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('overpass.openstreetmap.fr');
+    expect(fetchMock.mock.calls[1]?.[0]).toContain('photon.komoot.io/reverse');
+    expect(fetchMock.mock.calls[2]?.[0]).toContain('overpass-api.de');
+    expect(fetchMock.mock.calls[3]?.[0]).toContain('overpass.private.coffee');
   });
 
-  it('throws 503 GEO_POI_UNAVAILABLE when Photon and all mirrors fail', async () => {
+  it('throws 503 GEO_POI_UNAVAILABLE when all 4 providers fail', async () => {
     const fetchMock = vi
       .fn()
+      .mockRejectedValueOnce(new Error('overpass fr down'))
       .mockRejectedValueOnce(new Error('photon down'))
-      .mockRejectedValueOnce(new Error('overpass 1 down'))
-      .mockRejectedValueOnce(new Error('overpass 2 down'));
+      .mockRejectedValueOnce(new Error('overpass de down'))
+      .mockRejectedValueOnce(new Error('overpass private coffee down'));
     const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
 
     const error = await service.listPois(VALID_BBOX).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ServiceUnavailableException);
     expect((error as ServiceUnavailableException).message).toBe(MessageCode.GEO_POI_UNAVAILABLE);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it('treats an Overpass HTML/XML error page (200) as a failed mirror', async () => {
@@ -648,6 +640,7 @@ describe('PoiService', () => {
       });
     const fetchMock = vi
       .fn()
+      .mockResolvedValueOnce(htmlError())
       .mockRejectedValueOnce(new Error('photon down'))
       .mockResolvedValueOnce(htmlError())
       .mockResolvedValueOnce(htmlError());
@@ -657,6 +650,79 @@ describe('PoiService', () => {
 
     expect(error).toBeInstanceOf(ServiceUnavailableException);
     expect((error as ServiceUnavailableException).message).toBe(MessageCode.GEO_POI_UNAVAILABLE);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('skips a cooled-down provider on the next uncached bbox request', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'fr down' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [photonFeature('1', 'Quán A', 108.425, 11.935, 'amenity', 'cafe')],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          features: [photonFeature('2', 'Quán B', 108.525, 12.035, 'amenity', 'cafe')],
+        }),
+      );
+    const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const first = await service.listPois(VALID_BBOX);
+    const second = await service.listPois({
+      south: 12.03,
+      west: 108.52,
+      north: 12.04,
+      east: 108.53,
+    });
+
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('overpass.openstreetmap.fr');
+    expect(fetchMock.mock.calls[1]?.[0]).toContain('photon.komoot.io/reverse');
+    expect(fetchMock.mock.calls[2]?.[0]).toContain('photon.komoot.io/reverse');
+  });
+
+  it('retries cooled-down providers as last resort and clears cooldown on recovery', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('fr down'))
+      .mockRejectedValueOnce(new Error('photon down'))
+      .mockRejectedValueOnce(new Error('de down'))
+      .mockRejectedValueOnce(new Error('private coffee down'))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          elements: [nodeElement('1', 'Quán hồi phục', 12.035, 108.525, { amenity: 'cafe' })],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          elements: [nodeElement('2', 'Quán tiếp theo', 12.135, 108.625, { amenity: 'cafe' })],
+        }),
+      );
+    const service = new PoiService({ fetch: fetchMock } as unknown as HttpClient);
+
+    await expect(service.listPois(VALID_BBOX)).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    const recovered = await service.listPois({
+      south: 12.03,
+      west: 108.52,
+      north: 12.04,
+      east: 108.53,
+    });
+    const next = await service.listPois({
+      south: 12.13,
+      west: 108.62,
+      north: 12.14,
+      east: 108.63,
+    });
+
+    expect(recovered[0]?.name).toBe('Quán hồi phục');
+    expect(next[0]?.name).toBe('Quán tiếp theo');
+    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(fetchMock.mock.calls[4]?.[0]).toContain('overpass.openstreetmap.fr');
+    expect(fetchMock.mock.calls[5]?.[0]).toContain('overpass.openstreetmap.fr');
   });
 });

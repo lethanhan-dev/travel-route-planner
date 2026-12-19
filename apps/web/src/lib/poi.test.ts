@@ -249,9 +249,13 @@ describe('loadPoisWithFallback', () => {
     expect(calls).not.toHaveBeenCalled();
   });
 
-  it('rethrows the original 503 when direct Photon also fails', async () => {
+  it('rethrows the original 503 when direct Photon also fails without setting cooldown', async () => {
     const backendError = new ApiError(503, MessageCode.GEO_POI_UNAVAILABLE);
-    const backend = vi.fn().mockRejectedValue(backendError);
+    const recoveredPois: MapPoi[] = [poi({ name: 'Recovered', lat: 12.035, lng: 108.525 })];
+    const backend = vi
+      .fn()
+      .mockRejectedValueOnce(backendError)
+      .mockResolvedValueOnce(recoveredPois);
     const fetchImpl = vi.fn(async () => {
       throw new Error('photon down');
     }) as unknown as typeof fetch;
@@ -264,5 +268,39 @@ describe('loadPoisWithFallback', () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(503);
     expect((error as ApiError).message).toBe(MessageCode.GEO_POI_UNAVAILABLE);
+
+    const bounds2 = { south: 12.03, west: 108.52, north: 12.04, east: 108.53 };
+    const next = await loadPoisWithFallback(bounds2, backend, undefined, 60, fetchImpl);
+    expect(next).toEqual(recoveredPois);
+    expect(backend).toHaveBeenCalledTimes(2);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears cooldown and retries backend when direct Photon fails during cooldown', async () => {
+    const bounds2 = { south: 12.03, west: 108.52, north: 12.04, east: 108.53 };
+    const recoveredPois: MapPoi[] = [poi({ name: 'From Backend', lat: 12.035, lng: 108.525 })];
+    const backend = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(503, MessageCode.GEO_POI_UNAVAILABLE))
+      .mockResolvedValueOnce(recoveredPois)
+      .mockResolvedValueOnce(recoveredPois);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        directResponse([photonFeature('1', 'Quán', 108.425, 11.935, 'amenity', 'restaurant')]),
+      )
+      .mockRejectedValueOnce(new Error('photon down')) as unknown as typeof fetch;
+
+    const first = await loadPoisWithFallback(BOUNDS, backend, undefined, 60, fetchImpl);
+    expect(first).toHaveLength(1);
+
+    const second = await loadPoisWithFallback(bounds2, backend, undefined, 60, fetchImpl);
+    expect(second).toEqual(recoveredPois);
+
+    const bounds3 = { south: 12.13, west: 108.62, north: 12.14, east: 108.63 };
+    const third = await loadPoisWithFallback(bounds3, backend, undefined, 60, fetchImpl);
+    expect(third).toEqual(recoveredPois);
+    expect(backend).toHaveBeenCalledTimes(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
