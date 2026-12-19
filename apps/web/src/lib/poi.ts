@@ -245,7 +245,8 @@ export async function loadPoisWithFallback(
       if (isAbortError(error)) {
         throw error;
       }
-      throw new ApiError(503, MessageCode.GEO_POI_UNAVAILABLE);
+      backendPoiCooldownUntil = 0;
+      return await fetchFromApi();
     }
   }
 
@@ -255,9 +256,10 @@ export async function loadPoisWithFallback(
     if (!isBackendPoiUnavailableError(error)) {
       throw error;
     }
-    backendPoiCooldownUntil = Date.now() + BACKEND_POI_COOLDOWN_MS;
     try {
-      return await fetchPhotonPoisDirect(bounds, signal, limit, fetchImpl);
+      const direct = await fetchPhotonPoisDirect(bounds, signal, limit, fetchImpl);
+      backendPoiCooldownUntil = Date.now() + BACKEND_POI_COOLDOWN_MS;
+      return direct;
     } catch (fallbackError: unknown) {
       if (isAbortError(fallbackError)) {
         throw fallbackError;
