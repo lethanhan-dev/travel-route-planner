@@ -590,6 +590,12 @@ describe('Travel Route Planner API (e2e)', () => {
   });
 
   describe('Google OAuth', () => {
+    beforeEach(() => {
+      configService.set('GOOGLE_CLIENT_ID', '');
+      configService.set('GOOGLE_CLIENT_SECRET', '');
+      configService.set('GOOGLE_CALLBACK_URL', '');
+    });
+
     afterEach(() => {
       configService.set('GOOGLE_CLIENT_ID', '');
       configService.set('GOOGLE_CLIENT_SECRET', '');

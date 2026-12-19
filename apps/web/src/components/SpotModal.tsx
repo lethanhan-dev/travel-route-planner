@@ -28,7 +28,7 @@ import { Modal, Spinner } from './common';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 import { SearchDropdown } from './SearchDropdown';
 import type { BaseDraft, ClusterPreview, SpotDraft } from '../hooks/useTripPlanner';
-import type { PickedMapLocation } from '../App';
+import type { PickedMapLocation } from '../PlannerApp';
 
 export type SpotModalMode = 'create' | 'edit' | 'base';
 

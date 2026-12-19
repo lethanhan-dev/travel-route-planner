@@ -46,6 +46,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Backend API & Shared (`apps/api`, `packages/shared`)
 
+### [2026-12-19] `app.e2e-spec.ts` failed when local `.env` defined Google OAuth keys (`apps/api`, `test`)
+- **Symptom:** `apps/api/test/app.e2e-spec.ts` failed (`20/21`) when local `apps/api/.env` contained `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_CALLBACK_URL`.
+- **Root Cause:** The E2E test asserted the unconfigured Google OAuth state without isolating process env vars loaded from `.env`.
+- **Prevention:** Clear `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` in `beforeEach` inside [app.e2e-spec.ts](../apps/api/test/app.e2e-spec.ts).
+
 ### [2026-12-18] Omitted weekdays in OSM `opening_hours` must resolve to `closed`, not `unknown` (`packages/shared`)
 - **Symptom:** A weekday-restricted schedule like `Tu-Th,Sa-Su 07:30 – 10:30` evaluated on Friday returned `status: 'unknown'` instead of `'closed'`.
 - **Root Cause:** `resolveDaySchedule()` returned `null` for both unparseable strings and valid weekday schedules that simply omitted the current day.
@@ -92,6 +97,21 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Prevention:** Handle both object and string shapes in `decodeGeoJsonLine()` and keep Haversine fallback from duplicating stop `0`.
 
 ## Frontend (`apps/web`)
+
+### [2026-12-19] Fixed viewport header avoids Chromium `sticky` + `backdrop-blur` scroll jitter (`apps/web`)
+- **Symptom:** Top navbar on `/welcome` and `/privacy` visually jittered during smooth wheel scrolling on Windows Chromium (e.g., 125% DPI).
+- **Root Cause:** `<header>` used `sticky top-0` + `backdrop-blur-md` inside an `overflow-x-clip` wrapper while `html, body, #root` stay locked to `height: 100%` for `/app`.
+- **Prevention:** Keep `html, body, #root { height: 100% }` untouched; on scrollable pages (`LandingPage.tsx`, `PrivacyPage.tsx`), use `fixed inset-x-0 top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm transform-gpu`, add `pt-16` on the outer wrapper, and move `overflow-x-clip` onto `<main>`.
+
+### [2026-12-19] Deep-link `/app?template=<id>` raced `useTripPlanner` initial load (`apps/web`)
+- **Symptom:** Opening `/app?template=<id>` could trigger `seedTemplate()` before the initial trip list finished loading, causing duplicate selection races.
+- **Root Cause:** `PlannerApp.tsx` checked the query param before `useTripPlanner` completed its initial trip load.
+- **Prevention:** Expose `loaded: boolean` (guarded by `loadSeqRef`) in [useTripPlanner.ts](../apps/web/src/hooks/useTripPlanner.ts) and wait for `planner.loaded` before consuming `?template=` in [PlannerApp.tsx](../apps/web/src/PlannerApp.tsx).
+
+### [2026-12-19] Fixed SVG cluster pill offsets overlapped sibling pins in `LandingCityPreview` (`apps/web`)
+- **Symptom:** On the Da Lat preview map, the `"Hồ Tuyền Lâm"` cluster pill overlapped `"Trung tâm"` marker `1`.
+- **Root Cause:** Floating cluster labels used a fixed top offset (`hull.cy - hull.r - 18`) without checking sibling hulls or markers.
+- **Prevention:** Use collision-aware `labelCollides()` inside `ClusterLabel` ([LandingCityPreview.tsx](../apps/web/src/components/LandingCityPreview.tsx)) testing candidate placements (`above`, `below`, `right`, `inner-top`).
 
 ### [2026-12-19] OAuth boot refresh triggered premature `authenticated` and StrictMode double-rotation (`apps/web`)
 - **Symptom:** On `/?oauth=google_success`, calling `client.refresh()` flipped `status = 'authenticated'` before `migrateGuestTrips()` finished, and React 19 StrictMode double-mount could rotate the one-shot refresh cookie twice.

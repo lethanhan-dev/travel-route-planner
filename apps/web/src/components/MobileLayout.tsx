@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Crosshair,
   GripVertical,
+  Info,
   List,
   LogIn,
   LogOut,
@@ -39,6 +40,7 @@ import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatDuration, formatKm, initialsOf, visitedCounter } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { styleForClusterKey } from '../lib/clusterColors';
+import { navigateTo } from '../lib/routes';
 import { AccountModal } from './AccountModal';
 import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard, SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
@@ -306,6 +308,22 @@ export function MobileLayout({
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     {t('sidebar.deleteTrip')}
+                  </button>
+                </>
+              ) : null}
+              {isGuest ? (
+                <>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTripMenuOpen(false);
+                      navigateTo('/welcome');
+                    }}
+                    className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                    {t('nav.aboutApp')}
                   </button>
                 </>
               ) : null}
