@@ -10,6 +10,7 @@ import { MessageCode } from '@travel-planner/shared';
 import bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { GoogleUserProfile } from './google-oauth.service.js';
 import { toUserProfile } from './auth.types.js';
 import type {
   AuthSession,
@@ -80,6 +81,83 @@ export class AuthService {
     }
 
     return this.createSession(user, context);
+  }
+
+  /** Signs in (or links) an account using a verified Google profile. */
+  async loginWithGoogle(
+    profile: GoogleUserProfile,
+    userAgent?: string | null,
+  ): Promise<AuthSession> {
+    const email = normalizeEmail(profile.email);
+    const sessionContext: SessionContext = { rememberMe: true, userAgent: userAgent ?? null };
+
+    const byGoogleId = await this.prisma.user.findUnique({
+      where: { googleId: profile.sub },
+    });
+    if (byGoogleId) {
+      let user = byGoogleId;
+      if (user.emailVerifiedAt === null) {
+        user = await this.prisma.user.update({
+          where: { id: user.id },
+          data: { emailVerifiedAt: new Date() },
+        });
+      }
+      return this.createSession(user, sessionContext);
+    }
+
+    const byEmail = await this.prisma.user.findUnique({ where: { email } });
+    if (byEmail) {
+      if (byEmail.googleId !== null && byEmail.googleId !== profile.sub) {
+        throw new ConflictException(MessageCode.AUTH_GOOGLE_ACCOUNT_CONFLICT);
+      }
+      const updated = await this.prisma.user.update({
+        where: { id: byEmail.id },
+        data: {
+          googleId: profile.sub,
+          emailVerifiedAt: byEmail.emailVerifiedAt ?? new Date(),
+        },
+      });
+      return this.createSession(updated, sessionContext);
+    }
+
+    const displayName = sanitizeGoogleDisplayName(profile.name, email);
+    try {
+      const created = await this.prisma.user.create({
+        data: {
+          email,
+          displayName,
+          passwordHash: null,
+          googleId: profile.sub,
+          emailVerifiedAt: new Date(),
+        },
+      });
+      return this.createSession(created, sessionContext);
+    } catch (error: unknown) {
+      if (!isUniqueViolation(error)) {
+        throw error;
+      }
+      const byGoogleIdAgain = await this.prisma.user.findUnique({
+        where: { googleId: profile.sub },
+      });
+      if (byGoogleIdAgain) {
+        return this.createSession(byGoogleIdAgain, sessionContext);
+      }
+      const byEmailAgain = await this.prisma.user.findUnique({ where: { email } });
+      if (byEmailAgain) {
+        if (byEmailAgain.googleId !== null && byEmailAgain.googleId !== profile.sub) {
+          throw new ConflictException(MessageCode.AUTH_GOOGLE_ACCOUNT_CONFLICT);
+        }
+        const updated = await this.prisma.user.update({
+          where: { id: byEmailAgain.id },
+          data: {
+            googleId: profile.sub,
+            emailVerifiedAt: byEmailAgain.emailVerifiedAt ?? new Date(),
+          },
+        });
+        return this.createSession(updated, sessionContext);
+      }
+      throw error;
+    }
   }
 
   /** Rotates a refresh token: the old row is revoked and a new one is issued. */
@@ -263,6 +341,21 @@ function buildRefreshToken(rememberMe: boolean): { token: string; expiresAt: Dat
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+export function sanitizeGoogleDisplayName(
+  name: string | undefined,
+  email: string,
+): string {
+  const fromName = typeof name === 'string' ? name.trim() : '';
+  const localPart = email.split('@')[0]?.trim() ?? '';
+  const base =
+    fromName.length > 0
+      ? fromName
+      : localPart.length > 0
+        ? localPart
+        : 'Traveler';
+  return base.slice(0, 80);
 }
 
 export function parseExpiresInSeconds(expiresIn: string): number {

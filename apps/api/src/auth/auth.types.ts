@@ -18,6 +18,7 @@ export interface UserRecord {
   displayName: string;
   passwordHash: string | null;
   emailVerifiedAt: Date | null;
+  googleId: string | null;
   createdAt: Date;
 }
 
@@ -39,5 +40,6 @@ export function toUserProfile(user: UserRecord): UserProfile {
     createdAt: user.createdAt.toISOString(),
     emailVerified: user.emailVerifiedAt !== null,
     hasPassword: user.passwordHash !== null,
+    googleLinked: user.googleId !== null,
   };
 }

@@ -51,6 +51,7 @@ function makeRemoteClient(): ApiClient {
     register: vi.fn(),
     login: vi.fn(),
     refresh: vi.fn(),
+    authProviders: vi.fn(),
     logout: vi.fn(),
     logoutAll: vi.fn(),
     me: vi.fn(),

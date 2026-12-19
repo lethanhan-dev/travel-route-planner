@@ -33,6 +33,7 @@ function makeUser(overrides: Partial<UserRecord> = {}): UserRecord {
     displayName: 'An',
     passwordHash: null,
     emailVerifiedAt: null,
+    googleId: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     ...overrides,
   };
@@ -178,6 +179,7 @@ describe('AuthService', () => {
       createdAt: created.createdAt.toISOString(),
       emailVerified: false,
       hasPassword: true,
+      googleLinked: false,
     });
     expect(result.refreshToken).toHaveLength(43);
     expect(result.rememberMe).toBe(false);
@@ -530,6 +532,205 @@ describe('AuthService', () => {
     await expect(service.verifyAccessToken('token')).resolves.toEqual({
       id: 'user-1',
       email: 'a@example.com',
+    });
+  });
+
+  describe('loginWithGoogle', () => {
+    it('signs a remember-me session and backfills emailVerifiedAt for a google-linked user', async () => {
+      const { service, userDelegate, refreshTokenDelegate } = createAuthService();
+      const existing = makeUser({ googleId: 'google-sub-1', emailVerifiedAt: null });
+      userDelegate.findUnique.mockResolvedValue(existing);
+      userDelegate.update.mockResolvedValue({
+        ...existing,
+        emailVerifiedAt: new Date('2026-03-01T00:00:00.000Z'),
+      });
+
+      const result = await service.loginWithGoogle(
+        { sub: 'google-sub-1', email: 'a@example.com', emailVerified: true },
+        'ua-google',
+      );
+
+      expect(userDelegate.findUnique).toHaveBeenCalledWith({ where: { googleId: 'google-sub-1' } });
+      expect(userDelegate.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { emailVerifiedAt: expect.any(Date) },
+      });
+      expect(result.rememberMe).toBe(true);
+      expect(result.user.googleLinked).toBe(true);
+      expect(result.user.emailVerified).toBe(true);
+
+      const stored = refreshTokenDelegate.create.mock.calls[0]?.[0].data;
+      const ttl = stored.expiresAt.getTime() - Date.now();
+      expect(ttl).toBeGreaterThan(REMEMBER_ME_TTL_MS - 5_000);
+      expect(ttl).toBeLessThanOrEqual(REMEMBER_ME_TTL_MS);
+      expect(stored.userAgent).toBe('ua-google');
+    });
+
+    it('links an existing email/password account and marks the email verified', async () => {
+      const { service, userDelegate } = createAuthService();
+      const existing = makeUser({ googleId: null, emailVerifiedAt: null, passwordHash: 'hash' });
+      userDelegate.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
+      userDelegate.update.mockResolvedValue({
+        ...existing,
+        googleId: 'google-sub-1',
+        emailVerifiedAt: new Date('2026-03-01T00:00:00.000Z'),
+      });
+
+      const result = await service.loginWithGoogle({
+        sub: 'google-sub-1',
+        email: 'a@example.com',
+        emailVerified: true,
+      });
+
+      expect(userDelegate.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { googleId: 'google-sub-1', emailVerifiedAt: expect.any(Date) },
+      });
+      expect(result.user).toMatchObject({
+        googleLinked: true,
+        hasPassword: true,
+        emailVerified: true,
+      });
+      expect(result.rememberMe).toBe(true);
+    });
+
+    it('rejects linking to an email already bound to a different google identity', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(makeUser({ googleId: 'google-sub-OTHER' }));
+
+      const error = await service
+        .loginWithGoogle({ sub: 'google-sub-1', email: 'a@example.com', emailVerified: true })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).message).toBe(MessageCode.AUTH_GOOGLE_ACCOUNT_CONFLICT);
+    });
+
+    it('creates a passwordless user from a Google profile with a sanitized name', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(null);
+      const created = makeUser({
+        email: 'g.user@example.com',
+        displayName: 'G User',
+        passwordHash: null,
+        googleId: 'google-sub-1',
+        emailVerifiedAt: new Date('2026-03-01T00:00:00.000Z'),
+      });
+      userDelegate.create.mockResolvedValue(created);
+
+      const result = await service.loginWithGoogle({
+        sub: 'google-sub-1',
+        email: 'G.User@Example.com',
+        name: '  G User  ',
+        emailVerified: true,
+      });
+
+      expect(userDelegate.create).toHaveBeenCalledWith({
+        data: {
+          email: 'g.user@example.com',
+          displayName: 'G User',
+          passwordHash: null,
+          googleId: 'google-sub-1',
+          emailVerifiedAt: expect.any(Date),
+        },
+      });
+      expect(result.user).toMatchObject({
+        googleLinked: true,
+        hasPassword: false,
+        emailVerified: true,
+      });
+      expect(result.rememberMe).toBe(true);
+    });
+
+    it('falls back to the email local part and truncates long display names', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(null);
+      userDelegate.create.mockResolvedValue(makeUser({ displayName: 'x'.repeat(80) }));
+
+      await service.loginWithGoogle({
+        sub: 's',
+        email: `${'a'.repeat(90)}@example.com`,
+        emailVerified: true,
+      });
+      expect(userDelegate.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ displayName: 'a'.repeat(80) }),
+        }),
+      );
+
+      userDelegate.create.mockClear();
+      await service.loginWithGoogle({
+        sub: 's2',
+        email: 'blank.user@example.com',
+        name: '   ',
+        emailVerified: true,
+      });
+      expect(userDelegate.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ displayName: 'blank.user' }),
+        }),
+      );
+    });
+
+    it('recovers from a P2002 race by re-fetching the google-linked winner', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      userDelegate.create.mockRejectedValue({ code: 'P2002' });
+      const winner = makeUser({
+        googleId: 'google-sub-1',
+        emailVerifiedAt: new Date('2026-03-01T00:00:00.000Z'),
+      });
+      userDelegate.findUnique.mockResolvedValueOnce(winner);
+
+      const result = await service.loginWithGoogle({
+        sub: 'google-sub-1',
+        email: 'a@example.com',
+        emailVerified: true,
+      });
+
+      expect(result.user.googleLinked).toBe(true);
+      expect(result.rememberMe).toBe(true);
+      expect(userDelegate.findUnique).toHaveBeenCalledTimes(3);
+    });
+
+    it('recovers from a P2002 race by linking the email row', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      userDelegate.create.mockRejectedValue({ code: 'P2002' });
+      userDelegate.findUnique.mockResolvedValueOnce(null);
+      userDelegate.findUnique.mockResolvedValueOnce(
+        makeUser({ googleId: null, emailVerifiedAt: null }),
+      );
+      userDelegate.update.mockResolvedValue(makeUser({ googleId: 'google-sub-1' }));
+
+      const result = await service.loginWithGoogle({
+        sub: 'google-sub-1',
+        email: 'a@example.com',
+        emailVerified: true,
+      });
+
+      expect(userDelegate.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { googleId: 'google-sub-1', emailVerifiedAt: expect.any(Date) },
+      });
+      expect(result.user.googleLinked).toBe(true);
+    });
+
+    it('conflicts when the raced email row belongs to a different google identity', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      userDelegate.create.mockRejectedValue({ code: 'P2002' });
+      userDelegate.findUnique.mockResolvedValueOnce(null);
+      userDelegate.findUnique.mockResolvedValueOnce(makeUser({ googleId: 'google-sub-OTHER' }));
+
+      const error = await service
+        .loginWithGoogle({ sub: 'google-sub-1', email: 'a@example.com', emailVerified: true })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).message).toBe(MessageCode.AUTH_GOOGLE_ACCOUNT_CONFLICT);
     });
   });
 });

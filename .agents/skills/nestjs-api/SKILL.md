@@ -30,11 +30,12 @@ apps/api/src/<feature>/
 - **Auth & Ownership (`src/auth/`):**
   - Hash passwords with `bcryptjs`; sign short-lived Bearer JWTs (`JWT_EXPIRES_IN=15m`) with `@nestjs/jwt`.
   - Refresh tokens are opaque 32-byte random values stored SHA-256-hashed in `refresh_tokens` and sent as the `httpOnly` `trp_refresh` cookie (`Path=/`, `SameSite=Lax`). Every `/auth/refresh` rotates the row; replayed tokens are rejected.
-  - Rate-limit `/auth/login`, `/auth/register`, and `/auth/refresh` with `AuthRateLimitGuard` (10 requests / 15 min per IP + route).
+  - Rate-limit `/auth/login`, `/auth/register`, `/auth/refresh`, `/auth/google`, and `/auth/google/callback` with `AuthRateLimitGuard` (10 requests / 15 min per IP + route).
   - Use custom `JwtAuthGuard` (`CanActivate`) + `@CurrentUser()` parameter decorator (no `passport` boilerplate).
-  - Public routes: `GET /health`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`.
+  - Public routes: `GET /health`, `GET /auth/providers`, `GET /auth/google`, `GET /auth/google/callback`, `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`.
   - Authenticated auth routes: `GET /auth/me`, `PATCH /auth/me`, `POST /auth/change-password`, `POST /auth/logout-all`.
-  - All `/trips/*`, `/spots/*`, `/clusters/*`, and `/geo/*` routes require `JwtAuthGuard`.
+  - All `/trips/*`, `/spots/*`, and `/clusters/*` routes require `JwtAuthGuard`. Stateless `/geo/*` endpoints use `GeoRateLimitGuard` (60 req/min anonymous by IP+route, 180 req/min valid JWT by user+route) to support Guest Mode.
+  - **Google OAuth 2.0 (`src/auth/google-oauth.service.ts`):** zero-dep Authorization Code + PKCE `S256` using `node:crypto` + native `fetch` (8s timeout). Signs `state` + `codeVerifier` + `exp` into `httpOnly` `trp_oauth_state` (`Path=/`, `SameSite=Lax`, 10m TTL) with domain-separated HMAC-SHA256 + `timingSafeEqual`. `AuthService.loginWithGoogle` finds by `googleId`, auto-links existing verified email (`AUTH_GOOGLE_ACCOUNT_CONFLICT` if linked to another `googleId`), handles `P2002` create race, issues 30d remember-me session, and exposes `UserProfile.googleLinked`. Reads `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, and `FRONTEND_URL` exclusively via `ConfigService` (redirects never carry JWTs or query-supplied origins).
   - On cross-user access (`trip.userId !== currentUser.id`), throw `NotFoundException` (`404`) so resource existence is never leaked.
   - **Trips, Sample Templates & Spots (`src/trips/`, `src/spots/`):**
     - `POST /trips/seed/:templateId` seeds any template from `getSampleTripTemplate()` in `@travel-planner/shared` (auto-suffixing duplicate trip titles `(2)`, `(3)` and returning `400` on unknown IDs); keep `POST /trips/seed/dalat` delegating to `seedTemplate(userId, 'dalat')` for backward compatibility.

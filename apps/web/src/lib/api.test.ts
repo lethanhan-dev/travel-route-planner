@@ -5,6 +5,7 @@ import {
   buildQuery,
   createApiClient,
   describeApiError,
+  getGoogleAuthUrl,
   parseErrorPayload,
   type RequestOptions,
 } from './api';
@@ -307,6 +308,26 @@ describe('createApiClient', () => {
       expect(call.init.credentials).toBe('include');
     });
   });
+
+  it('fetches auth providers anonymously without an Authorization header', async () => {
+    const { client, calls } = makeClient(() => jsonResponse({ google: true }), 'jwt-token');
+
+    await expect(client.authProviders()).resolves.toEqual({ google: true });
+
+    expect(calls[0]?.url).toBe('http://api.test/auth/providers');
+    expect(calls[0]?.init.method).toBe('GET');
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+      'Authorization',
+    );
+  });
+});
+
+describe('getGoogleAuthUrl', () => {
+  it('trims trailing slashes and appends /auth/google', () => {
+    expect(getGoogleAuthUrl('http://api.test')).toBe('http://api.test/auth/google');
+    expect(getGoogleAuthUrl('http://api.test/')).toBe('http://api.test/auth/google');
+    expect(getGoogleAuthUrl('http://api.test///')).toBe('http://api.test/auth/google');
+  });
 });
 
 const PROFILE = {
@@ -316,6 +337,7 @@ const PROFILE = {
   createdAt: '2026-01-01T00:00:00.000Z',
   emailVerified: false,
   hasPassword: true,
+  googleLinked: false,
 };
 
 const SESSION: AuthResponse = {

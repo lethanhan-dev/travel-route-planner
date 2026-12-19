@@ -1,4 +1,5 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { MessageCode } from '@travel-planner/shared';
 import cookieParser from 'cookie-parser';
@@ -7,7 +8,7 @@ import type { App } from 'supertest/types.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AuthRateLimitGuard } from '../src/auth/auth-rate-limit.guard.js';
-import { REFRESH_COOKIE_NAME } from '../src/auth/auth.cookies.js';
+import { OAUTH_STATE_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../src/auth/auth.cookies.js';
 import { HttpClient } from '../src/geo/http-client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { UTF8_BOM } from '../src/trips/trip-export.js';
@@ -16,6 +17,7 @@ describe('Travel Route Planner API (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let rateLimitGuard: AuthRateLimitGuard;
+  let configService: ConfigService;
   const fetchMock = vi.fn<typeof fetch>();
 
   const userA = {
@@ -59,6 +61,7 @@ describe('Travel Route Planner API (e2e)', () => {
     );
     await app.init();
     prisma = app.get(PrismaService);
+    configService = app.get(ConfigService);
     // The suite performs far more than 10 auth calls; the limiter has its own unit tests.
     rateLimitGuard = app.get(AuthRateLimitGuard);
     rateLimitGuard.disable();
@@ -583,6 +586,48 @@ describe('Travel Route Planner API (e2e)', () => {
     expect(res.body).toMatchObject({
       source: 'haversine',
       profile: 'walking',
+    });
+  });
+
+  describe('Google OAuth', () => {
+    afterEach(() => {
+      configService.set('GOOGLE_CLIENT_ID', '');
+      configService.set('GOOGLE_CLIENT_SECRET', '');
+      configService.set('GOOGLE_CALLBACK_URL', '');
+    });
+
+    it('GET /auth/providers reports google disabled when unconfigured', async () => {
+      const res = await request(app.getHttpServer()).get('/auth/providers').expect(200);
+      expect(res.body).toEqual({ google: false });
+    });
+
+    it('GET /auth/google redirects with AUTH_GOOGLE_NOT_CONFIGURED when unconfigured', async () => {
+      const res = await request(app.getHttpServer()).get('/auth/google').expect(302);
+      expect(res.headers.location).toContain('oauth_error=AUTH_GOOGLE_NOT_CONFIGURED');
+    });
+
+    it('GET /auth/google/callback?error=access_denied redirects and clears the oauth state cookie', async () => {
+      configService.set('GOOGLE_CLIENT_ID', 'e2e-client-id');
+      configService.set('GOOGLE_CLIENT_SECRET', 'e2e-client-secret');
+      configService.set('GOOGLE_CALLBACK_URL', 'http://localhost:4001/auth/google/callback');
+
+      const res = await request(app.getHttpServer())
+        .get('/auth/google/callback?error=access_denied')
+        .expect(302);
+
+      expect(res.headers.location).toContain('oauth_error=AUTH_GOOGLE_CANCELLED');
+      const cookies = (res.get('Set-Cookie') ?? []).join(';');
+      expect(cookies).toContain(`${OAUTH_STATE_COOKIE_NAME}=;`);
+    });
+
+    it('GET /auth/google/callback without code or state redirects with AUTH_GOOGLE_INVALID_STATE', async () => {
+      configService.set('GOOGLE_CLIENT_ID', 'e2e-client-id');
+      configService.set('GOOGLE_CLIENT_SECRET', 'e2e-client-secret');
+      configService.set('GOOGLE_CALLBACK_URL', 'http://localhost:4001/auth/google/callback');
+
+      const res = await request(app.getHttpServer()).get('/auth/google/callback').expect(302);
+
+      expect(res.headers.location).toContain('oauth_error=AUTH_GOOGLE_INVALID_STATE');
     });
   });
 });

@@ -634,6 +634,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
     register: remoteClient.register,
     login: remoteClient.login,
     refresh: remoteClient.refresh,
+    authProviders: () => remoteClient.authProviders(),
     logout: remoteClient.logout,
     logoutAll: remoteClient.logoutAll,
     me: remoteClient.me,

@@ -79,7 +79,7 @@ function useMediaQuery(query: string): boolean {
 
 export function App(): React.JSX.Element {
   const { t, i18n } = useTranslation();
-  const { status, isGuest } = useAuth();
+  const { status, isGuest, oauthModalError } = useAuth();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
 
   const [modal, setModal] = useState<ModalState>(CLOSED_MODAL);
@@ -118,6 +118,12 @@ export function App(): React.JSX.Element {
   );
 
   const planner = useTripPlanner({ onGuestLimitReached: () => openAuthModal('register', 'limit') });
+
+  useEffect(() => {
+    if (isGuest && oauthModalError) {
+      openAuthModal('login', 'default');
+    }
+  }, [isGuest, oauthModalError, openAuthModal]);
 
   const handleFocusSpot = useCallback((spotId: string) => {
     focusSeqRef.current += 1;

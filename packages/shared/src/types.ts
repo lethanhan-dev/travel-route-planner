@@ -118,6 +118,12 @@ export interface UserProfile {
   emailVerified: boolean;
   /** False for accounts created through Google OAuth only. */
   hasPassword: boolean;
+  /** True when the account has been linked to a Google identity. */
+  googleLinked: boolean;
+}
+
+export interface AuthProvidersResponse {
+  google: boolean;
 }
 
 export interface AuthTokens {
