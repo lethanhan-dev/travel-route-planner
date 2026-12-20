@@ -7,6 +7,11 @@ export interface OpeningHoursEvaluation {
   opensAt?: string;
 }
 
+export interface EvaluateOpeningHoursOptions {
+  /** When true, ignore weekday rules and evaluate only time ranges. */
+  ignoreWeekday?: boolean;
+}
+
 /** Spots with this many minutes (or fewer) left before closing show as "closing soon". */
 export const CLOSING_SOON_MINUTES = 45;
 
@@ -126,6 +131,7 @@ export function normalizeOpeningHours(raw: string | null | undefined): string | 
 export function evaluateOpeningHours(
   raw: string | null | undefined,
   now: Date = new Date(),
+  options: EvaluateOpeningHoursOptions = {},
 ): OpeningHoursEvaluation {
   const cleaned = normalizeOpeningHours(raw);
   if (!cleaned) {
@@ -136,13 +142,79 @@ export function evaluateOpeningHours(
   }
 
   const rules = parseRules(cleaned);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+
+  if (options.ignoreWeekday === true) {
+    const allRanges: TimeRange[] = [];
+    const seen = new Set<string>();
+    for (const rule of rules) {
+      if (rule.off) {
+        continue;
+      }
+      for (const range of rule.ranges) {
+        const key = `${range.startMin}-${range.endMin}-${range.overnight ? 1 : 0}`;
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
+        allRanges.push(range);
+      }
+    }
+    if (allRanges.length === 0) {
+      return { status: 'closed', display: cleaned };
+    }
+
+    const display = formatRanges(allRanges);
+
+    // Overnight carry-over from the previous day.
+    for (const range of allRanges) {
+      if (range.overnight && nowMin < range.endMin) {
+        const remaining = range.endMin - nowMin;
+        return {
+          status: remaining <= CLOSING_SOON_MINUTES ? 'closing_soon' : 'open',
+          display,
+          closesAt: formatMinutes(range.endMin),
+        };
+      }
+    }
+
+    for (const range of allRanges) {
+      if (range.overnight) {
+        if (nowMin >= range.startMin) {
+          const remaining = MINUTES_PER_DAY - nowMin + range.endMin;
+          return {
+            status: remaining <= CLOSING_SOON_MINUTES ? 'closing_soon' : 'open',
+            display,
+            closesAt: formatMinutes(range.endMin),
+          };
+        }
+      } else if (nowMin >= range.startMin && nowMin < range.endMin) {
+        const remaining = range.endMin - nowMin;
+        return {
+          status: remaining <= CLOSING_SOON_MINUTES ? 'closing_soon' : 'open',
+          display,
+          closesAt: range.endMin === MINUTES_PER_DAY ? '24:00' : formatMinutes(range.endMin),
+        };
+      }
+    }
+
+    const nextOpen = allRanges
+      .filter((range) => range.startMin > nowMin)
+      .sort((a, b) => a.startMin - b.startMin)[0];
+
+    return {
+      status: 'closed',
+      display,
+      ...(nextOpen ? { opensAt: formatMinutes(nextOpen.startMin) } : {}),
+    };
+  }
+
   if (rules.length === 0) {
     return { status: 'unknown', display: cleaned };
   }
 
   const today = now.getDay();
   const yesterday = (today + 6) % 7;
-  const nowMin = now.getHours() * 60 + now.getMinutes();
 
   const yesterdaySchedule = resolveDaySchedule(rules, yesterday);
   const todaySchedule = resolveDaySchedule(rules, today);
@@ -196,6 +268,24 @@ export function evaluateOpeningHours(
     display,
     ...(nextOpen ? { opensAt: formatMinutes(nextOpen.startMin) } : {}),
   };
+}
+
+/**
+ * Returns true when the schedule is closed all day on the given weekday
+ * (0 = Sunday..6 = Saturday). Always-open, empty, and unparseable schedules
+ * return false.
+ */
+export function isClosedAllDayOnWeekday(raw: string | null | undefined, dayOfWeek: number): boolean {
+  const cleaned = normalizeOpeningHours(raw);
+  if (!cleaned || cleaned === '24/7') {
+    return false;
+  }
+  const rules = parseRules(cleaned);
+  if (rules.length === 0) {
+    return false;
+  }
+  const schedule = resolveDaySchedule(rules, dayOfWeek);
+  return !schedule || schedule.off || schedule.ranges.length === 0;
 }
 
 function formatRanges(ranges: readonly TimeRange[]): string {

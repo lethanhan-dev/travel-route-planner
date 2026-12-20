@@ -15,6 +15,7 @@ import {
 } from 'react-leaflet';
 import {
   Building2,
+  Calendar,
   Compass,
   Expand,
   ExternalLink,
@@ -29,6 +30,7 @@ import {
   Pencil,
   Plus,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import {
   ClusteringAlgorithm,
@@ -42,7 +44,6 @@ import {
   destinationPoint,
   haversineKm,
   roundTo,
-  type Cluster,
   type GeoPoint,
   type MapPoi,
   type RoutePlan,
@@ -58,6 +59,7 @@ import { GeolocationError, requestCurrentLocation, type UserLocation } from '../
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallback, type PoiBounds } from '../lib/poi';
 import { Segmented } from './common';
+import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -176,6 +178,22 @@ function buildSpotIcon(order: number, color: string, visited: boolean): L.DivIco
     iconAnchor: [14, 14],
     popupAnchor: [0, -14],
   });
+}
+
+/**
+ * Shared icon cache so switching day filters reuses identical marker icons
+ * instead of recreating Leaflet markers on every render.
+ */
+const spotIconCache = new Map<string, L.DivIcon>();
+function getCachedSpotIcon(order: number, color: string, visited: boolean): L.DivIcon {
+  const key = `${order}|${color}|${visited ? '1' : '0'}`;
+  const existing = spotIconCache.get(key);
+  if (existing) {
+    return existing;
+  }
+  const created = buildSpotIcon(order, color, visited);
+  spotIconCache.set(key, created);
+  return created;
 }
 
 /** Pulsing sky-blue dot marking the user's current GPS position. */
@@ -536,7 +554,24 @@ export function MapView({
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { base, activeTrip, clusters, settings, routeMode } = planner;
+  const {
+    base,
+    activeTrip,
+    clusters,
+    allClusters,
+    settings,
+    routeMode,
+    orderedSpots,
+    routeOfCluster,
+    routesLoading,
+    dayFilter,
+    setDayFilter,
+    clusterScheduleOf,
+    visibleSpots,
+    spotById,
+    notify,
+    client,
+  } = planner;
   const [showBase, setShowBase] = useState(true);
   const markerRefs = useRef(new Map<string, L.Marker | null>());
   const mapRef = useRef<L.Map | null>(null);
@@ -571,12 +606,12 @@ export function MapView({
           caught instanceof GeolocationError
             ? caught.code
             : MessageCode.GEO_LOCATION_UNAVAILABLE;
-        planner.notify(translateMessage(code), 'error');
+        notify(translateMessage(code), 'error');
       })
       .finally(() => {
         setLocatingUser(false);
       });
-  }, [planner.notify, onUserLocationChange]);
+  }, [notify, onUserLocationChange]);
 
   const goToBase = useCallback(() => {
     if (!base) {
@@ -707,23 +742,26 @@ export function MapView({
 
   const orderedByCluster = useMemo(() => {
     const map = new Map<string, Spot[]>();
-    for (const cluster of clusters) {
-      map.set(cluster.key, planner.orderedSpots(cluster));
+    for (const cluster of allClusters) {
+      map.set(cluster.key, orderedSpots(cluster));
     }
     return map;
-  }, [clusters, planner]);
+  }, [allClusters, orderedSpots]);
 
   const spotIcons = useMemo(() => {
     const spotMap = new Map<string, L.DivIcon>();
-    for (const cluster of clusters) {
-      const style = styleForClusterKey(cluster.key, clusters);
+    for (const cluster of allClusters) {
+      const style = styleForClusterKey(cluster.key, allClusters);
       const ordered = orderedByCluster.get(cluster.key) ?? [];
       ordered.forEach((spot, index) => {
-        spotMap.set(spot.id, buildSpotIcon(index + 1, style.color, spot.visited === true));
+        spotMap.set(
+          spot.id,
+          getCachedSpotIcon(index + 1, style.color, spot.visited === true),
+        );
       });
     }
     return spotMap;
-  }, [clusters, orderedByCluster]);
+  }, [allClusters, orderedByCluster]);
 
   const poiIcons = useMemo(() => {
     const icons = new Map<string, L.DivIcon>();
@@ -778,7 +816,7 @@ export function MapView({
       void loadPoisWithFallback(
         clamped,
         () =>
-          planner.client.listPois(
+          client.listPois(
             {
               south: clamped.south,
               west: clamped.west,
@@ -810,11 +848,11 @@ export function MapView({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [exploreEnabled, poiViewport, planner.client]);
+  }, [exploreEnabled, poiViewport, client]);
 
   const addPoi = useCallback(
     async (poi: MapPoi, manualClusterId: string | null) => {
-      if (!planner.activeTrip) {
+      if (!activeTrip) {
         return;
       }
       setAddingPoiId(poi.id);
@@ -835,7 +873,7 @@ export function MapView({
         setAddingPoiId(null);
       }
     },
-    [planner],
+    [planner, activeTrip],
   );
 
   const fitPoints = useMemo<L.LatLngTuple[]>(() => {
@@ -843,17 +881,17 @@ export function MapView({
     if (base) {
       points.push([base.lat, base.lng]);
     }
-    for (const spot of planner.visibleSpots) {
+    for (const spot of visibleSpots) {
       points.push([spot.lat, spot.lng]);
     }
     return points;
-  }, [base, planner.visibleSpots]);
+  }, [base, visibleSpots]);
 
   const fitKey = `${activeTrip?.id ?? 'none'}|${settings.algorithm}|${fitPoints.length}`;
 
   const focusedSpot = useMemo(
-    () => (focusSpot ? planner.spotById.get(focusSpot.spotId) ?? null : null),
-    [focusSpot, planner.spotById],
+    () => (focusSpot ? spotById.get(focusSpot.spotId) ?? null : null),
+    [focusSpot, spotById],
   );
 
   const focusPoint = useMemo(() => {
@@ -884,21 +922,25 @@ export function MapView({
     // While real road routes are being computed for updated clusters, suppress
     // stale routes and dashed straight-line fallbacks so the map never flashes
     // straight lines in road-route mode.
-    if (routeMode === 'osrm' && planner.routesLoading) {
+    if (routeMode === 'osrm' && routesLoading) {
       return [];
     }
     return clusters
       .map((cluster) => ({
         cluster,
-        style: styleForClusterKey(cluster.key, clusters),
-        route: planner.routeOfCluster(cluster.key),
+        style: styleForClusterKey(cluster.key, allClusters),
+        route: routeOfCluster(cluster.key),
       }))
       .map((entry) => ({
         ...entry,
-        positions: buildPolylinePositions(entry.route, entry.cluster, planner),
+        positions: buildPolylinePositions(
+          entry.route,
+          base,
+          orderedByCluster.get(entry.cluster.key) ?? [],
+        ),
       }))
       .filter((entry) => entry.positions.length >= 2);
-  }, [clusters, planner, routeMode]);
+  }, [clusters, allClusters, routeOfCluster, orderedByCluster, base, routeMode, routesLoading]);
 
   /** Annular sector wedges describing each outer corridor bucket. */
   const corridorWedges = useMemo(() => {
@@ -915,7 +957,7 @@ export function MapView({
       )
       .map((cluster) => {
         const points = cluster.spotIds
-          .map((spotId) => planner.spotById.get(spotId))
+          .map((spotId) => spotById.get(spotId))
           .filter((spot): spot is Spot => spot !== undefined);
         if (points.length === 0) {
           return null;
@@ -945,11 +987,19 @@ export function MapView({
         return {
           key: cluster.key,
           positions,
-          style: styleForClusterKey(cluster.key, clusters),
+          style: styleForClusterKey(cluster.key, allClusters),
         };
       })
       .filter((wedge): wedge is NonNullable<typeof wedge> => wedge !== null);
-  }, [overlayActive, base, clusters, planner, settings.coreRadiusKm, settings.sectorDeg]);
+  }, [
+    overlayActive,
+    base,
+    clusters,
+    spotById,
+    allClusters,
+    settings.coreRadiusKm,
+    settings.sectorDeg,
+  ]);
 
   const dimmed = useCallback(
     (clusterKey: string): boolean =>
@@ -969,6 +1019,80 @@ export function MapView({
     onSelectCluster?.(null);
     onClearFocusCluster?.();
   }, [fitPoints, onSelectCluster, onClearFocusCluster]);
+
+  const dayFitPoints = useMemo<L.LatLngTuple[]>(() => {
+    const points: L.LatLngTuple[] = [];
+    if (base) {
+      points.push([base.lat, base.lng]);
+    }
+    const seen = new Set<string>();
+    for (const cluster of clusters) {
+      for (const spotId of cluster.spotIds) {
+        if (seen.has(spotId)) {
+          continue;
+        }
+        seen.add(spotId);
+        const spot = spotById.get(spotId);
+        if (spot) {
+          points.push([spot.lat, spot.lng]);
+        }
+      }
+    }
+    return points;
+  }, [base, clusters, spotById]);
+
+  const visibleSpotSignature = useMemo(() => {
+    const ids = new Set<string>();
+    for (const cluster of clusters) {
+      for (const spotId of cluster.spotIds) {
+        ids.add(spotId);
+      }
+    }
+    return Array.from(ids).sort().join(',');
+  }, [clusters]);
+
+  const prevDayFilterRef = useRef(dayFilter);
+  const prevVisibleSpotSigRef = useRef(visibleSpotSignature);
+  useEffect(() => {
+    if (prevDayFilterRef.current === dayFilter) {
+      prevVisibleSpotSigRef.current = visibleSpotSignature;
+      return;
+    }
+    const prevSig = prevVisibleSpotSigRef.current;
+    prevDayFilterRef.current = dayFilter;
+    prevVisibleSpotSigRef.current = visibleSpotSignature;
+    if (prevSig === visibleSpotSignature) {
+      return;
+    }
+    const map = mapRef.current;
+    if (!map || dayFitPoints.length === 0) {
+      return;
+    }
+    map.stop();
+    if (dayFitPoints.length === 1) {
+      map.setView(dayFitPoints[0] as L.LatLngTuple, 14, { animate: false });
+    } else {
+      map.fitBounds(L.latLngBounds(dayFitPoints).pad(0.18), { animate: false });
+    }
+    onClearFocusCluster?.();
+  }, [dayFilter, visibleSpotSignature, dayFitPoints, onClearFocusCluster]);
+
+  const dayLabel =
+    dayFilter === 'all'
+      ? null
+      : dayFilter === 'unscheduled'
+        ? t('itinerary.unscheduled')
+        : formatDayChipLabel(dayFilter, activeTrip?.startDate, 'desktop', t);
+  const mobileDayLabel =
+    dayFilter === 'all'
+      ? null
+      : dayFilter === 'unscheduled'
+        ? t('itinerary.unscheduled')
+        : formatDayChipLabel(dayFilter, activeTrip?.startDate, 'mobile', t);
+  const visibleSpotCount = useMemo(
+    () => clusters.reduce((sum, cluster) => sum + cluster.spotIds.length, 0),
+    [clusters],
+  );
 
   return (
     <div
@@ -1039,7 +1163,7 @@ export function MapView({
               const color =
                 cluster.key === OUTLIER_CLUSTER_KEY
                   ? OUTLIER_COLOR
-                  : styleForClusterKey(cluster.key, clusters).color;
+                  : styleForClusterKey(cluster.key, allClusters).color;
               const ordered = orderedByCluster.get(cluster.key) ?? [];
               return ordered.map((spot) => (
                 <Circle
@@ -1163,14 +1287,23 @@ export function MapView({
         ) : null}
 
         {clusters.flatMap((cluster) => {
-          const style = styleForClusterKey(cluster.key, clusters);
+          const style = styleForClusterKey(cluster.key, allClusters);
+          const schedule = clusterScheduleOf(cluster.key);
+          const badgeSchedule = {
+            startDate: activeTrip?.startDate ?? null,
+            dayNumber: schedule.dayNumber,
+            startTime: schedule.startTime,
+          };
           const ordered = orderedByCluster.get(cluster.key) ?? [];
           const faded = dimmed(cluster.key);
           return ordered.map((spot, index) => (
             <Marker
               key={`spot-${spot.id}`}
               position={[spot.lat, spot.lng]}
-              icon={spotIcons.get(spot.id) ?? buildSpotIcon(index + 1, style.color, spot.visited === true)}
+              icon={
+                spotIcons.get(spot.id) ??
+                getCachedSpotIcon(index + 1, style.color, spot.visited === true)
+              }
               zIndexOffset={faded ? 0 : 300 + index}
               opacity={faded ? 0.4 : 1}
               ref={(instance) => {
@@ -1202,6 +1335,7 @@ export function MapView({
                       openingHours={spot.openingHours}
                       size="sm"
                       className="mt-1"
+                      schedule={badgeSchedule}
                     />
                   ) : null}
                   {spot.notes ? (
@@ -1245,7 +1379,7 @@ export function MapView({
           const nearest = findNearestCluster(
             { lat: poi.lat, lng: poi.lng },
             clusters,
-            planner.spotById,
+            spotById,
           );
           return (
             <Marker
@@ -1341,15 +1475,38 @@ export function MapView({
 
       <div className="pointer-events-none absolute inset-0 z-[1000]">
         {mobileFullscreen ? (
-          <button
-            type="button"
-            onClick={onToggleMobileFullscreen}
-            aria-label={t('mobile.exitFullscreenAria')}
-            className="pointer-events-auto absolute right-3 top-3 inline-flex h-[34px] items-center gap-1.5 rounded-xl bg-white/95 px-3 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition hover:bg-white hover:text-slate-950 active:scale-95"
-          >
-            <Minimize2 className="h-3.5 w-3.5" />
-            <span>{t('mobile.exitFullscreen')}</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={onToggleMobileFullscreen}
+              aria-label={t('mobile.exitFullscreenAria')}
+              className="pointer-events-auto absolute right-3 top-3 inline-flex h-[34px] items-center gap-1.5 rounded-xl bg-white/95 px-3 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition hover:bg-white hover:text-slate-950 active:scale-95"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span>{t('mobile.exitFullscreen')}</span>
+            </button>
+            {dayFilter !== 'all' ? (
+              <div className="pointer-events-auto absolute left-3 top-3 max-w-[calc(100%-8.5rem)]">
+                <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                  <Calendar className="h-3 w-3 shrink-0 text-brand-600" aria-hidden="true" />
+                  <span className="min-w-0 truncate">
+                    {t('itinerary.mapDayBadgeCompact', {
+                      label: mobileDayLabel ?? '',
+                      spots: visibleSpotCount,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDayFilter('all')}
+                    aria-label={t('itinerary.clearDayFilterAria')}
+                    className="-mr-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </>
         ) : (
           <>
             {showMobileFullscreenToggle ? (
@@ -1362,6 +1519,31 @@ export function MapView({
               >
                 <Expand className="h-4 w-4" />
               </button>
+            ) : null}
+            {dayFilter !== 'all' ? (
+              <div className="hidden md:block pointer-events-auto absolute left-3 top-3 max-w-[calc(100%-18rem)]">
+                <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 truncate">
+                    {t('itinerary.mapDayBadge', {
+                      label: dayLabel ?? '',
+                      clusters: clusters.length,
+                      spots: visibleSpotCount,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDayFilter('all')}
+                    aria-label={t('itinerary.clearDayFilterAria')}
+                    className="-mr-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
             ) : null}
             <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
           <div className="w-[252px] rounded-xl bg-white/95 p-1 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
@@ -1419,7 +1601,7 @@ export function MapView({
               </button>
             ) : null}
           </div>
-          {planner.routesLoading ? (
+          {routesLoading ? (
             <span className="rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white">
               {t('map.routingLoading')}
             </span>
@@ -1610,17 +1792,17 @@ export function MapView({
 
 function buildPolylinePositions(
   route: RoutePlan | null,
-  cluster: Cluster,
-  planner: TripPlanner,
+  base: GeoPoint | null,
+  orderedSpots: readonly Spot[],
 ): L.LatLngTuple[] {
   if (route && route.geometry.length >= 2) {
     return route.geometry.map(([lat, lng]) => [lat, lng] as L.LatLngTuple);
   }
   const points: L.LatLngTuple[] = [];
-  if (planner.base) {
-    points.push([planner.base.lat, planner.base.lng]);
+  if (base) {
+    points.push([base.lat, base.lng]);
   }
-  for (const spot of planner.orderedSpots(cluster)) {
+  for (const spot of orderedSpots) {
     points.push([spot.lat, spot.lng]);
   }
   return points;

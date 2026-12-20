@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowUpDown,
+  Calendar,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Clock,
   Crosshair,
   GripVertical,
   Info,
@@ -37,14 +40,23 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
-import { formatDuration, formatKm, initialsOf, visitedCounter } from '../lib/format';
+import {
+  formatClockTime,
+  formatDuration,
+  formatKm,
+  initialsOf,
+  visitedCounter,
+} from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { navigateTo } from '../lib/routes';
 import { AccountModal } from './AccountModal';
 import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard, SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
+import { ClusterScheduleDrawer } from './ClusterScheduleDrawer';
 import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
+import { DayFilterBar, formatDayChipLabel } from './DayFilterBar';
+import { DepartureDatePicker } from './DepartureDatePicker';
 import { Omnibox } from './Omnibox';
 import { ConfirmModal, EmptyState, LanguageSwitcher, Segmented, Spinner } from './common';
 import type { PlannerHandlers } from './planHandlers';
@@ -161,6 +173,16 @@ export function MobileLayout({
     ? `${t('settings.corridorShort')} · ${settings.coreRadiusKm.toFixed(1)} km · ${sectorLabel}`
     : `${t('settings.dbscanShort')} · ${settings.epsKm.toFixed(1)} km`;
   const filteredEmpty = clusters.length === 0 && spots.length > 0 && categoryFilter !== 'all';
+  const dayFilterLabel =
+    planner.dayFilter === 'all'
+      ? null
+      : planner.dayFilter === 'unscheduled'
+        ? t('itinerary.unscheduled')
+        : formatDayChipLabel(planner.dayFilter, activeTrip?.startDate, 'mobile', t);
+  const dayFilterEmpty =
+    !filteredEmpty && planner.dayFilter !== 'all' && clusters.length === 0;
+  const quickAssignTargetDay =
+    typeof planner.dayFilter === 'number' ? planner.dayFilter : null;
   const isFullscreenMap = activeTab === 'map' && mapFullscreen;
   const visibleFilters = CATEGORY_FILTERS.filter(
     (filter) => filter.id === 'all' || (counts[filter.id] ?? 0) > 0 || filter.id === categoryFilter,
@@ -223,7 +245,10 @@ export function MobileLayout({
                 {activeTrip?.title ?? t('common.appName')}
               </span>
               <span className="block truncate text-[10px] leading-tight text-slate-500">
-                {t('format.spotsAndClusters', { spots: spots.length, clusters: clusters.length })}
+                {t('format.spotsAndClusters', {
+                  spots: spots.length,
+                  clusters: planner.allClusters.length,
+                })}
               </span>
             </span>
             <ChevronDown
@@ -491,6 +516,55 @@ export function MobileLayout({
                     handlers.onFocusSpot(spotId);
                   }}
                 />
+              ) : dayFilterEmpty ? (
+                <div className="pointer-events-none absolute inset-x-3 bottom-4 z-[1000]">
+                  <div className="pointer-events-auto rounded-2xl bg-white/95 px-3 py-3 text-center shadow-xl ring-1 ring-slate-900/10">
+                    <p className="text-[12px] font-semibold text-slate-700">
+                      {t('itinerary.emptyDayTitle', { label: dayFilterLabel ?? '' })}
+                    </p>
+                    {quickAssignTargetDay !== null && planner.allClusters.length > 0 ? (
+                      <>
+                        <p className="mt-1 text-[11px] leading-snug text-slate-400">
+                          {t('itinerary.quickAssignHint')}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+                          {planner.allClusters.map((cluster) => {
+                            const pillStyle = styleForClusterKey(cluster.key, planner.allClusters);
+                            return (
+                              <button
+                                key={cluster.key}
+                                type="button"
+                                onClick={() =>
+                                  void planner.updateClusterSchedule(cluster.key, {
+                                    dayNumber: quickAssignTargetDay,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                              >
+                                <Plus className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                                <span
+                                  className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+                                  style={{ background: pillStyle.soft, color: pillStyle.text }}
+                                  aria-hidden="true"
+                                >
+                                  {pillStyle.badge}
+                                </span>
+                                <span className="max-w-[120px] truncate">{cluster.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => planner.setDayFilter('all')}
+                      className="mt-1.5 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
+                    >
+                      {t('itinerary.showAllDays')}
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <div className="pointer-events-none absolute inset-x-3 bottom-4 z-[1000]">
                   <div className="pointer-events-auto rounded-2xl bg-white/95 px-3 py-2.5 text-center shadow-xl ring-1 ring-slate-900/10">
@@ -557,6 +631,16 @@ export function MobileLayout({
               </div>
             ) : null}
           </div>
+
+          {activeTrip ? (
+            <DepartureDatePicker
+              value={activeTrip.startDate ?? null}
+              onChange={(next) => void planner.updateTripStartDate(next)}
+              variant="pill"
+              size="mobile"
+              className="mb-2"
+            />
+          ) : null}
 
           <button
             type="button"
@@ -627,6 +711,15 @@ export function MobileLayout({
             </div>
           ) : null}
 
+          <DayFilterBar
+            tripDays={planner.tripDays}
+            startDate={activeTrip?.startDate}
+            value={planner.dayFilter}
+            onChange={planner.setDayFilter}
+            variant="mobile"
+            className="mb-2"
+          />
+
           {planner.loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
               <Spinner /> {t('sidebar.loadingTrips')}
@@ -648,6 +741,60 @@ export function MobileLayout({
                 className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
               >
                 {t('sidebar.showAll')}
+              </button>
+            </div>
+          ) : dayFilterEmpty ? (
+            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+                <Calendar className="h-4 w-4" />
+              </span>
+              <p className="text-[12.5px] font-semibold text-slate-700">
+                {t('itinerary.emptyDayTitle', { label: dayFilterLabel ?? '' })}
+              </p>
+              {quickAssignTargetDay !== null && planner.allClusters.length > 0 ? (
+                <>
+                  <p className="text-[11px] leading-snug text-slate-400">
+                    {t('itinerary.quickAssignHint')}
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+                    {planner.allClusters.map((cluster) => {
+                      const pillStyle = styleForClusterKey(cluster.key, planner.allClusters);
+                      return (
+                        <button
+                          key={cluster.key}
+                          type="button"
+                          onClick={() =>
+                            void planner.updateClusterSchedule(cluster.key, {
+                              dayNumber: quickAssignTargetDay,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                        >
+                          <Plus className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                          <span
+                            className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+                            style={{ background: pillStyle.soft, color: pillStyle.text }}
+                            aria-hidden="true"
+                          >
+                            {pillStyle.badge}
+                          </span>
+                          <span className="max-w-[120px] truncate">{cluster.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <p className="text-[11px] leading-snug text-slate-400">
+                  {t('itinerary.emptyDayHint')}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => planner.setDayFilter('all')}
+                className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
+              >
+                {t('itinerary.showAllDays')}
               </button>
             </div>
           ) : clusters.length === 0 ? (
@@ -757,18 +904,25 @@ function ClusterSheet({
   onEditSpot,
   onFocusSpot,
 }: ClusterSheetProps): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [menuAnchor, setMenuAnchor] = useState<SpotMenuAnchor | null>(null);
   const [menuSpot, setMenuSpot] = useState<Spot | null>(null);
   const [reorderMode, setReorderMode] = useState(false);
   const [flashRailY, setFlashRailY] = useState<number | null>(null);
   const [settledSpotId, setSettledSpotId] = useState<string | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const lastRailYRef = useRef<number>(0);
   const flashTimerRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
-  const style = styleForClusterKey(cluster.key, planner.clusters);
+  const style = styleForClusterKey(cluster.key, planner.allClusters);
   const spots = planner.orderedSpots(cluster);
   const route = planner.routeOfCluster(cluster.key);
+  const schedule = planner.clusterScheduleOf(cluster.key);
+  const startDate = planner.activeTrip?.startDate ?? null;
+  const visibleSpotCount = planner.clusters.reduce(
+    (sum, item) => sum + item.spotIds.length,
+    0,
+  );
   const counter = visitedCounter(spots);
   const maps = planner.googleMapsFor(cluster);
 
@@ -865,10 +1019,28 @@ function ClusterSheet({
   return (
     <div className="absolute inset-x-0 bottom-0 z-[1000]">
       <div className="mx-2 mb-2 overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10">
+        {planner.tripDays.days.length > 0 ? (
+          <div className="flex items-center gap-2 border-b border-slate-100 bg-slate-50/60 px-2.5 py-1.5">
+            <div className="min-w-0 flex-1">
+              <DayFilterBar
+                tripDays={planner.tripDays}
+                startDate={startDate}
+                value={planner.dayFilter}
+                onChange={planner.setDayFilter}
+                variant="mobile"
+              />
+            </div>
+            {planner.dayFilter !== 'all' ? (
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 ring-1 ring-slate-200/80">
+                {t('format.spotCount', { count: visibleSpotCount })}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex items-center gap-1.5 px-2 pt-2">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
             {planner.clusters.map((candidate) => {
-              const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
+              const candidateStyle = styleForClusterKey(candidate.key, planner.allClusters);
               const active = candidate.key === cluster.key;
               return (
                 <button
@@ -964,6 +1136,41 @@ function ClusterSheet({
 
         {open ? (
           <>
+            <div className="flex items-center gap-1.5 border-t border-slate-100 px-3 py-1.5">
+              <button
+                type="button"
+                onClick={() => setScheduleOpen(true)}
+                className={`inline-flex min-h-[24px] max-w-[60%] shrink items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                  schedule.dayNumber !== null
+                    ? 'bg-brand-50 text-brand-700 hover:bg-brand-100'
+                    : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {schedule.dayNumber !== null ? (
+                  <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
+                ) : null}
+                <span className="truncate">
+                  {schedule.dayNumber !== null
+                    ? formatDayChipLabel(schedule.dayNumber, startDate, 'mobile', t)
+                    : t('itinerary.assignDay')}
+                </span>
+                <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </button>
+              {schedule.startTime ? (
+                <button
+                  type="button"
+                  onClick={() => setScheduleOpen(true)}
+                  className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100"
+                >
+                  <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="whitespace-nowrap">
+                    {t('itinerary.departureTimeLabel', {
+                      time: formatClockTime(schedule.startTime, i18n.language),
+                    })}
+                  </span>
+                </button>
+              ) : null}
+            </div>
             {isCustomOrder ? (
               <div className="flex items-center justify-between gap-2 border-b border-amber-200/70 bg-amber-50/80 px-3 py-1.5">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
@@ -1166,6 +1373,22 @@ function ClusterSheet({
             }}
           />
         ) : null}
+
+        <ClusterScheduleDrawer
+          open={scheduleOpen}
+          clusterName={cluster.name}
+          existingDays={planner.tripDays.days}
+          countsByDay={planner.tripDays.countsByDay}
+          startDate={startDate}
+          dayNumber={schedule.dayNumber}
+          startTime={schedule.startTime}
+          variant="mobile"
+          onSave={(patch) => {
+            void planner.updateClusterSchedule(cluster.key, patch);
+          }}
+          onDeleteDay={planner.deleteDay}
+          onClose={() => setScheduleOpen(false)}
+        />
 
         <div className="border-t border-slate-100 px-3 py-2">
           <button

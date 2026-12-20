@@ -7,13 +7,17 @@ import {
   MessageCode,
   SpotCategory,
   getSampleTripTemplate,
+  isClusterMetaEmpty,
+  isValidDayNumber,
+  isValidIsoDate,
+  isValidStartTime,
   type ClusterMetaEntry,
   type SampleTripTemplateId,
   type Spot,
   type Trip,
   type TripExport,
 } from '@travel-planner/shared';
-import { ApiError, type ApiClient } from './api';
+import { ApiError, type ApiClient, type ClusterSchedulePayload } from './api';
 
 export const GUEST_STORAGE_KEY = 'travel-route-planner.guest.v1';
 
@@ -70,6 +74,8 @@ function cloneMeta(meta: ClusterMetaEntry): ClusterMetaEntry {
     clusterKey: meta.clusterKey,
     customName: meta.customName,
     customOrder: meta.customOrder ? [...meta.customOrder] : [],
+    dayNumber: isValidDayNumber(meta.dayNumber) ? meta.dayNumber : null,
+    startTime: isValidStartTime(meta.startTime) ? meta.startTime : null,
   };
 }
 
@@ -106,6 +112,18 @@ function readString(value: unknown): string | null {
 
 function readNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function sanitizeDayNumber(value: unknown): number | null {
+  return isValidDayNumber(value) ? value : null;
+}
+
+function sanitizeStartTime(value: unknown): string | null {
+  return typeof value === 'string' && isValidStartTime(value) ? value : null;
+}
+
+function sanitizeIsoDate(value: unknown): string | null {
+  return typeof value === 'string' && isValidIsoDate(value) ? value : null;
 }
 
 function generateLocalId(): string {
@@ -176,7 +194,13 @@ function sanitizeMeta(value: unknown): ClusterMetaEntry | null {
   const customOrder = Array.isArray(rawOrder)
     ? rawOrder.filter((id): id is string => typeof id === 'string' && id.length > 0)
     : [];
-  return { clusterKey, customName, customOrder };
+  return {
+    clusterKey,
+    customName,
+    customOrder,
+    dayNumber: sanitizeDayNumber(record.dayNumber),
+    startTime: sanitizeStartTime(record.startTime),
+  };
 }
 
 function sanitizeTrip(value: unknown): Trip | null {
@@ -209,6 +233,7 @@ function sanitizeTrip(value: unknown): Trip | null {
     baseName: readString(record.baseName),
     baseLat: readNumber(record.baseLat),
     baseLng: readNumber(record.baseLng),
+    startDate: sanitizeIsoDate(record.startDate),
     epsKm: readNumber(record.epsKm) ?? DEFAULT_EPS_KM,
     sectorDeg: readNumber(record.sectorDeg) ?? DEFAULT_SECTOR_DEG,
     coreRadiusKm: readNumber(record.coreRadiusKm) ?? DEFAULT_CORE_RADIUS_KM,
@@ -325,6 +350,7 @@ function seedTemplateTrip(
     baseName: template.baseName,
     baseLat: template.base.lat,
     baseLng: template.base.lng,
+    startDate: null,
     epsKm: template.epsKm,
     sectorDeg: DEFAULT_SECTOR_DEG,
     coreRadiusKm: DEFAULT_CORE_RADIUS_KM,
@@ -374,10 +400,18 @@ function upsertMeta(
   clusterKey: string,
   customName: string,
   customOrder: string[],
+  dayNumber: number | null,
+  startTime: string | null,
 ): ClusterMetaEntry {
-  const entry: ClusterMetaEntry = { clusterKey, customName, customOrder };
+  const entry: ClusterMetaEntry = {
+    clusterKey,
+    customName,
+    customOrder,
+    dayNumber,
+    startTime,
+  };
   const existingIndex = trip.clusterMeta.findIndex((meta) => meta.clusterKey === clusterKey);
-  if (customName.length === 0 && customOrder.length === 0) {
+  if (isClusterMetaEmpty(entry)) {
     trip.clusterMeta = trip.clusterMeta.filter((meta) => meta.clusterKey !== clusterKey);
   } else if (existingIndex >= 0) {
     trip.clusterMeta = trip.clusterMeta.map((meta, index) => (index === existingIndex ? entry : meta));
@@ -390,7 +424,14 @@ function upsertMeta(
 function renameClusterMeta(trip: Trip, clusterKey: string, customName: string): ClusterMetaEntry {
   const existing = trip.clusterMeta.find((meta) => meta.clusterKey === clusterKey);
   const name = customName.trim();
-  return upsertMeta(trip, clusterKey, name, existing?.customOrder ? [...existing.customOrder] : []);
+  return upsertMeta(
+    trip,
+    clusterKey,
+    name,
+    existing?.customOrder ? [...existing.customOrder] : [],
+    existing?.dayNumber ?? null,
+    existing?.startTime ?? null,
+  );
 }
 
 function reorderClusterMeta(trip: Trip, clusterKey: string, spotIds: readonly string[]): ClusterMetaEntry {
@@ -399,7 +440,14 @@ function reorderClusterMeta(trip: Trip, clusterKey: string, spotIds: readonly st
   const order = spotIds.filter(
     (id, index, all) => spotIdSet.has(id) && all.indexOf(id) === index,
   );
-  return upsertMeta(trip, clusterKey, existing?.customName ?? '', order);
+  return upsertMeta(
+    trip,
+    clusterKey,
+    existing?.customName ?? '',
+    order,
+    existing?.dayNumber ?? null,
+    existing?.startTime ?? null,
+  );
 }
 
 function buildImportedSpot(tripId: string, value: unknown, fallbackIndex: number): Spot | null {
@@ -460,6 +508,7 @@ function buildImportedTrip(rawPayload: unknown): Trip {
     baseName: readString(tripData.baseName),
     baseLat: readNumber(tripData.baseLat),
     baseLng: readNumber(tripData.baseLng),
+    startDate: sanitizeIsoDate(tripData.startDate),
     epsKm: readNumber(tripData.epsKm) ?? DEFAULT_EPS_KM,
     sectorDeg: readNumber(tripData.sectorDeg) ?? DEFAULT_SECTOR_DEG,
     coreRadiusKm: readNumber(tripData.coreRadiusKm) ?? DEFAULT_CORE_RADIUS_KM,
@@ -495,6 +544,7 @@ function buildImportPayload(trip: Trip): unknown {
       baseName: trip.baseName,
       baseLat: trip.baseLat,
       baseLng: trip.baseLng,
+      startDate: trip.startDate ?? null,
       algorithm: trip.algorithm,
       epsKm: trip.epsKm,
       sectorDeg: trip.sectorDeg,
@@ -515,6 +565,8 @@ function buildImportPayload(trip: Trip): unknown {
         clusterKey: meta.clusterKey,
         customName: meta.customName,
         customOrder: meta.customOrder ?? [],
+        dayNumber: sanitizeDayNumber(meta.dayNumber),
+        startTime: sanitizeStartTime(meta.startTime),
       })),
     },
   };
@@ -671,6 +723,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
         baseName: payload.baseName?.trim() || null,
         baseLat: payload.base?.lat ?? null,
         baseLng: payload.base?.lng ?? null,
+        startDate: sanitizeIsoDate(payload.startDate),
         epsKm: DEFAULT_EPS_KM,
         sectorDeg: DEFAULT_SECTOR_DEG,
         coreRadiusKm: DEFAULT_CORE_RADIUS_KM,
@@ -717,6 +770,9 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       if (payload.base !== undefined) {
         trip.baseLat = payload.base?.lat ?? null;
         trip.baseLng = payload.base?.lng ?? null;
+      }
+      if (payload.startDate !== undefined) {
+        trip.startDate = sanitizeIsoDate(payload.startDate);
       }
       trip.updatedAt = new Date().toISOString();
       markDirty(state, tripId);
@@ -793,6 +849,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
           baseName: trip.baseName,
           baseLat: trip.baseLat,
           baseLng: trip.baseLng,
+          startDate: trip.startDate ?? null,
           epsKm: trip.epsKm,
           sectorDeg: trip.sectorDeg,
           coreRadiusKm: trip.coreRadiusKm,
@@ -882,7 +939,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
           ...meta,
           customOrder: (meta.customOrder ?? []).filter((id) => id !== spotId),
         }))
-        .filter((meta) => meta.customName !== '' || meta.customOrder.length > 0);
+        .filter((meta) => !isClusterMetaEmpty(meta));
       trip.updatedAt = new Date().toISOString();
       markDirty(state, tripId);
       writePersistedState(state);
@@ -902,6 +959,48 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       const state = loadOrInitState();
       const trip = requireTrip(state, tripId);
       const entry = reorderClusterMeta(trip, clusterKey, spotIds);
+      trip.updatedAt = new Date().toISOString();
+      markDirty(state, tripId);
+      writePersistedState(state);
+      return cloneMeta(entry);
+    },
+
+    updateClusterSchedule: async (tripId, clusterKey, payload: ClusterSchedulePayload) => {
+      const state = loadOrInitState();
+      const trip = requireTrip(state, tripId);
+      const existing = trip.clusterMeta.find((meta) => meta.clusterKey === clusterKey);
+
+      let nextDayNumber: number | null = sanitizeDayNumber(existing?.dayNumber);
+      let nextStartTime: string | null = sanitizeStartTime(existing?.startTime);
+
+      if (payload.dayNumber !== undefined) {
+        if (payload.dayNumber === null) {
+          nextDayNumber = null;
+        } else if (isValidDayNumber(payload.dayNumber)) {
+          nextDayNumber = payload.dayNumber;
+        } else {
+          throw new ApiError(400, MessageCode.VALIDATION_INVALID_INPUT);
+        }
+      }
+
+      if (payload.startTime !== undefined) {
+        if (payload.startTime === null) {
+          nextStartTime = null;
+        } else if (typeof payload.startTime === 'string' && isValidStartTime(payload.startTime)) {
+          nextStartTime = payload.startTime;
+        } else {
+          throw new ApiError(400, MessageCode.VALIDATION_INVALID_INPUT);
+        }
+      }
+
+      const entry = upsertMeta(
+        trip,
+        clusterKey,
+        existing?.customName ?? '',
+        existing?.customOrder ? [...existing.customOrder] : [],
+        nextDayNumber,
+        nextStartTime,
+      );
       trip.updatedAt = new Date().toISOString();
       markDirty(state, tripId);
       writePersistedState(state);

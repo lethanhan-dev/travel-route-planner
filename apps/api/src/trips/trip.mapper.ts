@@ -31,6 +31,8 @@ export function mapClusterMeta(meta: PrismaClusterMeta): ClusterMetaEntry {
     clusterKey: meta.clusterKey,
     customName: meta.customName,
     customOrder: [...(meta.customOrder ?? [])],
+    dayNumber: meta.dayNumber ?? null,
+    startTime: meta.startTime ?? null,
   };
 }
 
@@ -43,6 +45,7 @@ export function mapTrip(trip: TripWithRelations): Trip {
     baseName: trip.baseName,
     baseLat: trip.baseLat,
     baseLng: trip.baseLng,
+    startDate: trip.startDate ?? null,
     epsKm: trip.epsKm,
     sectorDeg: trip.sectorDeg,
     coreRadiusKm: trip.coreRadiusKm,

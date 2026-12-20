@@ -3,6 +3,7 @@ import {
   buildGoogleMapsUrl,
   clusterSpots,
   ClusteringAlgorithm,
+  isClusterMetaEmpty,
   MessageCode,
   messageRef,
   orderRouteNearestNeighbor,
@@ -20,6 +21,7 @@ import type {
   ComputeClustersDto,
   RenameClusterDto,
   ReorderClusterDto,
+  UpdateClusterScheduleDto,
 } from './dto/cluster.dto.js';
 
 @Injectable()
@@ -68,13 +70,20 @@ export class ClustersService {
         where: { tripId_clusterKey: { tripId, clusterKey } },
       });
       if (!existing) {
-        return { clusterKey, customName: '', customOrder: [] };
+        return { clusterKey, customName: '', customOrder: [], dayNumber: null, startTime: null };
       }
-      if (existing.customName.trim().length === 0) {
+      if (
+        isClusterMetaEmpty({
+          customName: existing.customName,
+          customOrder: [],
+          dayNumber: existing.dayNumber,
+          startTime: existing.startTime,
+        })
+      ) {
         await this.prisma.clusterMeta.delete({
           where: { tripId_clusterKey: { tripId, clusterKey } },
         });
-        return { clusterKey, customName: '', customOrder: [] };
+        return { clusterKey, customName: '', customOrder: [], dayNumber: null, startTime: null };
       }
       const updated = await this.prisma.clusterMeta.update({
         where: { tripId_clusterKey: { tripId, clusterKey } },
@@ -87,6 +96,54 @@ export class ClustersService {
       where: { tripId_clusterKey: { tripId, clusterKey } },
       create: { tripId, clusterKey, customName: '', customOrder: uniqueIds },
       update: { customOrder: uniqueIds },
+    });
+    return mapClusterMeta(saved);
+  }
+
+  /** Saves (or clears) the itinerary day and start time for one cluster key. */
+  async updateSchedule(
+    user: AuthenticatedUser,
+    tripId: string,
+    clusterKey: string,
+    dto: UpdateClusterScheduleDto,
+  ): Promise<ClusterMetaEntry> {
+    await this.requireTrip(user, tripId);
+
+    const existing = await this.prisma.clusterMeta.findUnique({
+      where: { tripId_clusterKey: { tripId, clusterKey } },
+    });
+    const nextDayNumber =
+      dto.dayNumber !== undefined ? dto.dayNumber : (existing?.dayNumber ?? null);
+    const nextStartTime =
+      dto.startTime !== undefined ? dto.startTime : (existing?.startTime ?? null);
+
+    if (
+      isClusterMetaEmpty({
+        customName: existing?.customName ?? '',
+        customOrder: existing?.customOrder ?? [],
+        dayNumber: nextDayNumber,
+        startTime: nextStartTime,
+      })
+    ) {
+      if (existing) {
+        await this.prisma.clusterMeta.delete({
+          where: { tripId_clusterKey: { tripId, clusterKey } },
+        });
+      }
+      return { clusterKey, customName: '', customOrder: [], dayNumber: null, startTime: null };
+    }
+
+    const saved = await this.prisma.clusterMeta.upsert({
+      where: { tripId_clusterKey: { tripId, clusterKey } },
+      create: {
+        tripId,
+        clusterKey,
+        customName: '',
+        customOrder: [],
+        dayNumber: nextDayNumber,
+        startTime: nextStartTime,
+      },
+      update: { dayNumber: nextDayNumber, startTime: nextStartTime },
     });
     return mapClusterMeta(saved);
   }

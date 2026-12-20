@@ -55,13 +55,21 @@ describe('ClustersService', () => {
       clusterKey: 'c1',
       customName: 'Trung tâm',
       customOrder: [],
+      dayNumber: null,
+      startTime: null,
     });
 
     const result = await service.rename(USER, 'trip-1', 'c1', {
       customName: '  Trung tâm  ',
     });
 
-    expect(result).toEqual({ clusterKey: 'c1', customName: 'Trung tâm', customOrder: [] });
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: 'Trung tâm',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
     expect(prisma.clusterMeta.upsert).toHaveBeenCalledWith({
       where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
       create: { tripId: 'trip-1', clusterKey: 'c1', customName: 'Trung tâm' },
@@ -76,11 +84,19 @@ describe('ClustersService', () => {
       clusterKey: 'c1',
       customName: 'Ngày 1',
       customOrder: ['s1', 's2'],
+      dayNumber: null,
+      startTime: null,
     });
 
     const result = await service.rename(USER, 'trip-1', 'c1', { customName: 'Ngày 1' });
 
-    expect(result).toEqual({ clusterKey: 'c1', customName: 'Ngày 1', customOrder: ['s1', 's2'] });
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: 'Ngày 1',
+      customOrder: ['s1', 's2'],
+      dayNumber: null,
+      startTime: null,
+    });
     expect(prisma.clusterMeta.upsert).toHaveBeenCalledWith({
       where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
       create: { tripId: 'trip-1', clusterKey: 'c1', customName: 'Ngày 1' },
@@ -124,7 +140,13 @@ describe('ClustersService', () => {
 
     const result = await service.reorder(USER, 'trip-1', 'c1', { spotIds: [] });
 
-    expect(result).toEqual({ clusterKey: 'c1', customName: '', customOrder: [] });
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
     expect(prisma.clusterMeta.delete).toHaveBeenCalledWith({
       where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
     });
@@ -137,16 +159,26 @@ describe('ClustersService', () => {
       clusterKey: 'c1',
       customName: 'Ngày 1',
       customOrder: ['s1'],
+      dayNumber: null,
+      startTime: null,
     });
     prisma.clusterMeta.update.mockResolvedValue({
       clusterKey: 'c1',
       customName: 'Ngày 1',
       customOrder: [],
+      dayNumber: null,
+      startTime: null,
     });
 
     const result = await service.reorder(USER, 'trip-1', 'c1', { spotIds: [] });
 
-    expect(result).toEqual({ clusterKey: 'c1', customName: 'Ngày 1', customOrder: [] });
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: 'Ngày 1',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
     expect(prisma.clusterMeta.update).toHaveBeenCalledWith({
       where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
       data: { customOrder: [] },
@@ -160,7 +192,254 @@ describe('ClustersService', () => {
 
     const result = await service.reorder(USER, 'trip-1', 'c1', { spotIds: [] });
 
-    expect(result).toEqual({ clusterKey: 'c1', customName: '', customOrder: [] });
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
+  });
+
+  it('reorder with empty ids preserves dayNumber and startTime when customName is empty', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-1', spots: [], clusterMeta: [] });
+    prisma.clusterMeta.findUnique.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: ['s1'],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    prisma.clusterMeta.update.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    const result = await service.reorder(USER, 'trip-1', 'c1', { spotIds: [] });
+
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    expect(prisma.clusterMeta.update).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
+      data: { customOrder: [] },
+    });
+    expect(prisma.clusterMeta.delete).not.toHaveBeenCalled();
+  });
+
+  it('updateSchedule creates a schedule on a new row', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-1', spots: [], clusterMeta: [] });
+    prisma.clusterMeta.findUnique.mockResolvedValue(null);
+    prisma.clusterMeta.upsert.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    const result = await service.updateSchedule(USER, 'trip-1', 'c1', {
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    expect(prisma.clusterMeta.upsert).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
+      create: {
+        tripId: 'trip-1',
+        clusterKey: 'c1',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: '08:30',
+      },
+      update: { dayNumber: 2, startTime: '08:30' },
+    });
+  });
+
+  it('updateSchedule preserves existing customName and customOrder', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-1', spots: [], clusterMeta: [] });
+    prisma.clusterMeta.findUnique.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: 'Ngày 1',
+      customOrder: ['s1'],
+      dayNumber: 1,
+      startTime: '08:00',
+    });
+    prisma.clusterMeta.upsert.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: 'Ngày 1',
+      customOrder: ['s1'],
+      dayNumber: 2,
+      startTime: '09:15',
+    });
+
+    const result = await service.updateSchedule(USER, 'trip-1', 'c1', {
+      dayNumber: 2,
+      startTime: '09:15',
+    });
+
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: 'Ngày 1',
+      customOrder: ['s1'],
+      dayNumber: 2,
+      startTime: '09:15',
+    });
+    expect(prisma.clusterMeta.upsert).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
+      create: {
+        tripId: 'trip-1',
+        clusterKey: 'c1',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: '09:15',
+      },
+      update: { dayNumber: 2, startTime: '09:15' },
+    });
+  });
+
+  it('updateSchedule keeps existing dayNumber when only startTime changes', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-1', spots: [], clusterMeta: [] });
+    prisma.clusterMeta.findUnique.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    prisma.clusterMeta.upsert.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '09:15',
+    });
+
+    const result = await service.updateSchedule(USER, 'trip-1', 'c1', {
+      startTime: '09:15',
+    });
+
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '09:15',
+    });
+    expect(prisma.clusterMeta.upsert).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
+      create: {
+        tripId: 'trip-1',
+        clusterKey: 'c1',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: '09:15',
+      },
+      update: { dayNumber: 2, startTime: '09:15' },
+    });
+  });
+
+  it('updateSchedule keeps existing dayNumber when startTime is cleared', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-1', spots: [], clusterMeta: [] });
+    prisma.clusterMeta.findUnique.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    prisma.clusterMeta.upsert.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: null,
+    });
+
+    const result = await service.updateSchedule(USER, 'trip-1', 'c1', {
+      startTime: null,
+    });
+
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: null,
+    });
+    expect(prisma.clusterMeta.upsert).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
+      create: {
+        tripId: 'trip-1',
+        clusterKey: 'c1',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: null,
+      },
+      update: { dayNumber: 2, startTime: null },
+    });
+  });
+
+  it('updateSchedule deletes an otherwise empty row when clearing dayNumber and startTime', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue({ id: 'trip-1', spots: [], clusterMeta: [] });
+    prisma.clusterMeta.findUnique.mockResolvedValue({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    const result = await service.updateSchedule(USER, 'trip-1', 'c1', {
+      dayNumber: null,
+      startTime: null,
+    });
+
+    expect(result).toEqual({
+      clusterKey: 'c1',
+      customName: '',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
+    expect(prisma.clusterMeta.delete).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'c1' } },
+    });
+    expect(prisma.clusterMeta.upsert).not.toHaveBeenCalled();
+  });
+
+  it('updateSchedule rejects cross-user access with NotFoundException', async () => {
+    const { service, prisma } = createClustersService();
+    prisma.trip.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.updateSchedule(USER, 'trip-other', 'c1', { dayNumber: 1 }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.clusterMeta.findUnique).not.toHaveBeenCalled();
   });
 
   it('reorder rejects a foreign spot id with SPOT_NOT_FOUND', async () => {

@@ -12,11 +12,13 @@ import {
   IsString,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { ClusteringAlgorithm } from '@travel-planner/shared';
+import { ClusteringAlgorithm, MAX_TRIP_DAYS, MessageCode } from '@travel-planner/shared';
 
 export class GeoPointDto {
   @IsLatitude()
@@ -122,6 +124,12 @@ export class CreateTripDto {
   baseName?: string | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  startDate?: string | null;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => GeoPointDto)
   base?: GeoPointDto;
@@ -155,6 +163,12 @@ export class UpdateTripDto {
   @IsString()
   @MaxLength(160)
   baseName?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  startDate?: string | null;
 
   @IsOptional()
   @ValidateNested()
@@ -192,6 +206,20 @@ export class ClusterMetaInputDto {
   @IsString({ each: true })
   @MaxLength(64, { each: true })
   customOrder?: string[];
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  startTime?: string | null;
 }
 
 export class ImportTripPayloadDto {
@@ -209,6 +237,12 @@ export class ImportTripPayloadDto {
   @IsString()
   @MaxLength(160)
   baseName?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  startDate?: string | null;
 
   @IsOptional()
   @ValidateNested()

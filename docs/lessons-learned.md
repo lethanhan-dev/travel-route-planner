@@ -98,6 +98,26 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Frontend (`apps/web`)
 
+### [2026-12-20] Stale Vite dev-server transform cache served old component code (`apps/web`, `vite`)
+- **Symptom:** After editing `TripSidebar.tsx` during rapid multi-file updates, the browser still rendered the old empty-day UI even though the file on disk contained `quickAssignHint` and `vite build` passed.
+- **Root Cause:** A long-running `vite dev` instance served a stale in-memory module transform after an earlier transient parse error in a sibling file (`MobileLayout.tsx`).
+- **Prevention:** When live browser behavior contradicts the file on disk, verify what Vite actually serves (`(Invoke-WebRequest -UseBasicParsing 'http://localhost:5173/src/...').Content.Contains(...)`) and cleanly restart `pnpm --filter web dev`.
+
+### [2026-12-20] Leaflet marker DOM teardown and `flyToBounds` bounce on day-tab switch (`apps/web`)
+- **Symptom:** Switching day filter tabs (`Tất cả` ↔ `Ngày 2`) caused map markers to jitter/re-render and the map to bounce even when the visible spot set did not change.
+- **Root Cause:** `MapView` created fresh `L.DivIcon` instances from filtered `clusters` / unstable `planner` references (causing `react-leaflet` to call `marker.setIcon()`), and the `dayFilter` effect unconditionally ran `fitAll()` / `flyToBounds()`.
+- **Prevention:** Cache `L.DivIcon` at module level keyed by `${order}|${color}|${visited}`, build `orderedByCluster` and `spotIcons` from `allClusters` (stable colors & icons), compare a sorted visible `spot.id` signature across `dayFilter` changes, and call `fitBounds(..., { animate: false })` only when the visible spot set actually changes in [MapView.tsx](../apps/web/src/components/MapView.tsx).
+
+### [2026-12-20] OS locale hijacks native `<input type="time">` and `<input type="date">` (`apps/web`)
+- **Symptom:** Native `<input type="time">` ignored the app's `VI`/`EN` switcher (and native `<select>` dropdowns stretched across the viewport), while `<input type="date">` showed `mm / dd / yyyy`, did not open a calendar on 1 click, and allowed past dates.
+- **Root Cause:** Browsers format native date/time inputs strictly using the OS locale rather than `react-i18next`.
+- **Prevention:** Use custom [ClusterScheduleDrawer.tsx](../apps/web/src/components/ClusterScheduleDrawer.tsx) editable combobox (strict 24h VI / 12h AM-PM EN, compact scrollable 5-row listbox, canonical `"HH:mm"` state) and custom [DepartureDatePicker.tsx](../apps/web/src/components/DepartureDatePicker.tsx) month calendar (1-click open, local-TZ past-date guard, `Hôm nay` badge).
+
+### [2026-12-20] Tailwind v4 HMR missed new arbitrary `z-[1300]` in a newly created portalled component (`apps/web`)
+- **Symptom:** The portalled `DepartureDatePicker` calendar opened behind `CreateTripModal` (`z-[1100]`) during live Vite HMR testing.
+- **Root Cause:** In `vite dev` (`@tailwindcss/vite`), adding a brand-new arbitrary class (`z-[1300]`) inside a newly created file was not hot-registered into the active stylesheet, leaving `z-index: auto`.
+- **Prevention:** Pair `z-[1300]` with inline `style={{ zIndex: 1300 }}` on portalled popovers that must stack above `<Modal z-[1100]>` in [DepartureDatePicker.tsx](../apps/web/src/components/DepartureDatePicker.tsx).
+
 ### [2026-12-19] Fixed viewport header avoids Chromium `sticky` + `backdrop-blur` scroll jitter (`apps/web`)
 - **Symptom:** Top navbar on `/welcome` and `/privacy` visually jittered during smooth wheel scrolling on Windows Chromium (e.g., 125% DPI).
 - **Root Cause:** `<header>` used `sticky top-0` + `backdrop-blur-md` inside an `overflow-x-clip` wrapper while `html, body, #root` stay locked to `height: 100%` for `/app`.

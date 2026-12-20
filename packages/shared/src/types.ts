@@ -86,6 +86,10 @@ export interface ClusterMetaEntry {
   customName: string;
   /** Optional manual visit order of spot IDs inside this cluster (empty = auto Nearest Neighbor). */
   customOrder?: string[];
+  /** Optional itinerary day (`1..30`); null/undefined = unscheduled. */
+  dayNumber?: number | null;
+  /** Optional start time (`"HH:mm"`, 24h); null/undefined = unset. */
+  startTime?: string | null;
 }
 
 export interface Timestamps {
@@ -101,6 +105,8 @@ export interface Trip extends Timestamps {
   baseName?: string | null;
   baseLat?: number | null;
   baseLng?: number | null;
+  /** Optional trip start date (`"YYYY-MM-DD"`); null/undefined = unset. */
+  startDate?: string | null;
   epsKm: number;
   sectorDeg: number;
   coreRadiusKm: number;

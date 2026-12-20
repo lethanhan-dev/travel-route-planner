@@ -1,8 +1,17 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   ClusteringAlgorithm,
   ExportFormat,
   getSampleTripTemplate,
+  isClusterMetaEmpty,
+  isValidDayNumber,
+  isValidIsoDate,
+  isValidStartTime,
   MessageCode,
   type Trip,
   type TripExport,
@@ -66,6 +75,7 @@ export class TripsService {
           baseName: dto.baseName?.trim() || null,
           baseLat: dto.base?.lat ?? null,
           baseLng: dto.base?.lng ?? null,
+          startDate: dto.startDate !== undefined ? normalizeStartDate(dto.startDate) : null,
           epsKm: settings.epsKm ?? DEFAULT_SETTINGS.epsKm,
           sectorDeg: settings.sectorDeg ?? DEFAULT_SETTINGS.sectorDeg,
           coreRadiusKm: settings.coreRadiusKm ?? DEFAULT_SETTINGS.coreRadiusKm,
@@ -121,6 +131,9 @@ export class TripsService {
     if (dto.base !== undefined) {
       data.baseLat = dto.base?.lat ?? null;
       data.baseLng = dto.base?.lng ?? null;
+    }
+    if (dto.startDate !== undefined) {
+      data.startDate = normalizeStartDate(dto.startDate);
     }
     Object.assign(data, settingsPatch(dto.settings));
 
@@ -244,6 +257,7 @@ export class TripsService {
         baseName: trip.baseName,
         baseLat: trip.baseLat,
         baseLng: trip.baseLng,
+        startDate: trip.startDate ?? null,
         epsKm: trip.epsKm,
         sectorDeg: trip.sectorDeg,
         coreRadiusKm: trip.coreRadiusKm,
@@ -278,6 +292,7 @@ export class TripsService {
           baseName: payload.baseName?.trim() || null,
           baseLat: payload.base?.lat ?? payload.baseLat ?? null,
           baseLng: payload.base?.lng ?? payload.baseLng ?? null,
+          startDate: payload.startDate !== undefined ? normalizeStartDate(payload.startDate) : null,
           epsKm: settings.epsKm ?? payload.epsKm ?? DEFAULT_SETTINGS.epsKm,
           sectorDeg: settings.sectorDeg ?? payload.sectorDeg ?? DEFAULT_SETTINGS.sectorDeg,
           coreRadiusKm:
@@ -314,15 +329,38 @@ export class TripsService {
         });
       }
 
-      const uniqueMeta = new Map<string, { customName: string; customOrder: string[] }>();
+      const uniqueMeta = new Map<
+        string,
+        {
+          customName: string;
+          customOrder: string[];
+          dayNumber: number | null;
+          startTime: string | null;
+        }
+      >();
       for (const entry of clusterMeta) {
         const remappedOrder = (entry.customOrder ?? [])
           .map((value) => remapOrderId(value.trim(), idMap, createdSpotIds))
           .filter((mapped): mapped is string => mapped !== undefined)
           .filter((id, index, ids) => ids.indexOf(id) === index);
         const customName = entry.customName?.trim() ?? '';
-        if (customName.length > 0 || remappedOrder.length > 0) {
-          uniqueMeta.set(entry.clusterKey.trim(), { customName, customOrder: remappedOrder });
+        const dayNumber = isValidDayNumber(entry.dayNumber) ? entry.dayNumber : null;
+        const trimmedStartTime = entry.startTime?.trim();
+        const startTime = isValidStartTime(trimmedStartTime) ? trimmedStartTime : null;
+        if (
+          !isClusterMetaEmpty({
+            customName,
+            customOrder: remappedOrder,
+            dayNumber,
+            startTime,
+          })
+        ) {
+          uniqueMeta.set(entry.clusterKey.trim(), {
+            customName,
+            customOrder: remappedOrder,
+            dayNumber,
+            startTime,
+          });
         }
       }
 
@@ -333,6 +371,8 @@ export class TripsService {
             clusterKey,
             customName: meta.customName,
             customOrder: meta.customOrder,
+            dayNumber: meta.dayNumber,
+            startTime: meta.startTime,
           })),
         });
       }
@@ -404,6 +444,20 @@ function remapOrderId(
   createdSpotIds: ReadonlySet<string>,
 ): string | undefined {
   return idMap.get(value) ?? (createdSpotIds.has(value) ? value : undefined);
+}
+
+function normalizeStartDate(raw: string | null | undefined): string | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (!isValidIsoDate(trimmed)) {
+    throw new BadRequestException(MessageCode.VALIDATION_INVALID_INPUT);
+  }
+  return trimmed;
 }
 
 function settingsPatch(settings?: TripSettingsDto): Record<string, unknown> {

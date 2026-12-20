@@ -9,12 +9,14 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
-import { ClusteringAlgorithm, MessageCode } from '@travel-planner/shared';
+import { ClusteringAlgorithm, MAX_TRIP_DAYS, MessageCode } from '@travel-planner/shared';
 
 export class ClusterKeyParamDto {
   @IsString()
@@ -35,6 +37,22 @@ export class ReorderClusterDto {
   @ArrayMaxSize(100, { message: MessageCode.VALIDATION_INVALID_INPUT })
   @IsUUID(undefined, { each: true, message: MessageCode.VALIDATION_INVALID_INPUT })
   spotIds!: string[];
+}
+
+export class UpdateClusterScheduleDto {
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  startTime?: string | null;
 }
 
 export class ComputeClustersDto {
