@@ -203,6 +203,12 @@ export interface RoutePlan {
   totalDurationMin: number;
   /** Decoded polyline as [lat, lng] pairs (empty when geometry unavailable). */
   geometry: Array<[number, number]>;
+  /**
+   * Optional per-leg decoded polylines matching consecutive stop transitions:
+   * - With `base`: index `i` is `base -> spot[0]` (`i = 0`) or `spot[i - 1] -> spot[i]` (`i > 0`), length === `orderedSpots.length`.
+   * - Without `base`: index `i` is `spot[i] -> spot[i + 1]`, length === `Math.max(orderedSpots.length - 1, 0)`.
+   */
+  legGeometries?: Array<Array<[number, number]>>;
   steps: RouteStep[];
 }
 

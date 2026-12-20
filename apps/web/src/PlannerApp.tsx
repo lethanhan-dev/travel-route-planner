@@ -102,6 +102,7 @@ export function PlannerApp(): React.JSX.Element {
   const [focusCluster, setFocusCluster] = useState<MapFocusCluster | null>(null);
   const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
   const [focusSpot, setFocusSpot] = useState<MapFocusSpot | null>(null);
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mapPickSession, setMapPickSession] = useState<MapPickSession | null>(null);
@@ -234,6 +235,17 @@ export function PlannerApp(): React.JSX.Element {
   const handleFocusSpot = useCallback((spotId: string) => {
     focusSeqRef.current += 1;
     setFocusSpot({ spotId, seq: focusSeqRef.current });
+  }, []);
+
+  const handleSelectSpotFromMap = useCallback((spotId: string, clusterKey: string) => {
+    setSelectedSpotId(spotId);
+    setSelectedClusterKey(clusterKey);
+    setHighlightedClusterKey(clusterKey);
+    setFocusCluster(null);
+  }, []);
+
+  const handleClearSpotIfSelected = useCallback((spotId: string) => {
+    setSelectedSpotId((current) => (current === spotId ? null : current));
   }, []);
 
   const handleConfirmMapPick = useCallback(
@@ -407,6 +419,7 @@ export function PlannerApp(): React.JSX.Element {
       onFocusCluster: (clusterKey) => {
         focusSeqRef.current += 1;
         setFocusSpot(null);
+        setSelectedSpotId(null);
         setSelectedClusterKey(clusterKey);
         setFocusCluster({ clusterKey, seq: focusSeqRef.current });
         setHighlightedClusterKey(clusterKey);
@@ -418,6 +431,7 @@ export function PlannerApp(): React.JSX.Element {
           setHighlightedClusterKey(owner.key);
         }
         setFocusCluster(null);
+        setSelectedSpotId(spotId);
         handleFocusSpot(spotId);
         setMobileSheetOpen(false);
         setMobileTab('map');
@@ -439,6 +453,8 @@ export function PlannerApp(): React.JSX.Element {
   );
 
   const clearClusterFocus = useCallback(() => {
+    setSelectedSpotId(null);
+    setFocusSpot(null);
     setHighlightedClusterKey(null);
     setFocusCluster(null);
   }, []);
@@ -447,6 +463,7 @@ export function PlannerApp(): React.JSX.Element {
     setHighlightedClusterKey(null);
     setFocusCluster(null);
     setFocusSpot(null);
+    setSelectedSpotId(null);
   }, [planner.activeTripId]);
 
   const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
@@ -491,6 +508,9 @@ export function PlannerApp(): React.JSX.Element {
       focusCluster={focusCluster}
       highlightedClusterKey={highlightedClusterKey}
       focusSpot={focusSpot}
+      selectedSpotId={selectedSpotId}
+      onSelectSpot={handleSelectSpotFromMap}
+      onClearSpotIfSelected={handleClearSpotIfSelected}
       pickMode={mapPickMode}
       onConfirmPick={handleConfirmMapPick}
       onCancelPick={handleCancelMapPick}

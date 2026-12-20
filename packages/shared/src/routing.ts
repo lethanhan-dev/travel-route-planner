@@ -212,12 +212,22 @@ export function buildHaversineRoute(
     geometry.push([spot.lat, spot.lng]);
   }
 
+  const legGeometries: Array<Array<[number, number]>> = [];
+  for (let index = 0; index < geometry.length - 1; index += 1) {
+    const start = geometry[index];
+    const end = geometry[index + 1];
+    if (start && end) {
+      legGeometries.push([start, end]);
+    }
+  }
+
   return {
     profile: 'driving',
     source: 'haversine',
     totalDistanceKm: roundTo(cumulativeKm, 2),
     totalDurationMin: Math.round((cumulativeKm / HAVERSINE_AVG_SPEED_KMH) * 60),
     geometry,
+    legGeometries,
     steps,
   };
 }

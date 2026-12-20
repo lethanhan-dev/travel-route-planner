@@ -100,43 +100,73 @@ interface ReadOnlySpotListProps {
   ordered: readonly Spot[];
   tone: ClusterTone;
   schedule: ClusterScheduleContext;
+  selectedSpotId?: string | null;
+  onSelectSpot?: (spotId: string) => void;
 }
 
 function ReadOnlySpotList({
   ordered,
   tone,
   schedule,
+  selectedSpotId = null,
+  onSelectSpot,
 }: ReadOnlySpotListProps): React.JSX.Element {
   return (
     <ol className="divide-y divide-slate-50">
-      {ordered.map((spot, index) => (
-        <li key={spot.id} className="flex items-start gap-2 px-3 py-2">
-          <span
-            className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums"
-            style={{ background: tone.soft, color: tone.text }}
-          >
-            {index + 1}
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-[12.5px] font-semibold leading-snug text-slate-900">
-              {spot.name}
-            </p>
-            {spot.openingHours ? (
-              <OpeningHoursBadge
-                openingHours={spot.openingHours}
-                size="xs"
-                className="mt-0.5"
-                schedule={schedule}
-              />
-            ) : null}
-            {spot.notes ? (
-              <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
-                {spot.notes}
+      {ordered.map((spot, index) => {
+        const content = (
+          <>
+            <span
+              className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums"
+              style={{ background: tone.soft, color: tone.text }}
+            >
+              {index + 1}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-[12.5px] font-semibold leading-snug text-slate-900">
+                {spot.name}
               </p>
-            ) : null}
-          </div>
-        </li>
-      ))}
+              {spot.openingHours ? (
+                <OpeningHoursBadge
+                  openingHours={spot.openingHours}
+                  size="xs"
+                  className="mt-0.5"
+                  schedule={schedule}
+                />
+              ) : null}
+              {spot.notes ? (
+                <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+                  {spot.notes}
+                </p>
+              ) : null}
+            </div>
+          </>
+        );
+
+        if (onSelectSpot) {
+          const isSelected = selectedSpotId === spot.id;
+          return (
+            <li key={spot.id}>
+              <button
+                type="button"
+                onClick={() => onSelectSpot(spot.id)}
+                aria-pressed={isSelected}
+                className={`flex w-full items-start gap-2 px-3 py-2 text-left transition ${
+                  isSelected ? 'bg-brand-50/70' : 'hover:bg-slate-50'
+                }`}
+              >
+                {content}
+              </button>
+            </li>
+          );
+        }
+
+        return (
+          <li key={spot.id} className="flex items-start gap-2 px-3 py-2">
+            {content}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -153,6 +183,8 @@ export interface SharedClusterCardProps {
   variant?: 'desktop' | 'mobile';
   highlighted?: boolean;
   onFocus?: () => void;
+  selectedSpotId?: string | null;
+  onSelectSpot?: (spotId: string) => void;
 }
 
 /** Read-only cluster card used by both the desktop sidebar and mobile list. */
@@ -168,6 +200,8 @@ export function SharedClusterCard({
   variant = 'desktop',
   highlighted = false,
   onFocus,
+  selectedSpotId = null,
+  onSelectSpot,
 }: SharedClusterCardProps): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const style = styleForClusterKey(cluster.key, allClusters);
@@ -244,7 +278,13 @@ export function SharedClusterCard({
 
       <div className="border-t border-slate-100">
         {ordered.length > 0 ? (
-          <ReadOnlySpotList ordered={ordered} tone={style} schedule={schedule} />
+          <ReadOnlySpotList
+            ordered={ordered}
+            tone={style}
+            schedule={schedule}
+            selectedSpotId={selectedSpotId}
+            onSelectSpot={onSelectSpot}
+          />
         ) : null}
         <div className="border-t border-slate-100 p-3">
           <a
@@ -284,6 +324,8 @@ export function SharedTripPage(): React.JSX.Element {
   const [focusCluster, setFocusCluster] = useState<{ clusterKey: string; seq: number } | null>(
     null,
   );
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const [focusSpot, setFocusSpot] = useState<{ spotId: string; seq: number } | null>(null);
 
   const [mobileTab, setMobileTab] = useState<'map' | 'list'>('map');
   const [selectedClusterKey, setSelectedClusterKey] = useState<string | null>(null);
@@ -301,6 +343,8 @@ export function SharedTripPage(): React.JSX.Element {
     setHighlightedClusterKey(null);
     setFocusCluster(null);
     setSelectedClusterKey(null);
+    setSelectedSpotId(null);
+    setFocusSpot(null);
     setRouteMode('osrm');
   }, [shareToken]);
 
@@ -635,13 +679,41 @@ export function SharedTripPage(): React.JSX.Element {
   const handleSelectClusterFromMap = useCallback((clusterKey: string | null) => {
     setHighlightedClusterKey(clusterKey);
     setSelectedClusterKey(clusterKey);
+    if (clusterKey === null) {
+      setSelectedSpotId(null);
+      setFocusSpot(null);
+    }
   }, []);
 
   const focusOnCluster = useCallback((clusterKey: string) => {
     focusSeqRef.current += 1;
+    setSelectedSpotId(null);
+    setFocusSpot(null);
     setSelectedClusterKey(clusterKey);
     setHighlightedClusterKey(clusterKey);
     setFocusCluster({ clusterKey, seq: focusSeqRef.current });
+  }, []);
+
+  const handleSelectSpotFromMap = useCallback((spotId: string, clusterKey: string) => {
+    setSelectedSpotId(spotId);
+    setSelectedClusterKey(clusterKey);
+    setHighlightedClusterKey(clusterKey);
+    setFocusCluster(null);
+  }, []);
+
+  const handleClearSpotIfSelected = useCallback((spotId: string) => {
+    setSelectedSpotId((current) => (current === spotId ? null : current));
+  }, []);
+
+  const handleFocusSpotFromList = useCallback((spotId: string, clusterKey: string) => {
+    focusSeqRef.current += 1;
+    setSelectedSpotId(spotId);
+    setSelectedClusterKey(clusterKey);
+    setHighlightedClusterKey(clusterKey);
+    setFocusCluster(null);
+    setFocusSpot({ spotId, seq: focusSeqRef.current });
+    setSheetOpen(false);
+    setMobileTab('map');
   }, []);
 
   const handleDayFilterChange = useCallback((next: DayFilter) => {
@@ -649,6 +721,8 @@ export function SharedTripPage(): React.JSX.Element {
     setHighlightedClusterKey(null);
     setFocusCluster(null);
     setSelectedClusterKey(null);
+    setSelectedSpotId(null);
+    setFocusSpot(null);
   }, []);
 
   const handleRouteModeChange = useCallback(
@@ -912,6 +986,8 @@ export function SharedTripPage(): React.JSX.Element {
                     variant="desktop"
                     highlighted={highlightedClusterKey === cluster.key}
                     onFocus={() => focusOnCluster(cluster.key)}
+                    selectedSpotId={selectedSpotId}
+                    onSelectSpot={(spotId) => handleFocusSpotFromList(spotId, cluster.key)}
                   />
                 ))
               )}
@@ -935,6 +1011,10 @@ export function SharedTripPage(): React.JSX.Element {
               onSelectCluster={handleSelectClusterFromMap}
               focusCluster={focusCluster}
               scheduleOfCluster={scheduleOfCluster}
+              selectedSpotId={selectedSpotId}
+              focusSpot={focusSpot}
+              onSelectSpot={handleSelectSpotFromMap}
+              onClearSpotIfSelected={handleClearSpotIfSelected}
             />
           </main>
         </div>
@@ -1019,6 +1099,10 @@ export function SharedTripPage(): React.JSX.Element {
             scheduleOfCluster={scheduleOfCluster}
             mobileLayout
             mobileSheetOpen={sheetOpen}
+            selectedSpotId={selectedSpotId}
+            focusSpot={focusSpot}
+            onSelectSpot={handleSelectSpotFromMap}
+            onClearSpotIfSelected={handleClearSpotIfSelected}
           />
 
           <div className="absolute inset-x-0 bottom-0 z-[1000]">
@@ -1145,6 +1229,8 @@ export function SharedTripPage(): React.JSX.Element {
                             ordered={activeOrdered}
                             tone={activeStyle}
                             schedule={scheduleOfCluster(activeCluster.key)}
+                            selectedSpotId={selectedSpotId}
+                            onSelectSpot={(spotId) => handleFocusSpotFromList(spotId, activeCluster.key)}
                           />
                         </div>
                       ) : null}
@@ -1231,6 +1317,8 @@ export function SharedTripPage(): React.JSX.Element {
                   schedule={scheduleOfCluster(cluster.key)}
                   meta={metaOfCluster(cluster.key)}
                   variant="mobile"
+                  selectedSpotId={selectedSpotId}
+                  onSelectSpot={(spotId) => handleFocusSpotFromList(spotId, cluster.key)}
                 />
               ))
             )}

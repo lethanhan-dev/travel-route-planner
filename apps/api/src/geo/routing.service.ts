@@ -22,10 +22,21 @@ interface OsrmGeometryObject {
   coordinates?: unknown;
 }
 
+interface OsrmStep {
+  geometry?: string | OsrmGeometryObject;
+}
+
+interface OsrmLeg {
+  distance?: number;
+  duration?: number;
+  steps?: OsrmStep[];
+}
+
 interface OsrmRoute {
   distance?: number;
   duration?: number;
   geometry?: string | OsrmGeometryObject;
+  legs?: OsrmLeg[];
 }
 
 interface OsrmResponse {
@@ -86,7 +97,7 @@ export class RoutingService {
     const radiuses = stops.map(() => 'unlimited').join(';');
     const url =
       `${OSRM_BASE_URL}/${profile}/${coordinates}` +
-      `?overview=full&geometries=geojson&steps=false&annotations=false&radiuses=${radiuses}`;
+      `?overview=full&geometries=geojson&steps=true&annotations=false&radiuses=${radiuses}`;
 
     const response = await this.http.fetch(url, {
       headers: { 'User-Agent': 'travel-route-planner/0.1' },
@@ -109,11 +120,14 @@ export class RoutingService {
     }
 
     const geometry = decodeGeoJsonLine(route.geometry);
+    const legGeometries = extractLegGeometries(route.legs, stops);
     const steps: RouteStep[] = [];
     let cumulativeKm = 0;
+    let cumulativeDurationSec = 0;
     const expectedAvgSpeed = totalDurationMin > 0
       ? totalDistanceKm / (totalDurationMin / 60)
       : 0;
+    const hasExactLegs = Array.isArray(route.legs) && route.legs.length === stops.length - 1;
 
     stops.forEach((stop, index) => {
       if (index === 0) {
@@ -123,11 +137,37 @@ export class RoutingService {
       if (!previous) {
         return;
       }
-      const legKm = roundTo(
-        haversineKm(toPoint(previous), toPoint(stop)) * roadFactor(totalDistanceKm, stops),
-        2,
-      );
-      cumulativeKm = roundTo(Math.min(cumulativeKm + legKm, totalDistanceKm), 2);
+
+      const leg = hasExactLegs ? route.legs?.[index - 1] : undefined;
+      const distance = leg?.distance;
+      const duration = leg?.duration;
+      const hasExactLeg =
+        typeof distance === 'number' &&
+        Number.isFinite(distance) &&
+        distance >= 0 &&
+        typeof duration === 'number' &&
+        Number.isFinite(duration) &&
+        duration >= 0;
+
+      let legKm: number;
+      let etaMin: number;
+      if (hasExactLeg) {
+        legKm = roundTo(distance / 1000, 2);
+        cumulativeKm = roundTo(cumulativeKm + legKm, 2);
+        cumulativeDurationSec += duration;
+        etaMin = Math.round(cumulativeDurationSec / 60);
+      } else {
+        legKm = roundTo(
+          haversineKm(toPoint(previous), toPoint(stop)) * roadFactor(totalDistanceKm, stops),
+          2,
+        );
+        cumulativeKm = roundTo(Math.min(cumulativeKm + legKm, totalDistanceKm), 2);
+        etaMin =
+          expectedAvgSpeed > 0
+            ? Math.round((cumulativeKm / expectedAvgSpeed) * 60)
+            : Math.round((cumulativeKm / 30) * 60);
+      }
+
       steps.push({
         spotId: `stop-${index}`,
         name: stop.name?.trim() || `Điểm ${index + 1}`,
@@ -135,10 +175,7 @@ export class RoutingService {
         lng: stop.lng,
         distanceKm: legKm,
         cumulativeKm,
-        etaMin:
-          expectedAvgSpeed > 0
-            ? Math.round((cumulativeKm / expectedAvgSpeed) * 60)
-            : Math.round((cumulativeKm / 30) * 60),
+        etaMin,
       });
     });
 
@@ -148,6 +185,7 @@ export class RoutingService {
       totalDistanceKm,
       totalDurationMin,
       geometry,
+      ...(legGeometries ? { legGeometries } : {}),
       steps,
     };
   }
@@ -191,6 +229,43 @@ function roadFactor(totalDistanceKm: number, stops: readonly RouteStopDto[]): nu
   }
   // Scale each great-circle leg so summed legs approximate the OSRM distance.
   return Math.min(Math.max(totalDistanceKm / straight, 1), 3);
+}
+
+function extractLegGeometries(
+  legs: readonly OsrmLeg[] | undefined,
+  stops: readonly RouteStopDto[],
+): Array<Array<[number, number]>> | undefined {
+  if (!Array.isArray(legs) || legs.length !== stops.length - 1) {
+    return undefined;
+  }
+
+  return legs.map((leg, index) => {
+    const points: Array<[number, number]> = [];
+    for (const step of leg.steps ?? []) {
+      const decoded = decodeGeoJsonLine(step.geometry);
+      for (const point of decoded) {
+        const previous = points[points.length - 1];
+        if (previous && previous[0] === point[0] && previous[1] === point[1]) {
+          continue;
+        }
+        points.push(point);
+      }
+    }
+
+    if (points.length < 2) {
+      const from = stops[index];
+      const to = stops[index + 1];
+      if (!from || !to) {
+        return [];
+      }
+      return [
+        [from.lat, from.lng],
+        [to.lat, to.lng],
+      ];
+    }
+
+    return points;
+  });
 }
 
 function decodeGeoJsonLine(

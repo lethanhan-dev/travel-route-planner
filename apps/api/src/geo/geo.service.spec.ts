@@ -460,6 +460,274 @@ describe('RoutingService', () => {
     expect(plan.steps[1]?.distanceKm).toBeGreaterThan(0);
     expect(plan.geometry).toHaveLength(2);
   });
+
+  it('requests OSRM with steps=true', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 1500,
+            duration: 300,
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [108.4419, 11.9404],
+                [108.4374, 11.9428],
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    const url = String(fetchMock.mock.calls[0]?.[0] ?? '');
+    expect(url).toContain('steps=true');
+    expect(url).not.toContain('steps=false');
+  });
+
+  it('extracts exact per-leg geometries and uses exact leg distance/duration when legs are present', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 2000,
+            duration: 300,
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [108.4419, 11.9404],
+                [108.44, 11.941],
+                [108.4374, 11.9428],
+                [108.45, 11.95],
+              ],
+            },
+            legs: [
+              {
+                distance: 1200,
+                duration: 180,
+                steps: [
+                  {
+                    geometry: {
+                      type: 'LineString',
+                      coordinates: [
+                        [108.4419, 11.9404],
+                        [108.44, 11.941],
+                      ],
+                    },
+                  },
+                  {
+                    geometry: {
+                      type: 'LineString',
+                      coordinates: [
+                        [108.44, 11.941],
+                        [108.4374, 11.9428],
+                      ],
+                    },
+                  },
+                ],
+              },
+              {
+                distance: 800,
+                duration: 120,
+                steps: [
+                  {
+                    geometry: {
+                      type: 'LineString',
+                      coordinates: [
+                        [108.4374, 11.9428],
+                        [108.45, 11.95],
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+        { lat: 11.95, lng: 108.45, name: 'Hồ' },
+      ],
+    });
+
+    expect(plan.source).toBe('osrm');
+    expect(plan.legGeometries).toEqual([
+      [
+        [11.9404, 108.4419],
+        [11.941, 108.44],
+        [11.9428, 108.4374],
+      ],
+      [
+        [11.9428, 108.4374],
+        [11.95, 108.45],
+      ],
+    ]);
+    expect(plan.steps).toHaveLength(2);
+    expect(plan.steps[0]).toMatchObject({
+      distanceKm: 1.2,
+      cumulativeKm: 1.2,
+      etaMin: 3,
+    });
+    expect(plan.steps[1]).toMatchObject({
+      distanceKm: 0.8,
+      cumulativeKm: 2,
+      etaMin: 5,
+    });
+  });
+
+  it('falls back to a straight leg when a leg has empty steps but keeps other legs intact', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 2000,
+            duration: 300,
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [108.4419, 11.9404],
+                [108.4374, 11.9428],
+                [108.45, 11.95],
+              ],
+            },
+            legs: [
+              {
+                distance: 1200,
+                duration: 180,
+                steps: [],
+              },
+              {
+                distance: 800,
+                duration: 120,
+                steps: [
+                  {
+                    geometry: {
+                      type: 'LineString',
+                      coordinates: [
+                        [108.4374, 11.9428],
+                        [108.445, 11.946],
+                        [108.45, 11.95],
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+        { lat: 11.95, lng: 108.45, name: 'Hồ' },
+      ],
+    });
+
+    expect(plan.legGeometries).toEqual([
+      [
+        [11.9404, 108.4419],
+        [11.9428, 108.4374],
+      ],
+      [
+        [11.9428, 108.4374],
+        [11.946, 108.445],
+        [11.95, 108.45],
+      ],
+    ]);
+    expect(plan.steps[0]).toMatchObject({ distanceKm: 1.2, cumulativeKm: 1.2, etaMin: 3 });
+    expect(plan.steps[1]).toMatchObject({ distanceKm: 0.8, cumulativeKm: 2, etaMin: 5 });
+  });
+
+  it('keeps legGeometries undefined and uses fallback distance when legs are absent or mismatched', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 'Ok',
+          routes: [
+            {
+              distance: 1500,
+              duration: 300,
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [108.4419, 11.9404],
+                  [108.4374, 11.9428],
+                ],
+              },
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 'Ok',
+          routes: [
+            {
+              distance: 1500,
+              duration: 300,
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [108.4419, 11.9404],
+                  [108.4374, 11.9428],
+                ],
+              },
+              legs: [{ distance: 1500, duration: 300, steps: [] }],
+            },
+          ],
+        }),
+      );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const withoutLegs = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+    const mismatchedLegs = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+        { lat: 11.95, lng: 108.45, name: 'Hồ' },
+      ],
+    });
+
+    expect(withoutLegs.legGeometries).toBeUndefined();
+    expect(withoutLegs.steps[0]?.distanceKm).toBeGreaterThan(0);
+    expect(withoutLegs.steps[0]?.etaMin).toBeGreaterThan(0);
+
+    expect(mismatchedLegs.legGeometries).toBeUndefined();
+    expect(mismatchedLegs.steps[0]?.distanceKm).toBeGreaterThan(0);
+    expect(mismatchedLegs.steps[1]?.distanceKm).toBeGreaterThan(0);
+  });
 });
 
 describe('PoiService', () => {

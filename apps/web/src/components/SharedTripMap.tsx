@@ -22,6 +22,7 @@ import type {
 import { baseTone, styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
+import { buildClusterLegSegments, resolveSpotRouteFocus } from '../lib/routeSegments';
 import { Segmented } from './common';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 
@@ -68,11 +69,11 @@ function buildBaseIcon(): L.DivIcon {
   });
 }
 
-function buildSpotIcon(order: number, color: string): L.DivIcon {
+function buildSpotIcon(order: number, color: string, selected: boolean): L.DivIcon {
   return L.divIcon({
     className: 'map-pin',
     html:
-      `<div class="map-pin__spot" style="background:${escapeHtml(color)}">` +
+      `<div class="map-pin__spot${selected ? ' map-pin__spot--selected' : ''}" style="background:${escapeHtml(color)}">` +
       `${escapeHtml(String(order))}</div>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
@@ -82,13 +83,13 @@ function buildSpotIcon(order: number, color: string): L.DivIcon {
 
 /** Shared read-only marker icon cache keyed by order + cluster colour. */
 const spotIconCache = new Map<string, L.DivIcon>();
-function getCachedSpotIcon(order: number, color: string): L.DivIcon {
-  const key = `${order}|${color}`;
+function getCachedSpotIcon(order: number, color: string, selected: boolean): L.DivIcon {
+  const key = `${order}|${color}|${selected ? '1' : '0'}`;
   const existing = spotIconCache.get(key);
   if (existing) {
     return existing;
   }
-  const created = buildSpotIcon(order, color);
+  const created = buildSpotIcon(order, color, selected);
   spotIconCache.set(key, created);
   return created;
 }
@@ -154,6 +155,11 @@ interface SharedMapViewportProps {
   focusClusterPoints: L.LatLngTuple[];
   mobileBottomInset: boolean;
   mobileSheetOpen: boolean;
+  focusSpotLat: number | null;
+  focusSpotLng: number | null;
+  focusSpotSeq: number;
+  focusedSpotId: string | null;
+  getMarker: (spotId: string) => L.Marker | null;
 }
 
 function SharedMapViewport({
@@ -163,6 +169,11 @@ function SharedMapViewport({
   focusClusterPoints,
   mobileBottomInset,
   mobileSheetOpen,
+  focusSpotLat,
+  focusSpotLng,
+  focusSpotSeq,
+  focusedSpotId,
+  getMarker,
 }: SharedMapViewportProps): null {
   const map = useMap();
   const fitPointsRef = useRef(fitPoints);
@@ -173,6 +184,8 @@ function SharedMapViewport({
   mobileBottomInsetRef.current = mobileBottomInset;
   const mobileSheetOpenRef = useRef(mobileSheetOpen);
   mobileSheetOpenRef.current = mobileSheetOpen;
+  const getMarkerRef = useRef(getMarker);
+  getMarkerRef.current = getMarker;
   const lastFitSignatureRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -193,6 +206,34 @@ function SharedMapViewport({
   }, [fitSignature, map]);
 
   useEffect(() => {
+    if (focusSpotLat === null || focusSpotLng === null) {
+      return;
+    }
+    map.stop();
+    map.flyTo([focusSpotLat, focusSpotLng], Math.max(map.getZoom(), 16), {
+      duration: 0.45,
+    });
+    if (!focusedSpotId) {
+      return;
+    }
+    let opened = false;
+    const openMarkerPopup = (): void => {
+      if (opened) {
+        return;
+      }
+      opened = true;
+      getMarkerRef.current(focusedSpotId)?.openPopup();
+    };
+    map.once('moveend', openMarkerPopup);
+    const fallbackTimer = window.setTimeout(openMarkerPopup, 520);
+    return () => {
+      map.off('moveend', openMarkerPopup);
+      window.clearTimeout(fallbackTimer);
+    };
+    // `focusSpotSeq` lets a repeated request for the same target re-run the fly.
+  }, [focusSpotLat, focusSpotLng, focusSpotSeq, focusedSpotId, map]);
+
+  useEffect(() => {
     if (!focusCluster) {
       return;
     }
@@ -210,6 +251,7 @@ function SharedMapViewport({
       mobileSheetOpenRef.current,
     );
     map.stop();
+    map.closePopup();
     map.flyToBounds(bounds, {
       paddingTopLeft: padding.paddingTopLeft,
       paddingBottomRight: padding.paddingBottomRight,
@@ -240,6 +282,10 @@ export interface SharedTripMapProps {
   scheduleOfCluster: (clusterKey: string) => ClusterScheduleContext;
   mobileLayout?: boolean;
   mobileSheetOpen?: boolean;
+  selectedSpotId?: string | null;
+  focusSpot?: { spotId: string; seq: number } | null;
+  onSelectSpot?: (spotId: string, clusterKey: string) => void;
+  onClearSpotIfSelected?: (spotId: string) => void;
 }
 
 export function SharedTripMap({
@@ -260,9 +306,14 @@ export function SharedTripMap({
   scheduleOfCluster,
   mobileLayout = false,
   mobileSheetOpen = false,
+  selectedSpotId = null,
+  focusSpot = null,
+  onSelectSpot,
+  onClearSpotIfSelected,
 }: SharedTripMapProps): React.JSX.Element {
   const { t } = useTranslation();
   const mapRef = useRef<L.Map | null>(null);
+  const markerRefs = useRef(new Map<string, L.Marker | null>());
   const baseIcon = useMemo(() => buildBaseIcon(), []);
   const popupBottomInset: [number, number] = mobileLayout ? [16, 190] : [16, 24];
 
@@ -273,6 +324,33 @@ export function SharedTripMap({
     }
     return map;
   }, [allClusters, orderedSpots]);
+
+  const spotFocus = useMemo(
+    () => resolveSpotRouteFocus(selectedSpotId, clusters, orderedByCluster, base),
+    [selectedSpotId, clusters, orderedByCluster, base],
+  );
+
+  const getMarker = useCallback((spotId: string): L.Marker | null => {
+    return markerRefs.current.get(spotId) ?? null;
+  }, []);
+
+  useEffect(() => {
+    if (selectedSpotId === null) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+      mapRef.current?.closePopup();
+      onClearSpotIfSelected?.(selectedSpotId);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedSpotId, onClearSpotIfSelected]);
 
   const visibleSpotSignature = useMemo(() => {
     const ids = new Set<string>();
@@ -321,23 +399,93 @@ export function SharedTripMap({
     );
   }, [focusCluster, clusters, allClusters, orderedByCluster, orderedSpots]);
 
+  const focusSpotTarget = useMemo(() => {
+    if (!focusSpot) {
+      return null;
+    }
+    const spot = spotById.get(focusSpot.spotId);
+    if (!spot) {
+      return null;
+    }
+    return { lat: spot.lat, lng: spot.lng, spotId: spot.id, seq: focusSpot.seq };
+  }, [focusSpot, spotById]);
+
   const polylines = useMemo(() => {
     if (routeMode === 'osrm' && routesLoading) {
-      return [];
+      return {
+        background: [] as Array<{
+          key: string;
+          clusterKey: string;
+          positions: L.LatLngTuple[];
+          color: string;
+          isRoad: boolean;
+        }>,
+        highlighted: null as {
+          key: string;
+          clusterKey: string;
+          positions: L.LatLngTuple[];
+          color: string;
+          isRoad: boolean;
+        } | null,
+      };
     }
-    return clusters
-      .map((cluster) => {
-        const style = styleForClusterKey(cluster.key, allClusters);
-        const route = routes[cluster.key] ?? null;
-        const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
-        return {
-          cluster,
-          style,
-          route,
-          positions: buildPolylinePositions(route, base, ordered),
-        };
-      })
-      .filter((entry) => entry.positions.length >= 2);
+
+    const background: Array<{
+      key: string;
+      clusterKey: string;
+      positions: L.LatLngTuple[];
+      color: string;
+      isRoad: boolean;
+    }> = [];
+    let highlighted: {
+      key: string;
+      clusterKey: string;
+      positions: L.LatLngTuple[];
+      color: string;
+      isRoad: boolean;
+    } | null = null;
+
+    for (const cluster of clusters) {
+      const style = styleForClusterKey(cluster.key, allClusters);
+      const route = routes[cluster.key] ?? null;
+      const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
+      const isRoad = routeMode === 'osrm' && route?.source === 'osrm';
+      const segments = buildClusterLegSegments(route, base, ordered);
+
+      if (segments !== null) {
+        for (const seg of segments) {
+          const isHighlighted =
+            spotFocus !== null &&
+            spotFocus.clusterKey === cluster.key &&
+            spotFocus.highlightedLegIndex === seg.legIndex;
+          const entry = {
+            key: `route-${cluster.key}-leg-${seg.legIndex}`,
+            clusterKey: cluster.key,
+            positions: seg.positions,
+            color: style.color,
+            isRoad,
+          };
+          if (isHighlighted) {
+            highlighted = entry;
+          } else {
+            background.push(entry);
+          }
+        }
+      } else {
+        const positions = buildPolylinePositions(route, base, ordered);
+        if (positions.length >= 2) {
+          background.push({
+            key: `route-${cluster.key}`,
+            clusterKey: cluster.key,
+            positions,
+            color: style.color,
+            isRoad,
+          });
+        }
+      }
+    }
+
+    return { background, highlighted };
   }, [
     clusters,
     allClusters,
@@ -347,16 +495,20 @@ export function SharedTripMap({
     base,
     routeMode,
     routesLoading,
+    spotFocus,
   ]);
 
   const dimmed = useCallback(
-    (clusterKey: string): boolean =>
-      highlightedClusterKey !== null && highlightedClusterKey !== clusterKey,
-    [highlightedClusterKey],
+    (clusterKey: string): boolean => {
+      const effectiveHighlightedClusterKey = spotFocus?.clusterKey ?? highlightedClusterKey;
+      return effectiveHighlightedClusterKey !== null && effectiveHighlightedClusterKey !== clusterKey;
+    },
+    [spotFocus, highlightedClusterKey],
   );
 
   const fitAll = useCallback(() => {
     const map = mapRef.current;
+    map?.closePopup();
     if (map && fitPoints.length > 0) {
       map.stop();
       if (fitPoints.length === 1) {
@@ -391,29 +543,68 @@ export function SharedTripMap({
           focusClusterPoints={focusClusterCoords}
           mobileBottomInset={mobileLayout}
           mobileSheetOpen={mobileSheetOpen}
+          focusSpotLat={focusSpotTarget?.lat ?? null}
+          focusSpotLng={focusSpotTarget?.lng ?? null}
+          focusSpotSeq={focusSpotTarget?.seq ?? 0}
+          focusedSpotId={focusSpotTarget?.spotId ?? null}
+          getMarker={getMarker}
         />
 
-        {polylines.map(({ cluster, style, route, positions }) => {
-          const faded = dimmed(cluster.key);
-          const isRoad = routeMode === 'osrm' && route?.source === 'osrm';
+        {polylines.background.map((entry) => {
+          const fadedBySpot = spotFocus !== null;
+          const fadedByCluster = !fadedBySpot && dimmed(entry.clusterKey);
           return (
             <Polyline
-              key={`shared-route-${cluster.key}`}
-              positions={positions}
+              key={entry.key}
+              positions={entry.positions}
               pathOptions={{
-                color: style.color,
-                weight: isRoad ? 5 : 4,
-                opacity: faded ? 0.24 : isRoad ? 0.92 : 0.72,
-                dashArray: isRoad ? undefined : STRAIGHT_DASH,
+                color: entry.color,
+                weight: fadedBySpot ? (entry.isRoad ? 3.5 : 3) : entry.isRoad ? 5 : 4,
+                opacity: fadedBySpot ? 0.16 : fadedByCluster ? 0.24 : entry.isRoad ? 0.92 : 0.72,
+                dashArray: entry.isRoad ? undefined : STRAIGHT_DASH,
                 lineCap: 'round',
                 lineJoin: 'round',
               }}
             />
           );
         })}
+        {polylines.highlighted ? (
+          <>
+            <Polyline
+              key={`${polylines.highlighted.key}-casing`}
+              positions={polylines.highlighted.positions}
+              interactive={false}
+              pathOptions={{
+                color: '#ffffff',
+                weight: polylines.highlighted.isRoad ? 9 : 8,
+                opacity: 0.9,
+                dashArray: polylines.highlighted.isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+            <Polyline
+              key={polylines.highlighted.key}
+              positions={polylines.highlighted.positions}
+              pathOptions={{
+                color: polylines.highlighted.color,
+                weight: polylines.highlighted.isRoad ? 6 : 5,
+                opacity: 1,
+                dashArray: polylines.highlighted.isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          </>
+        ) : null}
 
         {base ? (
-          <Marker position={[base.lat, base.lng]} icon={baseIcon} zIndexOffset={250}>
+          <Marker
+            position={[base.lat, base.lng]}
+            icon={baseIcon}
+            opacity={spotFocus ? (spotFocus.highlightBase ? 1 : 0.35) : 1}
+            zIndexOffset={spotFocus?.highlightBase ? 420 : 250}
+          >
             <Tooltip direction="top" offset={[0, -14]} opacity={1} className="map-tooltip">
               {baseName ?? t('common.base')}
             </Tooltip>
@@ -448,14 +639,31 @@ export function SharedTripMap({
           const schedule = scheduleOfCluster(cluster.key);
           const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
           const faded = dimmed(cluster.key);
-          return ordered.map((spot, index) => (
+          return ordered.map((spot, index) => {
+            const isSelected = spotFocus?.spotId === spot.id;
+            const isVivid = spotFocus !== null ? spotFocus.vividSpotIds.has(spot.id) : !faded;
+            return (
             <Marker
               key={`shared-spot-${cluster.key}-${spot.id}`}
               position={[spot.lat, spot.lng]}
-              icon={getCachedSpotIcon(index + 1, style.color)}
-              zIndexOffset={faded ? 0 : 300 + index}
-              opacity={faded ? 0.4 : 1}
-              eventHandlers={{ click: () => onSelectCluster(cluster.key) }}
+              icon={getCachedSpotIcon(index + 1, style.color, isSelected)}
+              zIndexOffset={isSelected ? 520 : spotFocus !== null ? (isVivid ? 440 : 0) : faded ? 0 : 300 + index}
+              opacity={spotFocus !== null ? (isVivid ? 1 : 0.32) : faded ? 0.4 : 1}
+              ref={(instance) => {
+                markerRefs.current.set(spot.id, instance);
+              }}
+              eventHandlers={{
+                click: () => {
+                  if (onSelectSpot) {
+                    onSelectSpot(spot.id, cluster.key);
+                  } else {
+                    onSelectCluster(cluster.key);
+                  }
+                },
+                popupclose: () => {
+                  onClearSpotIfSelected?.(spot.id);
+                },
+              }}
             >
               <Popup
                 className="map-popup"
@@ -503,7 +711,8 @@ export function SharedTripMap({
                 </div>
               </Popup>
             </Marker>
-          ));
+            );
+          });
         })}
       </MapContainer>
 
