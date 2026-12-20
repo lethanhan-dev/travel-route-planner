@@ -56,5 +56,5 @@ apps/api/src/<feature>/
 2. Create DTOs (`dto/*.dto.ts`).
 3. Implement `*.service.ts` with explicit return types and `PrismaService` DI.
 4. Wire `*.controller.ts`, `JwtAuthGuard`, and `*.module.ts`.
-5. Add unit tests (`*.spec.ts`) mocking `PrismaService` / `fetch`, and E2E tests (`test/*.e2e-spec.ts`) covering auth, cross-user `404` isolation, CRUD + Da Lat seed + compute + CSV/JSON export, SSRF rejection, and OSRM fallback.
+5. Add unit tests (`*.spec.ts`) mocking `PrismaService` / `fetch`, and E2E tests (`test/*.e2e-spec.ts`) covering auth, cross-user `404` isolation, CRUD + Da Lat seed + compute + CSV/JSON export, SSRF rejection, and OSRM fallback. Note: `test/app.e2e-spec.ts` clears `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL` in `beforeEach` (Google OAuth suite) so local `.env` OAuth credentials do not break unconfigured-state E2E assertions.
 6. Verify: `pnpm --filter api typecheck`, `pnpm --filter api lint`, `pnpm --filter api test`, `pnpm --filter api build`.

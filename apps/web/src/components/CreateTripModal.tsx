@@ -21,7 +21,7 @@ import {
   useGeoLookup,
   type StagedTripSpot,
 } from './TripSpotsEditor';
-import type { PickedMapLocation } from '../App';
+import type { PickedMapLocation } from '../PlannerApp';
 
 export interface CreateTripModalProps {
   open: boolean;

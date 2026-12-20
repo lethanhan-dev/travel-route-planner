@@ -98,6 +98,7 @@ export interface PlannerSnapshot {
   routesLoading: boolean;
   categoryFilter: string;
   loading: boolean;
+  loaded: boolean;
   saving: boolean;
   error: string | null;
   toast: Toast | null;
@@ -266,6 +267,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const [routesKey, setRoutesKey] = useState('');
   const [routesLoading, setRoutesLoading] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -383,12 +385,19 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
 
   /* ---------------------------------------------------------------- loading */
 
+  const loadSeqRef = useRef(0);
+
   const loadTrips = useCallback(
     async (preferredId?: string | null) => {
+      const seq = loadSeqRef.current + 1;
+      loadSeqRef.current = seq;
       setLoading(true);
       setError(null);
       try {
         const list = await client.listTrips();
+        if (loadSeqRef.current !== seq) {
+          return;
+        }
         setTrips(list);
         setActiveTripId((current) => {
           const wanted = preferredId ?? current;
@@ -398,18 +407,27 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
           return list[0]?.id ?? null;
         });
       } catch (caught) {
+        if (loadSeqRef.current !== seq) {
+          return;
+        }
         const message = describeApiError(caught);
         setError(message);
         notify(message, 'error');
       } finally {
-        setLoading(false);
+        if (loadSeqRef.current === seq) {
+          setLoading(false);
+          setLoaded(true);
+        }
       }
     },
     [client, notify],
   );
 
   useEffect(() => {
+    setLoaded(false);
     if (status !== 'authenticated' && status !== 'guest') {
+      loadSeqRef.current += 1;
+      setLoading(false);
       setTrips([]);
       setActiveTripId(null);
       return;
@@ -1318,6 +1336,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     routesLoading: routesLoading || routesStale,
     categoryFilter,
     loading,
+    loaded,
     saving,
     error,
     toast,

@@ -24,6 +24,7 @@ import { translateMessage } from '../i18n';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
 import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
+import { navigateTo } from '../lib/routes';
 import { AccountModal } from './AccountModal';
 import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard } from './ClusterCard';
@@ -158,17 +159,40 @@ export function TripSidebar({
     <aside className="flex h-full w-[380px] shrink-0 flex-col border-r border-slate-200 bg-white">
       {/* ------------------------------------------------------------ header */}
       <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
-          <MapIcon className="h-4 w-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-bold leading-tight text-slate-900">
-            {t('common.appName')}
-          </p>
-          <p className="truncate text-[10.5px] leading-tight text-slate-400">
-            {t('sidebar.subtitle')}
-          </p>
-        </div>
+        {isGuest ? (
+          <button
+            type="button"
+            onClick={() => navigateTo('/welcome')}
+            title={t('nav.aboutApp')}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+          >
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+              <MapIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-bold leading-tight text-slate-900">
+                {t('common.appName')}
+              </span>
+              <span className="block truncate text-[10.5px] leading-tight text-slate-400">
+                {t('sidebar.subtitle')}
+              </span>
+            </span>
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+              <MapIcon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13px] font-bold leading-tight text-slate-900">
+                {t('common.appName')}
+              </span>
+              <span className="block truncate text-[10.5px] leading-tight text-slate-400">
+                {t('sidebar.subtitle')}
+              </span>
+            </span>
+          </div>
+        )}
         <LanguageSwitcher />
         {isGuest ? (
           <button

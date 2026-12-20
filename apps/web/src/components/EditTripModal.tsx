@@ -23,7 +23,7 @@ import {
   type StagedTripSpot,
 } from './TripSpotsEditor';
 import type { TripSpotsDiff } from '../hooks/useTripPlanner';
-import type { PickedMapLocation } from '../App';
+import type { PickedMapLocation } from '../PlannerApp';
 
 export interface EditTripModalProps {
   open: boolean;
