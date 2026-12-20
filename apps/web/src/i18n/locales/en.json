@@ -422,7 +422,7 @@
     "moveUpAria": "Move {{name}} up",
     "moveDownAria": "Move {{name}} down",
     "dragHandleAria": "Drag to reorder {{name}}",
-    "reorderDisabledFiltered": "Switch to 'All' to reorder spots",
+    "reorderDisabledFiltered": "Clear filters to reorder spots",
     "collapseAria": "Collapse {{name}}",
     "expandAria": "Expand {{name}}"
   },
@@ -544,7 +544,9 @@
     "addToNearestCluster": "Add to nearest cluster",
     "addToMainList": "Add to main list",
     "adding": "Adding...",
-    "categoryFilterAria": "Filter nearby places by category"
+    "categoryFilterAria": "Filter nearby places by category",
+    "filterButtonLabel": "Filter: {{label}}",
+    "clearFilterAria": "Clear nearby place filter"
   },
   "spotsList": {
     "viewModeAria": "List view mode",
@@ -558,6 +560,20 @@
     "emptyFiltered": "No spots match this filter.",
     "resetFilter": "Clear filter",
     "addSpotQuick": "Add spot"
+  },
+  "spotFilters": {
+    "pending": "To visit",
+    "visited": "Visited",
+    "openNow": "Open now",
+    "openNowAria": "Show only places open now",
+    "clearFilters": "Clear filters",
+    "clearFilterAria": "Clear all spot filters",
+    "statusFiltersAria": "Filter by spot status",
+    "categoryFiltersAria": "Filter by spot category",
+    "activeMapBadge": "Filtered: {{summary}} ({{visible}}/{{total}} spots)",
+    "activeMapBadgeCompact": "Filtered · {{visible}}/{{total}} spots",
+    "emptyTitle": "No spots match your filters",
+    "emptyHint": "Try turning off a filter or clear filters to see the whole trip."
   },
   "searchFallback": {
     "notFound": "No places match this name.",

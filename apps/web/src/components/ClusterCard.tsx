@@ -147,7 +147,7 @@ export function ClusterCard({
   const duration = formatDuration(route?.totalDurationMin ?? null);
   const compact = variant === 'mobile';
   const dimmed = highlightedClusterKey !== null && highlightedClusterKey !== cluster.key;
-  const canReorder = spots.length >= 2 && planner.categoryFilter === 'all';
+  const canReorder = spots.length >= 2 && !planner.hasActiveSpotFilter;
   const isCustomOrder = planner.hasCustomOrder(cluster);
 
   const ensureFocused = (): void => {
