@@ -297,17 +297,6 @@ export function PlannerApp(): React.JSX.Element {
     setMapPickSession(null);
   }, []);
 
-  const handleQuickAddAtPoint = useCallback((point: GeoPoint) => {
-    setModal({
-      open: true,
-      mode: 'create',
-      spot: null,
-      point: { lat: point.lat, lng: point.lng },
-      name: null,
-      openingHours: null,
-    });
-  }, []);
-
   const { toast, dismissToast } = planner;
 
   useEffect(() => {
@@ -466,6 +455,13 @@ export function PlannerApp(): React.JSX.Element {
     setSelectedSpotId(null);
   }, [planner.activeTripId]);
 
+  useEffect(() => {
+    if (selectedSpotId !== null && !planner.visibleSpots.some((spot) => spot.id === selectedSpotId)) {
+      setSelectedSpotId(null);
+      setFocusSpot(null);
+    }
+  }, [planner.visibleSpots, selectedSpotId]);
+
   const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
 
   const recommendedCity =
@@ -514,7 +510,6 @@ export function PlannerApp(): React.JSX.Element {
       pickMode={mapPickMode}
       onConfirmPick={handleConfirmMapPick}
       onCancelPick={handleCancelMapPick}
-      onQuickAddAtPoint={handleQuickAddAtPoint}
       showMobileClusterToggle={!isDesktop && mobileTab === 'map'}
       mobileClusterOpen={mobileClusterOpen}
       onToggleMobileCluster={() => setMobileClusterOpen((value) => !value)}

@@ -16,11 +16,14 @@ import {
 import {
   Building2,
   Calendar,
+  Check,
+  ChevronDown,
   Compass,
   Expand,
   ExternalLink,
   Eye,
   EyeOff,
+  Filter,
   Home,
   Loader2,
   LocateFixed,
@@ -53,7 +56,7 @@ import type { TripPlanner } from '../hooks/useTripPlanner';
 import { i18n, translateMessage } from '../i18n';
 import { describeApiError } from '../lib/api';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
-import { categoryLabel } from '../lib/categories';
+import { categoryLabel, findCategoryFilter } from '../lib/categories';
 import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format';
 import { GeolocationError, requestCurrentLocation, type UserLocation } from '../lib/geolocation';
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
@@ -226,12 +229,10 @@ function MapCanvasClickHandler({
   pickMode,
   onClearFocus,
   onDraftPick,
-  onQuickAddAtPoint,
 }: {
   pickMode: 'spot' | 'base' | null;
   onClearFocus?: () => void;
   onDraftPick?: (point: GeoPoint) => void;
-  onQuickAddAtPoint?: (point: GeoPoint) => void;
 }): null {
   useMapEvents({
     click(event) {
@@ -247,17 +248,6 @@ function MapCanvasClickHandler({
         return;
       }
       onClearFocus();
-    },
-    contextmenu(event) {
-      if (pickMode || !onQuickAddAtPoint) {
-        return;
-      }
-      const target = event.originalEvent.target as HTMLElement | null;
-      if (target?.closest('.leaflet-marker-icon, .leaflet-popup, .map-pin')) {
-        return;
-      }
-      event.originalEvent.preventDefault();
-      onQuickAddAtPoint({ lat: roundTo(event.latlng.lat, 6), lng: roundTo(event.latlng.lng, 6) });
     },
   });
   return null;
@@ -521,8 +511,6 @@ export interface MapViewProps {
   onConfirmPick?: (point: GeoPoint) => void;
   /** Cancels the picker mode (e.g. via the Escape key). */
   onCancelPick?: () => void;
-  /** Right-click quick add on empty canvas when the picker is inactive. */
-  onQuickAddAtPoint?: (point: GeoPoint) => void;
   /** Optional externally-controlled user location (lifted to `App` for sample suggestions). */
   userLocation?: UserLocation | null;
   /** Reports a newly-resolved position so the shell can reuse it (sample suggestions). */
@@ -553,7 +541,6 @@ export function MapView({
   pickMode = null,
   onConfirmPick,
   onCancelPick,
-  onQuickAddAtPoint,
   userLocation: controlledUserLocation = null,
   onUserLocationChange,
   selectedSpotId = null,
@@ -579,6 +566,12 @@ export function MapView({
     spotById,
     notify,
     client,
+    spots,
+    categoryFilter,
+    visitedFilter,
+    openNowOnly,
+    hasActiveSpotFilter,
+    resetSpotFilters,
   } = planner;
   const [showBase, setShowBase] = useState(true);
   const markerRefs = useRef(new Map<string, L.Marker | null>());
@@ -676,6 +669,8 @@ export function MapView({
   const [poiError, setPoiError] = useState<string | null>(null);
   const [poiCategory, setPoiCategory] = useState('all');
   const [addingPoiId, setAddingPoiId] = useState<string | null>(null);
+  const [poiFilterOpen, setPoiFilterOpen] = useState(false);
+  const poiFilterRef = useRef<HTMLDivElement | null>(null);
 
   const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
   const popupBottomInset: [number, number] = mobileBottomInset ? [16, 190] : [16, 24];
@@ -822,6 +817,17 @@ export function MapView({
     return counts;
   }, [candidatePois]);
 
+  const visiblePoiCategories = useMemo(
+    () =>
+      POI_FILTER_CATEGORIES.filter(
+        (category) => (poiCounts[category] ?? 0) > 0 || poiCategory === category,
+      ),
+    [poiCounts, poiCategory],
+  );
+
+  const activePoiLabel = poiCategory === 'all' ? t('poi.allCategories') : categoryLabel(poiCategory);
+  const activePoiCount = poiCategory === 'all' ? candidatePois.length : (poiCounts[poiCategory] ?? 0);
+
   useEffect(() => {
     if (!exploreEnabled) {
       setPoiViewport(null);
@@ -880,6 +886,43 @@ export function MapView({
       window.clearTimeout(timer);
     };
   }, [exploreEnabled, poiViewport, client]);
+
+  useEffect(() => {
+    if (
+      !exploreEnabled ||
+      poiViewport === null ||
+      poiViewport.zoom < POI_MIN_ZOOM ||
+      candidatePois.length === 0
+    ) {
+      setPoiFilterOpen(false);
+    }
+  }, [exploreEnabled, poiViewport, candidatePois.length]);
+
+  useEffect(() => {
+    if (!poiFilterOpen) {
+      return;
+    }
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) {
+        return;
+      }
+      if (!poiFilterRef.current?.contains(target)) {
+        setPoiFilterOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setPoiFilterOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [poiFilterOpen]);
 
   const addPoi = useCallback(
     async (poi: MapPoi, manualClusterId: string | null) => {
@@ -1159,6 +1202,23 @@ export function MapView({
     [clusters],
   );
 
+  const spotFilterSummary = useMemo(() => {
+    const labels: string[] = [];
+    if (categoryFilter !== 'all') {
+      labels.push(t(findCategoryFilter(categoryFilter).labelKey));
+    }
+    if (visitedFilter === 'pending') {
+      labels.push(t('spotFilters.pending'));
+    }
+    if (visitedFilter === 'visited') {
+      labels.push(t('spotFilters.visited'));
+    }
+    if (openNowOnly) {
+      labels.push(t('spotFilters.openNow'));
+    }
+    return labels.join(' · ');
+  }, [categoryFilter, visitedFilter, openNowOnly, t]);
+
   return (
     <div
       className={`relative h-full w-full ${
@@ -1184,7 +1244,6 @@ export function MapView({
             onClearFocusCluster?.();
           }}
           onDraftPick={handleDraftPick}
-          onQuickAddAtPoint={onQuickAddAtPoint}
         />
         <MapViewport
           fitKey={fitKey}
@@ -1603,25 +1662,46 @@ export function MapView({
               <Minimize2 className="h-3.5 w-3.5" />
               <span>{t('mobile.exitFullscreen')}</span>
             </button>
-            {dayFilter !== 'all' ? (
-              <div className="pointer-events-auto absolute left-3 top-3 max-w-[calc(100%-8.5rem)]">
-                <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
-                  <Calendar className="h-3 w-3 shrink-0 text-brand-600" aria-hidden="true" />
-                  <span className="min-w-0 truncate">
-                    {t('itinerary.mapDayBadgeCompact', {
-                      label: mobileDayLabel ?? '',
-                      spots: visibleSpotCount,
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setDayFilter('all')}
-                    aria-label={t('itinerary.clearDayFilterAria')}
-                    className="-mr-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
+            {dayFilter !== 'all' || hasActiveSpotFilter ? (
+              <div className="pointer-events-auto absolute left-3 top-3 flex max-w-[calc(100%-8.5rem)] flex-col items-start gap-1.5">
+                {dayFilter !== 'all' ? (
+                  <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                    <Calendar className="h-3 w-3 shrink-0 text-brand-600" aria-hidden="true" />
+                    <span className="min-w-0 truncate">
+                      {t('itinerary.mapDayBadgeCompact', {
+                        label: mobileDayLabel ?? '',
+                        spots: visibleSpotCount,
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDayFilter('all')}
+                      aria-label={t('itinerary.clearDayFilterAria')}
+                      className="-mr-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : null}
+                {hasActiveSpotFilter ? (
+                  <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                    <Filter className="h-3 w-3 shrink-0 text-brand-600" aria-hidden="true" />
+                    <span className="min-w-0 truncate">
+                      {t('spotFilters.activeMapBadgeCompact', {
+                        visible: visibleSpots.length,
+                        total: spots.length,
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetSpotFilters}
+                      aria-label={t('spotFilters.clearFilterAria')}
+                      className="-mr-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </>
@@ -1638,29 +1718,72 @@ export function MapView({
                 <Expand className="h-4 w-4" />
               </button>
             ) : null}
-            {dayFilter !== 'all' ? (
-              <div className="hidden md:block pointer-events-auto absolute left-3 top-3 max-w-[calc(100%-18rem)]">
-                <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600"
-                    aria-hidden="true"
-                  />
+            {hasActiveSpotFilter ? (
+              <div className="pointer-events-auto absolute left-3 top-[102px] max-w-[calc(100%-1.5rem)] md:hidden">
+                <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                  <Filter className="h-3 w-3 shrink-0 text-brand-600" aria-hidden="true" />
                   <span className="min-w-0 truncate">
-                    {t('itinerary.mapDayBadge', {
-                      label: dayLabel ?? '',
-                      clusters: clusters.length,
-                      spots: visibleSpotCount,
+                    {t('spotFilters.activeMapBadgeCompact', {
+                      visible: visibleSpots.length,
+                      total: spots.length,
                     })}
                   </span>
                   <button
                     type="button"
-                    onClick={() => setDayFilter('all')}
-                    aria-label={t('itinerary.clearDayFilterAria')}
-                    className="-mr-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    onClick={resetSpotFilters}
+                    aria-label={t('spotFilters.clearFilterAria')}
+                    className="-mr-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                   >
                     <X className="h-3 w-3" />
                   </button>
                 </div>
+              </div>
+            ) : null}
+            {dayFilter !== 'all' || hasActiveSpotFilter ? (
+              <div className="hidden md:flex pointer-events-auto absolute left-3 top-3 max-w-[calc(100%-18rem)] flex-col items-start gap-1.5">
+                {dayFilter !== 'all' ? (
+                  <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand-600"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 truncate">
+                      {t('itinerary.mapDayBadge', {
+                        label: dayLabel ?? '',
+                        clusters: clusters.length,
+                        spots: visibleSpotCount,
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDayFilter('all')}
+                      aria-label={t('itinerary.clearDayFilterAria')}
+                      className="-mr-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : null}
+                {hasActiveSpotFilter ? (
+                  <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+                    <Filter className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden="true" />
+                    <span className="min-w-0 truncate">
+                      {t('spotFilters.activeMapBadge', {
+                        summary: spotFilterSummary,
+                        visible: visibleSpots.length,
+                        total: spots.length,
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetSpotFilters}
+                      aria-label={t('spotFilters.clearFilterAria')}
+                      className="-mr-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
@@ -1754,41 +1877,94 @@ export function MapView({
           poiViewport !== null &&
           poiViewport.zoom >= POI_MIN_ZOOM &&
           candidatePois.length > 0 ? (
-            <div className="max-w-[calc(100vw-24px)] overflow-x-auto no-scrollbar">
-              <div role="group" aria-label={t('poi.categoryFilterAria')} className="flex items-center gap-1">
+            <div ref={poiFilterRef} className="relative flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPoiFilterOpen((open) => !open)}
+                aria-expanded={poiFilterOpen}
+                aria-haspopup="listbox"
+                aria-label={t('poi.categoryFilterAria')}
+                className={`inline-flex h-[30px] max-w-[216px] items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold shadow-md transition ${
+                  poiCategory !== 'all'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white/95 text-slate-700 ring-1 ring-slate-900/10 hover:bg-white hover:text-slate-950'
+                }`}
+              >
+                <Filter className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('poi.filterButtonLabel', { label: activePoiLabel })}</span>
+                <span className="shrink-0 tabular-nums opacity-75">{activePoiCount}</span>
+                <ChevronDown
+                  className={`h-3 w-3 shrink-0 transition-transform ${poiFilterOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {poiCategory !== 'all' ? (
                 <button
                   type="button"
-                  onClick={() => setPoiCategory('all')}
-                  aria-pressed={poiCategory === 'all'}
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
-                    poiCategory === 'all'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white/95 text-slate-600 ring-1 ring-slate-900/10 hover:text-slate-900'
-                  }`}
+                  onClick={() => {
+                    setPoiCategory('all');
+                    setPoiFilterOpen(false);
+                  }}
+                  aria-label={t('poi.clearFilterAria')}
+                  className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white/95 text-slate-600 shadow-md ring-1 ring-slate-900/10 transition hover:bg-slate-100 hover:text-slate-900"
                 >
-                  {t('poi.allCategories')}
-                  <span className="ml-1 opacity-70">{candidatePois.length}</span>
+                  <X className="h-3.5 w-3.5" />
                 </button>
-                {POI_FILTER_CATEGORIES.map((category) => {
-                  const active = poiCategory === category;
-                  return (
-                    <button
-                      key={category}
-                      type="button"
-                      onClick={() => setPoiCategory(category)}
-                      aria-pressed={active}
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
-                        active
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-white/95 text-slate-600 ring-1 ring-slate-900/10 hover:text-slate-900'
-                      }`}
-                    >
-                      {categoryLabel(category)}
-                      <span className="ml-1 opacity-70">{poiCounts[category] ?? 0}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              ) : null}
+              {poiFilterOpen ? (
+                <div
+                  role="listbox"
+                  aria-label={t('poi.categoryFilterAria')}
+                  className="absolute right-0 top-[calc(100%+6px)] z-20 w-[228px] max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-white/95 p-1 shadow-xl ring-1 ring-slate-900/10 backdrop-blur"
+                >
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={poiCategory === 'all'}
+                    onClick={() => {
+                      setPoiCategory('all');
+                      setPoiFilterOpen(false);
+                    }}
+                    className={`flex min-h-[34px] w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold transition ${
+                      poiCategory === 'all' ? 'bg-slate-100 text-slate-900' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-slate-400" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">{t('poi.allCategories')}</span>
+                    <span className="shrink-0 tabular-nums text-[11px] text-slate-500">{candidatePois.length}</span>
+                    {poiCategory === 'all' ? <Check className="h-3.5 w-3.5 shrink-0 text-brand-600" /> : null}
+                  </button>
+                  {visiblePoiCategories.map((category) => {
+                    const active = poiCategory === category;
+                    return (
+                      <button
+                        key={category}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          setPoiCategory(category);
+                          setPoiFilterOpen(false);
+                        }}
+                        className={`flex min-h-[34px] w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold transition ${
+                          active ? 'bg-slate-100 text-slate-900' : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: POI_ACCENT[category] ?? '#64748B' }}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1 truncate">{categoryLabel(category)}</span>
+                        <span className="shrink-0 tabular-nums text-[11px] text-slate-500">
+                          {poiCounts[category] ?? 0}
+                        </span>
+                        {active ? <Check className="h-3.5 w-3.5 shrink-0 text-brand-600" /> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
           ) : null}
             </div>

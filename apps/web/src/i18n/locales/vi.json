@@ -422,7 +422,7 @@
     "moveUpAria": "Đưa {{name}} lên trên",
     "moveDownAria": "Đưa {{name}} xuống dưới",
     "dragHandleAria": "Kéo để đổi thứ tự {{name}}",
-    "reorderDisabledFiltered": "Chọn 'Tất cả' danh mục để sắp xếp thứ tự",
+    "reorderDisabledFiltered": "Xoá bộ lọc để sắp xếp thứ tự",
     "collapseAria": "Thu gọn cụm {{name}}",
     "expandAria": "Mở rộng cụm {{name}}"
   },
@@ -544,7 +544,9 @@
     "addToNearestCluster": "Thêm vào cụm gần nhất",
     "addToMainList": "Thêm vào danh sách chính",
     "adding": "Đang thêm...",
-    "categoryFilterAria": "Lọc địa điểm xung quanh theo danh mục"
+    "categoryFilterAria": "Lọc địa điểm xung quanh theo danh mục",
+    "filterButtonLabel": "Lọc: {{label}}",
+    "clearFilterAria": "Xoá lọc địa điểm quanh đây"
   },
   "spotsList": {
     "viewModeAria": "Chế độ xem danh sách",
@@ -558,6 +560,20 @@
     "emptyFiltered": "Không có điểm nào khớp bộ lọc này.",
     "resetFilter": "Xoá bộ lọc",
     "addSpotQuick": "Thêm địa điểm"
+  },
+  "spotFilters": {
+    "pending": "Chưa đi",
+    "visited": "Đã đi",
+    "openNow": "Đang mở cửa",
+    "openNowAria": "Chỉ hiện địa điểm đang mở cửa",
+    "clearFilters": "Xoá lọc",
+    "clearFilterAria": "Xoá tất cả bộ lọc điểm",
+    "statusFiltersAria": "Lọc theo trạng thái địa điểm",
+    "categoryFiltersAria": "Lọc theo danh mục địa điểm",
+    "activeMapBadge": "Đang lọc: {{summary}} ({{visible}}/{{total}} điểm)",
+    "activeMapBadgeCompact": "Đang lọc · {{visible}}/{{total}} điểm",
+    "emptyTitle": "Không có địa điểm nào khớp bộ lọc",
+    "emptyHint": "Thử tắt bớt điều kiện lọc hoặc xoá bộ lọc để xem toàn bộ chuyến đi."
   },
   "searchFallback": {
     "notFound": "Không tìm thấy địa điểm khớp tên này.",

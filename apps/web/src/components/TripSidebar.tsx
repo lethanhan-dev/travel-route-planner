@@ -23,7 +23,7 @@ import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
-import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
+import { SpotFilterBar } from './SpotFilterBar';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
@@ -55,7 +55,7 @@ export function TripSidebar({
 }: TripSidebarProps): React.JSX.Element {
   const { t } = useTranslation();
   const { user, logout, isGuest } = useAuth();
-  const { activeTrip, trips, settings, categoryFilter, clusters, spots } = planner;
+  const { activeTrip, trips, settings, clusters, spots } = planner;
   const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -124,7 +124,6 @@ export function TripSidebar({
     return () => window.removeEventListener('mousedown', onDown);
   }, [tripMenu]);
 
-  const counts = countByCategory(spots);
   const totalKm = clusters.reduce(
     (sum, cluster) => sum + (planner.routeOfCluster(cluster.key)?.totalDistanceKm ?? 0),
     0,
@@ -139,7 +138,7 @@ export function TripSidebar({
   const settingsSummary = corridor
     ? `${t('settings.corridorShort')} · ${settings.coreRadiusKm.toFixed(1)} km · ${sectorLabel}`
     : `${t('settings.dbscanShort')} · ${settings.epsKm.toFixed(1)} km`;
-  const filteredEmpty = clusters.length === 0 && spots.length > 0 && categoryFilter !== 'all';
+  const filteredEmpty = clusters.length === 0 && spots.length > 0 && planner.hasActiveSpotFilter;
   const dayFilterLabel =
     planner.dayFilter === 'all'
       ? null
@@ -150,9 +149,6 @@ export function TripSidebar({
     !filteredEmpty && planner.dayFilter !== 'all' && clusters.length === 0;
   const quickAssignTargetDay =
     typeof planner.dayFilter === 'number' ? planner.dayFilter : null;
-  const visibleFilters = CATEGORY_FILTERS.filter(
-    (filter) => filter.id === 'all' || (counts[filter.id] ?? 0) > 0 || filter.id === categoryFilter,
-  );
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -493,34 +489,19 @@ export function TripSidebar({
           onPickOnMap={handlers.onStartMapPickFromOmnibox}
         />
 
-        {spots.length > 0 || categoryFilter !== 'all' ? (
-          <div className="flex flex-wrap gap-1">
-            {visibleFilters.map((filter) => {
-              const active = filter.id === categoryFilter;
-              const count = counts[filter.id] ?? 0;
-              return (
-                <button
-                  key={filter.id}
-                  type="button"
-                  onClick={() => planner.setCategoryFilter(filter.id)}
-                  aria-pressed={active}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-                    active
-                      ? 'bg-ink-900 text-white'
-                      : count > 0
-                        ? 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-                        : 'bg-slate-50 text-slate-400'
-                  }`}
-                >
-                  {t(filter.labelKey)}
-                  <span className={`ml-1 tabular-nums ${active ? 'text-white/60' : 'text-slate-400'}`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
+        <SpotFilterBar
+          totalSpots={spots.length}
+          categoryFilter={planner.categoryFilter}
+          visitedFilter={planner.visitedFilter}
+          openNowOnly={planner.openNowOnly}
+          hasActiveFilters={planner.hasActiveSpotFilter}
+          counts={planner.spotFilterCounts}
+          onCategoryChange={planner.setCategoryFilter}
+          onVisitedChange={planner.setVisitedFilter}
+          onOpenNowChange={planner.setOpenNowOnly}
+          onReset={planner.resetSpotFilters}
+          variant="desktop"
+        />
 
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2">
           <button
@@ -630,17 +611,17 @@ export function TripSidebar({
               <MapPin className="h-4 w-4" />
             </span>
             <p className="text-[12.5px] font-semibold text-slate-700">
-              {t('sidebar.filteredEmptyTitle')}
+              {t('spotFilters.emptyTitle')}
             </p>
             <p className="text-[11px] leading-snug text-slate-400">
-              {t('sidebar.filteredEmptyHint')}
+              {t('spotFilters.emptyHint')}
             </p>
             <button
               type="button"
-              onClick={() => planner.setCategoryFilter('all')}
+              onClick={planner.resetSpotFilters}
               className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
             >
-              {t('sidebar.showAll')}
+              {t('spotFilters.clearFilters')}
             </button>
           </div>
         ) : dayFilterEmpty ? (

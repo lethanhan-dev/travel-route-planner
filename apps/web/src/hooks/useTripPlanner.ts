@@ -39,7 +39,13 @@ import {
   type UpdateTripPayload,
 } from '../lib/api';
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
-import { filterSpotsByCategory } from '../lib/categories';
+import {
+  countSpotFilterOptions,
+  filterTripSpots,
+  hasActiveSpotFilters,
+  type SpotFilterCounts,
+} from '../lib/spotFilters';
+import type { SpotVisitedFilter } from '../lib/spotList';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { GuestTripLimitError, createGuestClient } from '../lib/guestStore';
 
@@ -113,6 +119,10 @@ export interface PlannerSnapshot {
   routes: Record<string, RoutePlan>;
   routesLoading: boolean;
   categoryFilter: string;
+  visitedFilter: SpotVisitedFilter;
+  openNowOnly: boolean;
+  hasActiveSpotFilter: boolean;
+  spotFilterCounts: SpotFilterCounts;
   loading: boolean;
   loaded: boolean;
   saving: boolean;
@@ -137,7 +147,10 @@ export interface PlannerActions {
   setSettings: (patch: Partial<PlannerSettings>) => void;
   setRouteMode: (mode: RouteMode) => void;
   setCategoryFilter: (id: string) => void;
+  setVisitedFilter: (filter: SpotVisitedFilter) => void;
+  setOpenNowOnly: (openNow: boolean) => void;
   setDayFilter: (filter: DayFilter) => void;
+  resetSpotFilters: () => void;
   dismissToast: () => void;
   notify: (message: string, kind?: ToastKind) => void;
   createSpot: (draft: SpotDraft) => Promise<Spot | null>;
@@ -286,6 +299,9 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const [settings, setSettingsState] = useState<PlannerSettings>(() => settingsFromTrip(null));
   const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [visitedFilter, setVisitedFilter] = useState<SpotVisitedFilter>('all');
+  const [openNowOnly, setOpenNowOnly] = useState(false);
+  const [openNowTick, setOpenNowTick] = useState(() => Date.now());
   const [dayFilter, setDayFilter] = useState<DayFilter>('all');
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesKey, setRoutesKey] = useState('');
@@ -333,8 +349,20 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   }, [activeTripId]);
 
   useEffect(() => {
+    setCategoryFilter('all');
+    setVisitedFilter('all');
+    setOpenNowOnly(false);
     setDayFilter('all');
   }, [activeTripId]);
+
+  useEffect(() => {
+    if (!openNowOnly) {
+      return;
+    }
+    setOpenNowTick(Date.now());
+    const timer = window.setInterval(() => setOpenNowTick(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [openNowOnly]);
 
   const notify = useCallback((message: string, kind: ToastKind = 'info') => {
     toastIdRef.current += 1;
@@ -342,6 +370,12 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   }, []);
 
   const dismissToast = useCallback(() => setToast(null), []);
+
+  const resetSpotFilters = useCallback(() => {
+    setCategoryFilter('all');
+    setVisitedFilter('all');
+    setOpenNowOnly(false);
+  }, []);
 
   const activeTrip = useMemo(
     () => trips.find((trip) => trip.id === activeTripId) ?? null,
@@ -367,10 +401,17 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     [customOrderByKey],
   );
 
-  const visibleSpots = useMemo(
-    () => filterSpotsByCategory(spots, categoryFilter),
-    [spots, categoryFilter],
+  const spotFilters = useMemo(
+    () => ({ category: categoryFilter, visited: visitedFilter, openNowOnly }),
+    [categoryFilter, visitedFilter, openNowOnly],
   );
+  const hasActiveSpotFilter = hasActiveSpotFilters(spotFilters);
+  const filterNow = useMemo(() => new Date(openNowTick), [openNowTick]);
+  const visibleSpots = useMemo(
+    () => filterTripSpots(spots, spotFilters, filterNow),
+    [spots, spotFilters, filterNow],
+  );
+  const spotFilterCounts = useMemo(() => countSpotFilterOptions(spots, filterNow), [spots, filterNow]);
 
   const allClusters = useMemo(
     () => clusterSpots(visibleSpots, base, settings, clusterMeta),
@@ -1650,6 +1691,10 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     routes,
     routesLoading: routesLoading || routesStale,
     categoryFilter,
+    visitedFilter,
+    openNowOnly,
+    hasActiveSpotFilter,
+    spotFilterCounts,
     loading,
     loaded,
     saving,
@@ -1671,7 +1716,10 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     setSettings,
     setRouteMode,
     setCategoryFilter,
+    setVisitedFilter,
+    setOpenNowOnly,
     setDayFilter,
+    resetSpotFilters,
     dismissToast,
     notify,
     createSpot,

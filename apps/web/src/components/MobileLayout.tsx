@@ -40,7 +40,7 @@ import {
 } from '../hooks/usePointerReorder';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
-import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
+import { SpotFilterBar } from './SpotFilterBar';
 import {
   formatClockTime,
   formatDuration,
@@ -103,7 +103,7 @@ export function MobileLayout({
 }: MobileLayoutProps): React.JSX.Element {
   const { t } = useTranslation();
   const { user, logout, isGuest } = useAuth();
-  const { activeTrip, trips, clusters, spots, settings, categoryFilter } = planner;
+  const { activeTrip, trips, clusters, spots, settings } = planner;
   const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
   const [tripMenuOpen, setTripMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -115,8 +115,6 @@ export function MobileLayout({
   const baseTouchedRef = useRef(false);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
-
-  const counts = countByCategory(spots);
 
   const totalKm = clusters.reduce(
     (sum, cluster) => sum + (planner.routeOfCluster(cluster.key)?.totalDistanceKm ?? 0),
@@ -173,7 +171,7 @@ export function MobileLayout({
   const settingsSummary = corridor
     ? `${t('settings.corridorShort')} · ${settings.coreRadiusKm.toFixed(1)} km · ${sectorLabel}`
     : `${t('settings.dbscanShort')} · ${settings.epsKm.toFixed(1)} km`;
-  const filteredEmpty = clusters.length === 0 && spots.length > 0 && categoryFilter !== 'all';
+  const filteredEmpty = clusters.length === 0 && spots.length > 0 && planner.hasActiveSpotFilter;
   const dayFilterLabel =
     planner.dayFilter === 'all'
       ? null
@@ -185,9 +183,6 @@ export function MobileLayout({
   const quickAssignTargetDay =
     typeof planner.dayFilter === 'number' ? planner.dayFilter : null;
   const isFullscreenMap = activeTab === 'map' && mapFullscreen;
-  const visibleFilters = CATEGORY_FILTERS.filter(
-    (filter) => filter.id === 'all' || (counts[filter.id] ?? 0) > 0 || filter.id === categoryFilter,
-  );
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -715,34 +710,20 @@ export function MobileLayout({
             />
           </div>
 
-          {spots.length > 0 || categoryFilter !== 'all' ? (
-            <div className="mb-2.5 flex items-center gap-1 overflow-x-auto pb-0.5 thin-scrollbar">
-              {visibleFilters.map((filter) => {
-                const active = filter.id === categoryFilter;
-                const count = counts[filter.id] ?? 0;
-                return (
-                  <button
-                    key={filter.id}
-                    type="button"
-                    onClick={() => planner.setCategoryFilter(filter.id)}
-                    aria-pressed={active}
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-                      active
-                        ? 'bg-ink-900 text-white'
-                        : count > 0
-                          ? 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-                          : 'bg-slate-50 text-slate-400'
-                    }`}
-                  >
-                    {t(filter.labelKey)}
-                    <span className={`ml-1 tabular-nums ${active ? 'text-white/60' : 'text-slate-400'}`}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
+          <SpotFilterBar
+            totalSpots={spots.length}
+            categoryFilter={planner.categoryFilter}
+            visitedFilter={planner.visitedFilter}
+            openNowOnly={planner.openNowOnly}
+            hasActiveFilters={planner.hasActiveSpotFilter}
+            counts={planner.spotFilterCounts}
+            onCategoryChange={planner.setCategoryFilter}
+            onVisitedChange={planner.setVisitedFilter}
+            onOpenNowChange={planner.setOpenNowOnly}
+            onReset={planner.resetSpotFilters}
+            variant="mobile"
+            className="mb-2.5"
+          />
 
           <DayFilterBar
             tripDays={planner.tripDays}
@@ -763,17 +744,17 @@ export function MobileLayout({
                 <MapPin className="h-4 w-4" />
               </span>
               <p className="text-[12.5px] font-semibold text-slate-700">
-                {t('sidebar.filteredEmptyTitle')}
+                {t('spotFilters.emptyTitle')}
               </p>
               <p className="text-[11px] leading-snug text-slate-400">
-                {t('sidebar.filteredEmptyHint')}
+                {t('spotFilters.emptyHint')}
               </p>
               <button
                 type="button"
-                onClick={() => planner.setCategoryFilter('all')}
+                onClick={planner.resetSpotFilters}
                 className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
               >
-                {t('sidebar.showAll')}
+                {t('spotFilters.clearFilters')}
               </button>
             </div>
           ) : dayFilterEmpty ? (
@@ -959,7 +940,7 @@ function ClusterSheet({
   const counter = visitedCounter(spots);
   const maps = planner.googleMapsFor(cluster);
 
-  const canReorder = spots.length >= 2 && planner.categoryFilter === 'all';
+  const canReorder = spots.length >= 2 && !planner.hasActiveSpotFilter;
   const isCustomOrder = planner.hasCustomOrder(cluster);
 
   useEffect(() => {

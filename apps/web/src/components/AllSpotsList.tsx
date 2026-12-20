@@ -5,7 +5,7 @@ import type { Cluster, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { categoryColor, styleForClusterKey, withAlpha } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
-import { filterMasterSpots, type SpotVisitedFilter } from '../lib/spotList';
+import { filterMasterSpots } from '../lib/spotList';
 import { SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 
@@ -16,18 +16,9 @@ export interface AllSpotsListProps {
   onFocusSpot: (spotId: string) => void;
 }
 
-const STATUS_OPTIONS: readonly {
-  value: SpotVisitedFilter;
-  labelKey: 'spotsList.statusAll' | 'spotsList.statusPending' | 'spotsList.statusVisited';
-}[] = [
-  { value: 'all', labelKey: 'spotsList.statusAll' },
-  { value: 'pending', labelKey: 'spotsList.statusPending' },
-  { value: 'visited', labelKey: 'spotsList.statusVisited' },
-];
-
 /**
- * Flat master list of every visible spot (respecting the top category filter),
- * with a compact search box, visited-status pills, and per-spot cluster badges.
+ * Flat master list of every visible spot (respecting global filters),
+ * with a compact search box and per-spot cluster badges.
  */
 export function AllSpotsList({
   planner,
@@ -37,7 +28,6 @@ export function AllSpotsList({
 }: AllSpotsListProps): React.JSX.Element {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<SpotVisitedFilter>('all');
   const [menuAnchor, setMenuAnchor] = useState<SpotMenuAnchor | null>(null);
   const [menuSpot, setMenuSpot] = useState<Spot | null>(null);
 
@@ -60,23 +50,20 @@ export function AllSpotsList({
     () => baseSpots.filter((spot) => spot.visited === true).length,
     [baseSpots],
   );
-  const pendingCount = baseSpots.length - visitedCount;
 
   const filteredSpots = useMemo(
-    () => filterMasterSpots(baseSpots, { query: searchQuery, status: statusFilter }),
-    [baseSpots, searchQuery, statusFilter],
+    () => filterMasterSpots(baseSpots, { query: searchQuery, status: 'all' }),
+    [baseSpots, searchQuery],
   );
 
   useEffect(() => {
     setSearchQuery('');
-    setStatusFilter('all');
     setMenuAnchor(null);
     setMenuSpot(null);
   }, [planner.activeTripId]);
 
   const resetFilter = (): void => {
     setSearchQuery('');
-    setStatusFilter('all');
   };
 
   const openMenu = (event: React.MouseEvent<HTMLButtonElement>, spot: Spot): void => {
@@ -119,45 +106,9 @@ export function AllSpotsList({
             </button>
           ) : null}
         </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5 thin-scrollbar">
-            {STATUS_OPTIONS.map((option) => {
-              const active = option.value === statusFilter;
-              const count =
-                option.value === 'pending'
-                  ? pendingCount
-                  : option.value === 'visited'
-                    ? visitedCount
-                    : null;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setStatusFilter(option.value)}
-                  aria-pressed={active}
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-                    active
-                      ? 'bg-ink-900 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-                  }`}
-                >
-                  {t(option.labelKey)}
-                  {count !== null ? (
-                    <span
-                      className={`ml-1 tabular-nums ${active ? 'text-white/60' : 'text-slate-400'}`}
-                    >
-                      {count}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-          <p className="shrink-0 text-[11px] font-medium tabular-nums text-slate-500">
-            {t('spotsList.progress', { done: visitedCount, total: baseSpots.length })}
-          </p>
-        </div>
+        <p className="px-0.5 text-[11px] font-medium tabular-nums text-slate-500">
+          {t('spotsList.progress', { done: visitedCount, total: baseSpots.length })}
+        </p>
       </div>
 
       {filteredSpots.length === 0 ? (
