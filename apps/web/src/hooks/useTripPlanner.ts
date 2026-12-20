@@ -25,6 +25,7 @@ import {
   type Spot,
   type Trip,
   type TripDaysSummary,
+  type TripShareStatus,
 } from '@travel-planner/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
@@ -125,10 +126,11 @@ export interface PlannerSnapshot {
 
 export interface PlannerActions {
   client: ApiClient;
-  reload: () => Promise<void>;
+  reload: (preferredTripId?: string | null) => Promise<void>;
   selectTrip: (tripId: string) => void;
   createTrip: (payload: CreateTripPayload) => Promise<Trip>;
   updateTrip: (tripId: string, payload: UpdateTripPayload, spotDiff?: TripSpotsDiff) => Promise<Trip>;
+  updateTripShare: (enabled: boolean, regenerate?: boolean) => Promise<TripShareStatus | null>;
   deleteTrip: (tripId: string) => Promise<void>;
   seedDalat: () => Promise<void>;
   seedTemplate: (templateId: SampleTripTemplateId) => Promise<void>;
@@ -1471,6 +1473,33 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     [client, notify],
   );
 
+  /** Toggles or regenerates the public share link; rethrows so the modal renders inline errors. */
+  const updateTripShare = useCallback(
+    async (enabled: boolean, regenerate?: boolean): Promise<TripShareStatus | null> => {
+      if (!activeTrip) {
+        return null;
+      }
+      const tripId = activeTrip.id;
+      const status = await client.updateTripShare(tripId, { enabled, regenerate });
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === tripId
+            ? { ...trip, shareToken: status.shareToken, sharedAt: status.sharedAt }
+            : trip,
+        ),
+      );
+      if (!enabled) {
+        notify(i18n.t('share.disabledToast'), 'info');
+      } else if (regenerate) {
+        notify(i18n.t('share.regeneratedToast'), 'success');
+      } else {
+        notify(i18n.t('share.enabledToast'), 'success');
+      }
+      return status;
+    },
+    [activeTrip, client, notify],
+  );
+
   const hasManualClusters = useMemo(
     () => spots.some((spot) => (spot.manualClusterId ?? '').trim().length > 0),
     [spots],
@@ -1631,10 +1660,11 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     hasManualClusters,
     lastMutatedSpot,
     client,
-    reload: () => loadTrips(activeTripId),
+    reload: (preferredTripId?: string | null) => loadTrips(preferredTripId ?? activeTripId),
     selectTrip,
     createTrip,
     updateTrip,
+    updateTripShare,
     deleteTrip,
     seedDalat,
     seedTemplate,

@@ -6,6 +6,7 @@ import { hasOAuthParams, navigateTo, shouldRedirectToApp, useAppRoute } from './
 const PlannerApp = lazy(() => import('./PlannerApp'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const PrivacyPage = lazy(() => import('./components/PrivacyPage'));
+const SharedTripPage = lazy(() => import('./components/SharedTripPage'));
 
 const SUSPENSE_FALLBACK = (
   <div className="flex h-full items-center justify-center bg-slate-50 text-slate-600">
@@ -26,6 +27,14 @@ export function App(): React.JSX.Element {
       navigateTo('/app', true);
     }
   }, [route, status]);
+
+  if (route === 'shared') {
+    return (
+      <Suspense fallback={SUSPENSE_FALLBACK}>
+        <SharedTripPage />
+      </Suspense>
+    );
+  }
 
   if (route === 'root' && initialOAuthRef.current) {
     return (

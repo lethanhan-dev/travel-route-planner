@@ -14,7 +14,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ExportFormat, type Trip } from '@travel-planner/shared';
+import { ExportFormat, type Trip, type TripShareStatus } from '@travel-planner/shared';
 import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { CurrentUser, JwtAuthGuard } from '../auth/jwt-auth.guard.js';
@@ -24,6 +24,7 @@ import {
   SeedDalatDto,
   TripSettingsDto,
   UpdateTripDto,
+  UpdateTripShareDto,
 } from './dto/trip.dto.js';
 import { TripsService } from './trips.service.js';
 
@@ -94,6 +95,16 @@ export class TripsController {
     @Body() dto: TripSettingsDto,
   ): Promise<Trip> {
     return this.tripsService.updateSettings(user, id, dto);
+  }
+
+  @Post(':id/share')
+  @HttpCode(HttpStatus.OK)
+  updateShare(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTripShareDto,
+  ): Promise<TripShareStatus> {
+    return this.tripsService.updateShare(user, id, dto);
   }
 
   @Delete(':id')

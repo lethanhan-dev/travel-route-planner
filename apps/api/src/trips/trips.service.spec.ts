@@ -22,6 +22,8 @@ function sampleTrip(overrides?: Record<string, unknown>) {
     sectorDeg: 30,
     coreRadiusKm: 1.5,
     algorithm: 'dbscan',
+    shareToken: null,
+    sharedAt: null,
     spots: [
       {
         id: 'spot-1',
@@ -45,6 +47,46 @@ function sampleTrip(overrides?: Record<string, unknown>) {
   };
 }
 
+function sharedTripRecord(overrides?: Record<string, unknown>) {
+  return {
+    ...sampleTrip(),
+    shareToken: 'ValidToken_12345',
+    sharedAt: new Date('2026-01-02T00:00:00.000Z'),
+    spots: [
+      {
+        id: 'spot-1',
+        tripId: 'trip-1',
+        name: 'Chợ Đà Lạt',
+        lat: 11.9428,
+        lng: 108.4374,
+        category: 'shopping',
+        notes: 'Ăn sáng',
+        openingHours: '06:00 – 22:00',
+        visited: true,
+        sortOrder: 0,
+        manualClusterId: 'trung-tam',
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ],
+    clusterMeta: [
+      {
+        id: 'meta-1',
+        tripId: 'trip-1',
+        clusterKey: 'trung-tam',
+        customName: 'Trung tâm',
+        customOrder: ['spot-1'],
+        dayNumber: 1,
+        startTime: '08:00',
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ],
+    user: { displayName: '  User A  ', email: 'a@example.com' },
+    ...overrides,
+  };
+}
+
 function createTripsService() {
   const tx = {
     trip: {
@@ -58,6 +100,7 @@ function createTripsService() {
     trip: {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -579,5 +622,296 @@ describe('TripsService', () => {
         startTime: null,
       },
     ]);
+  });
+
+  describe('sharing', () => {
+    it('enables sharing with a 16-char base64url token', async () => {
+      const { service, prisma } = createTripsService();
+      prisma.trip.findFirst.mockResolvedValue(
+        sampleTrip({ shareToken: null, sharedAt: null }),
+      );
+
+      const status = await service.updateShare(USER, 'trip-1', { enabled: true });
+
+      expect(status.enabled).toBe(true);
+      expect(status.shareToken).toMatch(/^[A-Za-z0-9_-]{16}$/);
+      expect(status.sharedAt).toBeTruthy();
+      expect(prisma.trip.update).toHaveBeenCalledWith({
+        where: { id: 'trip-1' },
+        data: {
+          shareToken: status.shareToken,
+          sharedAt: expect.any(Date),
+        },
+      });
+    });
+
+    it('keeps the existing token on idempotent enable', async () => {
+      const { service, prisma } = createTripsService();
+      const sharedAt = new Date('2026-01-02T03:04:05.000Z');
+      prisma.trip.findFirst.mockResolvedValue(
+        sampleTrip({ shareToken: 'existingtoken123', sharedAt }),
+      );
+
+      const status = await service.updateShare(USER, 'trip-1', { enabled: true });
+
+      expect(status).toEqual({
+        enabled: true,
+        shareToken: 'existingtoken123',
+        sharedAt: sharedAt.toISOString(),
+      });
+      expect(prisma.trip.update).not.toHaveBeenCalled();
+    });
+
+    it('regenerates the token when regenerate is true', async () => {
+      const { service, prisma } = createTripsService();
+      prisma.trip.findFirst.mockResolvedValue(
+        sampleTrip({
+          shareToken: 'existingtoken123',
+          sharedAt: new Date('2026-01-02T03:04:05.000Z'),
+        }),
+      );
+
+      const status = await service.updateShare(USER, 'trip-1', {
+        enabled: true,
+        regenerate: true,
+      });
+
+      expect(status.enabled).toBe(true);
+      expect(status.shareToken).toMatch(/^[A-Za-z0-9_-]{16}$/);
+      expect(status.shareToken).not.toBe('existingtoken123');
+      expect(prisma.trip.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries once with a new token on P2002 unique constraint conflicts', async () => {
+      const { service, prisma } = createTripsService();
+      prisma.trip.findFirst.mockResolvedValue(
+        sampleTrip({ shareToken: null, sharedAt: null }),
+      );
+      prisma.trip.update
+        .mockRejectedValueOnce({ code: 'P2002' })
+        .mockResolvedValueOnce({});
+
+      const status = await service.updateShare(USER, 'trip-1', { enabled: true });
+
+      expect(status.enabled).toBe(true);
+      expect(prisma.trip.update).toHaveBeenCalledTimes(2);
+      const firstCall = prisma.trip.update.mock.calls[0]?.[0] as
+        | { data: { shareToken: string } }
+        | undefined;
+      expect(status.shareToken).not.toBe(firstCall?.data.shareToken);
+    });
+
+    it('clears shareToken and sharedAt when disabling sharing', async () => {
+      const { service, prisma } = createTripsService();
+      prisma.trip.findFirst.mockResolvedValue(
+        sampleTrip({
+          shareToken: 'existingtoken123',
+          sharedAt: new Date('2026-01-02T03:04:05.000Z'),
+        }),
+      );
+
+      const status = await service.updateShare(USER, 'trip-1', { enabled: false });
+
+      expect(status).toEqual({ enabled: false, shareToken: null, sharedAt: null });
+      expect(prisma.trip.update).toHaveBeenCalledWith({
+        where: { id: 'trip-1' },
+        data: { shareToken: null, sharedAt: null },
+      });
+    });
+
+    it('rejects sharing another user trip with 404 TRIP_NOT_FOUND', async () => {
+      const { service, prisma } = createTripsService();
+      prisma.trip.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.updateShare(USER, 'trip-other', { enabled: true }),
+      ).rejects.toThrow(MessageCode.TRIP_NOT_FOUND);
+      await expect(
+        service.updateShare(USER, 'trip-other', { enabled: true }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.trip.update).not.toHaveBeenCalled();
+    });
+
+    it('returns a sanitized shared trip for a valid token', async () => {
+      const { service, prisma } = createTripsService();
+      prisma.trip.findUnique.mockResolvedValue(sharedTripRecord());
+
+      const shared = await service.getSharedTrip('ValidToken_12345');
+
+      expect(prisma.trip.findUnique).toHaveBeenCalledWith({
+        where: { shareToken: 'ValidToken_12345' },
+        include: {
+          spots: true,
+          clusterMeta: true,
+          user: { select: { displayName: true } },
+        },
+      });
+      expect(shared.ownerDisplayName).toBe('User A');
+      expect(shared.title).toBe('Đà Lạt 2N1Đ');
+      expect(shared.shareToken).toBe('ValidToken_12345');
+      expect(shared.sharedAt).toBe('2026-01-02T00:00:00.000Z');
+      expect(shared).not.toHaveProperty('id');
+      expect(shared).not.toHaveProperty('userId');
+      expect(shared).not.toHaveProperty('email');
+      expect(shared.spots[0]).not.toHaveProperty('visited');
+      expect(shared.spots[0]).toMatchObject({ openingHours: '06:00 – 22:00' });
+      expect(JSON.stringify(shared)).not.toContain('a@example.com');
+    });
+
+    it('rejects invalid share token formats without hitting the database', async () => {
+      const { service, prisma } = createTripsService();
+
+      await expect(service.getSharedTrip('short')).rejects.toThrow(
+        MessageCode.SHARE_NOT_FOUND,
+      );
+      await expect(service.getSharedTrip('bad token!')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(prisma.trip.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('throws SHARE_NOT_FOUND when the share token is missing or revoked', async () => {
+      const { service, prisma } = createTripsService();
+
+      prisma.trip.findUnique.mockResolvedValueOnce(null);
+      await expect(service.getSharedTrip('ValidToken_12345')).rejects.toThrow(
+        MessageCode.SHARE_NOT_FOUND,
+      );
+
+      prisma.trip.findUnique.mockResolvedValueOnce(
+        sharedTripRecord({ shareToken: null }),
+      );
+      await expect(service.getSharedTrip('ValidToken_12345')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('clones a shared trip privately with remapped spots and cluster order', async () => {
+      const { service, prisma, tx } = createTripsService();
+      prisma.trip.findUnique.mockResolvedValue({
+        ...sharedTripRecord({ shareToken: 'ValidToken_12345' }),
+        spots: [
+          {
+            id: 'old-2',
+            tripId: 'trip-1',
+            name: 'Spot B',
+            lat: 11.95,
+            lng: 108.45,
+            category: 'food',
+            notes: 'n2',
+            openingHours: '24/7',
+            visited: true,
+            sortOrder: 1,
+            manualClusterId: null,
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+          {
+            id: 'old-1',
+            tripId: 'trip-1',
+            name: 'Spot A',
+            lat: 11.94,
+            lng: 108.44,
+            category: 'cafe',
+            notes: 'n1',
+            openingHours: '07:00',
+            visited: true,
+            sortOrder: 0,
+            manualClusterId: 'c1',
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+        clusterMeta: [
+          {
+            id: 'meta-1',
+            tripId: 'trip-1',
+            clusterKey: 'c1',
+            customName: 'Ngày 1',
+            customOrder: ['old-1', 'old-2', 'old-1', 'missing'],
+            dayNumber: 1,
+            startTime: '08:30',
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+      });
+      prisma.trip.findMany.mockResolvedValue([]);
+
+      const cloned = await service.cloneSharedTrip(USER, 'ValidToken_12345');
+
+      expect(cloned.id).toBe('trip-new');
+      expect(tx.trip.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: USER.id,
+          shareToken: null,
+          sharedAt: null,
+          title: 'Đà Lạt 2N1Đ',
+        }),
+      });
+      const spotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+        data: Array<{
+          id: string;
+          name: string;
+          visited: boolean;
+          openingHours: string | null;
+          manualClusterId: string | null;
+        }>;
+      };
+      expect(spotCall.data.map((spot) => spot.name)).toEqual(['Spot A', 'Spot B']);
+      expect(spotCall.data.every((spot) => spot.visited === false)).toBe(true);
+      expect(spotCall.data[0]?.id).not.toBe('old-1');
+      expect(spotCall.data[0]?.openingHours).toBe('07:00');
+      expect(spotCall.data[0]?.manualClusterId).toBe('c1');
+
+      const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+        data: Array<{
+          tripId: string;
+          clusterKey: string;
+          customName: string;
+          customOrder: string[];
+          dayNumber: number | null;
+          startTime: string | null;
+        }>;
+      };
+      expect(metaCall.data).toEqual([
+        {
+          tripId: 'trip-new',
+          clusterKey: 'c1',
+          customName: 'Ngày 1',
+          customOrder: [spotCall.data[0]!.id, spotCall.data[1]!.id],
+          dayNumber: 1,
+          startTime: '08:30',
+        },
+      ]);
+    });
+
+    it('suffixes duplicate cloned trip titles', async () => {
+      const { service, prisma, tx } = createTripsService();
+      prisma.trip.findUnique.mockResolvedValue(
+        sharedTripRecord({ shareToken: 'ValidToken_12345' }),
+      );
+      prisma.trip.findMany.mockResolvedValue([{ title: 'Đà Lạt 2N1Đ' }]);
+
+      await service.cloneSharedTrip(USER, 'ValidToken_12345');
+
+      expect(tx.trip.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ title: 'Đà Lạt 2N1Đ (2)' }),
+      });
+    });
+
+    it('rejects cloning with an invalid or missing token', async () => {
+      const { service, prisma } = createTripsService();
+
+      await expect(service.cloneSharedTrip(USER, 'bad token')).rejects.toThrow(
+        MessageCode.SHARE_NOT_FOUND,
+      );
+      expect(prisma.trip.findUnique).not.toHaveBeenCalled();
+
+      prisma.trip.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        service.cloneSharedTrip(USER, 'ValidToken_12345'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
   });
 });

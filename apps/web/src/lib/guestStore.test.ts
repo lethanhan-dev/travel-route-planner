@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ClusteringAlgorithm,
   ExportFormat,
   MessageCode,
   type SampleTripTemplateId,
+  type SharedTrip,
   type Trip,
 } from '@travel-planner/shared';
 import { type ApiClient } from './api';
@@ -12,11 +14,13 @@ import {
   GuestTripLimitError,
   clearGuestStorage,
   countDirtyGuestTrips,
+  countGuestTrips,
   createGuestClient,
   getDirtyGuestTrips,
   isGuestStorageAvailable,
   loadGuestTrips,
   migrateGuestTrips,
+  saveSharedTripAsGuest,
 } from './guestStore';
 
 function createMemoryStorage(): Storage {
@@ -66,6 +70,9 @@ function makeRemoteClient(): ApiClient {
     seedTemplate: vi.fn(),
     importTrip: vi.fn(),
     updateSettings: vi.fn(),
+    updateTripShare: vi.fn(),
+    getSharedTrip: vi.fn(),
+    cloneSharedTrip: vi.fn(),
     exportTrip: vi.fn(),
     createSpot: vi.fn(),
     updateSpot: vi.fn(),
@@ -79,6 +86,84 @@ function makeRemoteClient(): ApiClient {
     listPois: vi.fn(),
   };
   return remote as ApiClient;
+}
+
+function makeSharedTrip(overrides: Partial<SharedTrip> = {}): SharedTrip {
+  return {
+    shareToken: 'abc12345',
+    sharedAt: '2026-12-20T08:00:00.000Z',
+    ownerDisplayName: 'Chủ chuyến',
+    title: 'Chuyến chia sẻ',
+    description: 'Lịch trình miễn phí',
+    baseName: 'Khách sạn trung tâm',
+    baseLat: 11.94,
+    baseLng: 108.45,
+    startDate: '2026-12-24',
+    epsKm: 2.5,
+    sectorDeg: 120,
+    coreRadiusKm: 1.5,
+    algorithm: ClusteringAlgorithm.CORRIDOR,
+    spots: [
+      {
+        id: 'server-spot-1',
+        tripId: 'server-trip',
+        name: 'Điểm 1',
+        lat: 11.95,
+        lng: 108.46,
+        category: 'cafe',
+        notes: 'Ghi chú 1',
+        openingHours: '07:00 – 22:00',
+        manualClusterId: 'cluster-1',
+        sortOrder: 1,
+      },
+      {
+        id: 'server-spot-2',
+        tripId: 'server-trip',
+        name: 'Điểm 2',
+        lat: 11.96,
+        lng: 108.47,
+        category: 'food',
+        notes: null,
+        openingHours: null,
+        manualClusterId: null,
+        sortOrder: 0,
+      },
+      {
+        id: 'server-spot-3',
+        tripId: 'server-trip',
+        name: 'Điểm 3',
+        lat: 11.97,
+        lng: 108.48,
+        category: 'landmark',
+        sortOrder: 2,
+      },
+    ],
+    clusterMeta: [
+      {
+        clusterKey: 'cluster-1',
+        customName: 'Trung tâm',
+        customOrder: ['server-spot-2', 'missing', 'server-spot-1', 'server-spot-2'],
+        dayNumber: 2,
+        startTime: '08:30',
+      },
+      {
+        clusterKey: 'cluster-2',
+        customName: '',
+        customOrder: ['missing'],
+        dayNumber: 99,
+        startTime: '25:00',
+      },
+      {
+        clusterKey: 'cluster-3',
+        customName: 'Hồ',
+        customOrder: [],
+        dayNumber: null,
+        startTime: null,
+      },
+    ],
+    updatedAt: '2026-12-20T09:00:00.000Z',
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -416,6 +501,111 @@ describe('guest trip limit and title rules', () => {
     const csv = await client.exportTrip(tripId, ExportFormat.CSV);
     expect(csv.contentType).toContain('text/csv');
     expect(csv.content).toContain('spotId');
+  });
+});
+
+describe('shared trip guest clone', () => {
+  it('countGuestTrips reflects seeded and added guest trips', async () => {
+    expect(countGuestTrips()).toBe(1);
+    const client = createGuestClient(makeRemoteClient());
+    await client.createTrip({ title: 'Chuyến mới' });
+    expect(countGuestTrips()).toBe(2);
+  });
+
+  it('saveSharedTripAsGuest clones spots with fresh ids, remaps order and persists dirty', () => {
+    expect(countGuestTrips()).toBe(1);
+
+    const saved = saveSharedTripAsGuest(makeSharedTrip());
+
+    expect(saved.userId).toBe('guest');
+    expect(saved.title).toBe('Chuyến chia sẻ');
+    expect(saved.shareToken).toBeNull();
+    expect(saved.sharedAt).toBeNull();
+    expect(saved.description).toBe('Lịch trình miễn phí');
+    expect(saved.baseName).toBe('Khách sạn trung tâm');
+    expect(saved.baseLat).toBe(11.94);
+    expect(saved.baseLng).toBe(108.45);
+    expect(saved.startDate).toBe('2026-12-24');
+    expect(saved.epsKm).toBe(2.5);
+    expect(saved.sectorDeg).toBe(120);
+    expect(saved.coreRadiusKm).toBe(1.5);
+    expect(saved.algorithm).toBe(ClusteringAlgorithm.CORRIDOR);
+    expect(saved.createdAt).toBe(saved.updatedAt);
+
+    expect(saved.spots.map((spot) => spot.name)).toEqual(['Điểm 2', 'Điểm 1', 'Điểm 3']);
+    expect(new Set(saved.spots.map((spot) => spot.id)).size).toBe(3);
+    expect(saved.spots.some((spot) => spot.id.startsWith('server'))).toBe(false);
+    expect(saved.spots.every((spot) => spot.tripId === saved.id)).toBe(true);
+    expect(saved.spots.every((spot) => spot.visited === false)).toBe(true);
+    expect(saved.spots.map((spot) => spot.sortOrder)).toEqual([0, 1, 2]);
+
+    const first = saved.spots[1];
+    expect(first).toMatchObject({
+      name: 'Điểm 1',
+      category: 'cafe',
+      notes: 'Ghi chú 1',
+      openingHours: '07:00 – 22:00',
+      manualClusterId: 'cluster-1',
+    });
+    const third = saved.spots[2];
+    expect(third).toMatchObject({
+      name: 'Điểm 3',
+      notes: null,
+      openingHours: null,
+      manualClusterId: null,
+    });
+
+    expect(saved.clusterMeta).toHaveLength(2);
+    expect(saved.clusterMeta[0]).toMatchObject({
+      clusterKey: 'cluster-1',
+      customName: 'Trung tâm',
+      customOrder: [saved.spots[0]?.id, saved.spots[1]?.id],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    expect(saved.clusterMeta[1]).toMatchObject({
+      clusterKey: 'cluster-3',
+      customName: 'Hồ',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
+    expect(saved.clusterMeta.some((meta) => meta.clusterKey === 'cluster-2')).toBe(false);
+
+    expect(countGuestTrips()).toBe(2);
+    expect(countDirtyGuestTrips()).toBe(1);
+    expect(getDirtyGuestTrips().map((trip) => trip.id)).toEqual([saved.id]);
+    expect(loadGuestTrips()[0]?.id).toBe(saved.id);
+  });
+
+  it('saveSharedTripAsGuest auto-suffixes a duplicate title', () => {
+    const first = saveSharedTripAsGuest(makeSharedTrip());
+    const second = saveSharedTripAsGuest(makeSharedTrip());
+
+    expect(first.title).toBe('Chuyến chia sẻ');
+    expect(second.title).toBe('Chuyến chia sẻ (2)');
+    expect(countGuestTrips()).toBe(3);
+  });
+
+  it('saveSharedTripAsGuest throws GuestTripLimitError when at the limit', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    await client.createTrip({ title: 'Chuyến 1' });
+    await client.createTrip({ title: 'Chuyến 2' });
+    expect(countGuestTrips()).toBe(3);
+
+    expect(() => saveSharedTripAsGuest(makeSharedTrip())).toThrow(GuestTripLimitError);
+    expect(countGuestTrips()).toBe(3);
+  });
+
+  it('guest client rejects updateTripShare with 401 AUTH_UNAUTHENTICATED', async () => {
+    const remote = makeRemoteClient();
+    const client = createGuestClient(remote);
+
+    await expect(client.updateTripShare('trip-1', { enabled: true })).rejects.toMatchObject({
+      status: 401,
+      message: MessageCode.AUTH_UNAUTHENTICATED,
+    });
+    expect(vi.mocked(remote.updateTripShare)).not.toHaveBeenCalled();
   });
 });
 

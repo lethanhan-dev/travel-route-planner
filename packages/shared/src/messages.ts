@@ -38,6 +38,8 @@ export enum MessageCode {
   CLUSTER_EMPTY_TRIP = 'CLUSTER_EMPTY_TRIP',
   ROUTE_WAYPOINTS_LIMIT = 'ROUTE_WAYPOINTS_LIMIT',
   ROUTE_EMPTY_STOPS = 'ROUTE_EMPTY_STOPS',
+  SHARE_NOT_FOUND = 'SHARE_NOT_FOUND',
+  SHARE_RATE_LIMITED = 'SHARE_RATE_LIMITED',
 
   // ----------------------------------------------------------------- geo
   GEO_INVALID_URL = 'GEO_INVALID_URL',

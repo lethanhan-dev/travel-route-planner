@@ -14,6 +14,7 @@ import {
   Pencil,
   Plus,
   Settings2,
+  Share2,
   Sparkles,
   Trash2,
   X,
@@ -363,6 +364,23 @@ export function TripSidebar({
               </div>
             ) : null}
           </div>
+          {activeTrip ? (
+            <button
+              type="button"
+              onClick={handlers.onShareTrip}
+              title={activeTrip.shareToken ? t('share.activeAria') : t('share.menuItem')}
+              aria-label={activeTrip.shareToken ? t('share.activeAria') : t('share.button')}
+              className="relative inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-brand-700"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              {activeTrip.shareToken ? (
+                <span
+                  className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500"
+                  aria-hidden="true"
+                />
+              ) : null}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={handlers.onOpenSampleTrips}

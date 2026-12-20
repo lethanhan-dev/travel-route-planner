@@ -1,0 +1,560 @@
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import L from 'leaflet';
+import {
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  TileLayer,
+  Tooltip,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
+import { ExternalLink, Maximize2, Minus, Plus } from 'lucide-react';
+import type {
+  Cluster,
+  ClusterScheduleContext,
+  GeoPoint,
+  RoutePlan,
+  Spot,
+} from '@travel-planner/shared';
+import { baseTone, styleForClusterKey } from '../lib/clusterColors';
+import { categoryLabel } from '../lib/categories';
+import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
+import { Segmented } from './common';
+import { OpeningHoursBadge } from './OpeningHoursBadge';
+
+const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+const DEFAULT_CENTER: L.LatLngTuple = [11.9404, 108.4419];
+const DEFAULT_ZOOM = 13;
+
+const BASE_PIN_SIZE = 32;
+const STRAIGHT_DASH = '9 8';
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function googleMapsPointUrl(point: GeoPoint): string {
+  return `https://www.google.com/maps/search/?api=1&query=${point.lat},${point.lng}`;
+}
+
+function googleMapsSpotUrl(spot: Spot): string {
+  return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+}
+
+function buildBaseIcon(): L.DivIcon {
+  const color = baseTone().color;
+  return L.divIcon({
+    className: 'map-pin',
+    html:
+      `<div class="map-pin__base" style="background:${escapeHtml(color)}">` +
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>' +
+      '</div>',
+    iconSize: [BASE_PIN_SIZE, BASE_PIN_SIZE],
+    iconAnchor: [BASE_PIN_SIZE / 2, BASE_PIN_SIZE / 2],
+    popupAnchor: [0, -(BASE_PIN_SIZE / 2)],
+  });
+}
+
+function buildSpotIcon(order: number, color: string): L.DivIcon {
+  return L.divIcon({
+    className: 'map-pin',
+    html:
+      `<div class="map-pin__spot" style="background:${escapeHtml(color)}">` +
+      `${escapeHtml(String(order))}</div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -14],
+  });
+}
+
+/** Shared read-only marker icon cache keyed by order + cluster colour. */
+const spotIconCache = new Map<string, L.DivIcon>();
+function getCachedSpotIcon(order: number, color: string): L.DivIcon {
+  const key = `${order}|${color}`;
+  const existing = spotIconCache.get(key);
+  if (existing) {
+    return existing;
+  }
+  const created = buildSpotIcon(order, color);
+  spotIconCache.set(key, created);
+  return created;
+}
+
+function buildPolylinePositions(
+  route: RoutePlan | null,
+  base: GeoPoint | null,
+  ordered: readonly Spot[],
+): L.LatLngTuple[] {
+  if (route && route.geometry.length >= 2) {
+    return route.geometry.map(([lat, lng]) => [lat, lng] as L.LatLngTuple);
+  }
+  const points: L.LatLngTuple[] = [];
+  if (base) {
+    points.push([base.lat, base.lng]);
+  }
+  for (const spot of ordered) {
+    points.push([spot.lat, spot.lng]);
+  }
+  return points;
+}
+
+function MapHandle({ onReady }: { onReady: (map: L.Map) => void }): null {
+  const map = useMap();
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  useEffect(() => {
+    onReadyRef.current(map);
+  }, [map]);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+
+  return null;
+}
+
+function MapCanvasClickHandler({ onClear }: { onClear: () => void }): null {
+  useMapEvents({
+    click(event) {
+      const target =
+        event.originalEvent.target instanceof Element ? event.originalEvent.target : null;
+      if (target?.closest('.leaflet-marker-icon, .leaflet-popup, .map-pin')) {
+        return;
+      }
+      onClear();
+    },
+  });
+  return null;
+}
+
+interface SharedMapViewportProps {
+  fitSignature: string;
+  fitPoints: L.LatLngTuple[];
+  focusCluster: { clusterKey: string; seq: number } | null;
+  focusClusterPoints: L.LatLngTuple[];
+  mobileBottomInset: boolean;
+  mobileSheetOpen: boolean;
+}
+
+function SharedMapViewport({
+  fitSignature,
+  fitPoints,
+  focusCluster,
+  focusClusterPoints,
+  mobileBottomInset,
+  mobileSheetOpen,
+}: SharedMapViewportProps): null {
+  const map = useMap();
+  const fitPointsRef = useRef(fitPoints);
+  fitPointsRef.current = fitPoints;
+  const focusClusterPointsRef = useRef(focusClusterPoints);
+  focusClusterPointsRef.current = focusClusterPoints;
+  const mobileBottomInsetRef = useRef(mobileBottomInset);
+  mobileBottomInsetRef.current = mobileBottomInset;
+  const mobileSheetOpenRef = useRef(mobileSheetOpen);
+  mobileSheetOpenRef.current = mobileSheetOpen;
+  const lastFitSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lastFitSignatureRef.current === fitSignature) {
+      return;
+    }
+    lastFitSignatureRef.current = fitSignature;
+    const points = fitPointsRef.current;
+    if (points.length === 0) {
+      return;
+    }
+    map.stop();
+    if (points.length === 1) {
+      map.setView(points[0] as L.LatLngTuple, 14, { animate: false });
+      return;
+    }
+    map.fitBounds(L.latLngBounds(points).pad(0.18), { animate: false });
+  }, [fitSignature, map]);
+
+  useEffect(() => {
+    if (!focusCluster) {
+      return;
+    }
+    const clusterPts = focusClusterPointsRef.current;
+    if (clusterPts.length === 0) {
+      return;
+    }
+    const bounds = L.latLngBounds(clusterPts);
+    if (!bounds.isValid()) {
+      return;
+    }
+    const padding = computeClusterFocusPadding(
+      map.getSize().y,
+      mobileBottomInsetRef.current,
+      mobileSheetOpenRef.current,
+    );
+    map.stop();
+    map.flyToBounds(bounds, {
+      paddingTopLeft: padding.paddingTopLeft,
+      paddingBottomRight: padding.paddingBottomRight,
+      maxZoom: 15,
+      duration: 0.45,
+    });
+    // `seq` lets a repeated selection re-fly the same cluster.
+  }, [focusCluster?.clusterKey, focusCluster?.seq, map]);
+
+  return null;
+}
+
+export interface SharedTripMapProps {
+  tripTitle: string;
+  baseName?: string | null;
+  base: GeoPoint | null;
+  clusters: Cluster[];
+  allClusters: Cluster[];
+  spotById: Map<string, Spot>;
+  orderedSpots: (cluster: Cluster) => Spot[];
+  routes: Record<string, RoutePlan>;
+  routesLoading: boolean;
+  routeMode: 'osrm' | 'straight';
+  onRouteModeChange: (mode: 'osrm' | 'straight') => void;
+  highlightedClusterKey: string | null;
+  onSelectCluster: (clusterKey: string | null) => void;
+  focusCluster: { clusterKey: string; seq: number } | null;
+  scheduleOfCluster: (clusterKey: string) => ClusterScheduleContext;
+  mobileLayout?: boolean;
+  mobileSheetOpen?: boolean;
+}
+
+export function SharedTripMap({
+  tripTitle,
+  baseName = null,
+  base,
+  clusters,
+  allClusters,
+  spotById,
+  orderedSpots,
+  routes,
+  routesLoading,
+  routeMode,
+  onRouteModeChange,
+  highlightedClusterKey,
+  onSelectCluster,
+  focusCluster,
+  scheduleOfCluster,
+  mobileLayout = false,
+  mobileSheetOpen = false,
+}: SharedTripMapProps): React.JSX.Element {
+  const { t } = useTranslation();
+  const mapRef = useRef<L.Map | null>(null);
+  const baseIcon = useMemo(() => buildBaseIcon(), []);
+  const popupBottomInset: [number, number] = mobileLayout ? [16, 190] : [16, 24];
+
+  const orderedByCluster = useMemo(() => {
+    const map = new Map<string, Spot[]>();
+    for (const cluster of allClusters) {
+      map.set(cluster.key, orderedSpots(cluster));
+    }
+    return map;
+  }, [allClusters, orderedSpots]);
+
+  const visibleSpotSignature = useMemo(() => {
+    const ids = new Set<string>();
+    for (const cluster of clusters) {
+      for (const spotId of cluster.spotIds) {
+        ids.add(spotId);
+      }
+    }
+    return Array.from(ids).sort().join(',');
+  }, [clusters]);
+
+  const fitPoints = useMemo<L.LatLngTuple[]>(() => {
+    const points: L.LatLngTuple[] = [];
+    if (base) {
+      points.push([base.lat, base.lng]);
+    }
+    const seen = new Set<string>();
+    for (const cluster of clusters) {
+      for (const spotId of cluster.spotIds) {
+        if (seen.has(spotId)) {
+          continue;
+        }
+        seen.add(spotId);
+        const spot = spotById.get(spotId);
+        if (spot) {
+          points.push([spot.lat, spot.lng]);
+        }
+      }
+    }
+    return points;
+  }, [base, clusters, spotById]);
+
+  const focusClusterCoords = useMemo<L.LatLngTuple[]>(() => {
+    if (!focusCluster) {
+      return [];
+    }
+    const cluster =
+      clusters.find((candidate) => candidate.key === focusCluster.clusterKey) ??
+      allClusters.find((candidate) => candidate.key === focusCluster.clusterKey);
+    if (!cluster) {
+      return [];
+    }
+    const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
+    return clusterFocusPoints(cluster, ordered).map(
+      ([lat, lng]) => [lat, lng] as L.LatLngTuple,
+    );
+  }, [focusCluster, clusters, allClusters, orderedByCluster, orderedSpots]);
+
+  const polylines = useMemo(() => {
+    if (routeMode === 'osrm' && routesLoading) {
+      return [];
+    }
+    return clusters
+      .map((cluster) => {
+        const style = styleForClusterKey(cluster.key, allClusters);
+        const route = routes[cluster.key] ?? null;
+        const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
+        return {
+          cluster,
+          style,
+          route,
+          positions: buildPolylinePositions(route, base, ordered),
+        };
+      })
+      .filter((entry) => entry.positions.length >= 2);
+  }, [
+    clusters,
+    allClusters,
+    routes,
+    orderedByCluster,
+    orderedSpots,
+    base,
+    routeMode,
+    routesLoading,
+  ]);
+
+  const dimmed = useCallback(
+    (clusterKey: string): boolean =>
+      highlightedClusterKey !== null && highlightedClusterKey !== clusterKey,
+    [highlightedClusterKey],
+  );
+
+  const fitAll = useCallback(() => {
+    const map = mapRef.current;
+    if (map && fitPoints.length > 0) {
+      map.stop();
+      if (fitPoints.length === 1) {
+        map.setView(fitPoints[0] as L.LatLngTuple, 14, { animate: false });
+      } else {
+        map.fitBounds(L.latLngBounds(fitPoints).pad(0.18), { animate: false });
+      }
+    }
+    onSelectCluster(null);
+  }, [fitPoints, onSelectCluster]);
+
+  return (
+    <div className="relative h-full w-full">
+      <MapContainer
+        center={DEFAULT_CENTER}
+        zoom={DEFAULT_ZOOM}
+        scrollWheelZoom
+        zoomControl={false}
+        className="h-full w-full"
+      >
+        <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} maxZoom={19} />
+        <MapHandle
+          onReady={(instance) => {
+            mapRef.current = instance;
+          }}
+        />
+        <MapCanvasClickHandler onClear={() => onSelectCluster(null)} />
+        <SharedMapViewport
+          fitSignature={visibleSpotSignature}
+          fitPoints={fitPoints}
+          focusCluster={focusCluster}
+          focusClusterPoints={focusClusterCoords}
+          mobileBottomInset={mobileLayout}
+          mobileSheetOpen={mobileSheetOpen}
+        />
+
+        {polylines.map(({ cluster, style, route, positions }) => {
+          const faded = dimmed(cluster.key);
+          const isRoad = routeMode === 'osrm' && route?.source === 'osrm';
+          return (
+            <Polyline
+              key={`shared-route-${cluster.key}`}
+              positions={positions}
+              pathOptions={{
+                color: style.color,
+                weight: isRoad ? 5 : 4,
+                opacity: faded ? 0.24 : isRoad ? 0.92 : 0.72,
+                dashArray: isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          );
+        })}
+
+        {base ? (
+          <Marker position={[base.lat, base.lng]} icon={baseIcon} zIndexOffset={250}>
+            <Tooltip direction="top" offset={[0, -14]} opacity={1} className="map-tooltip">
+              {baseName ?? t('common.base')}
+            </Tooltip>
+            <Popup
+              className="map-popup"
+              closeButton={false}
+              autoPan
+              autoPanPaddingTopLeft={[16, 110]}
+              autoPanPaddingBottomRight={popupBottomInset}
+            >
+              <div className="px-4 py-3">
+                <p className="text-[11px] font-semibold text-violet-700">{t('common.base')}</p>
+                <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                  {baseName ?? t('common.unnamed')}
+                </p>
+                <a
+                  href={googleMapsPointUrl(base)}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 transition hover:text-emerald-700"
+                >
+                  {t('map.openGoogleMaps')}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </Popup>
+          </Marker>
+        ) : null}
+
+        {clusters.flatMap((cluster) => {
+          const style = styleForClusterKey(cluster.key, allClusters);
+          const schedule = scheduleOfCluster(cluster.key);
+          const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
+          const faded = dimmed(cluster.key);
+          return ordered.map((spot, index) => (
+            <Marker
+              key={`shared-spot-${cluster.key}-${spot.id}`}
+              position={[spot.lat, spot.lng]}
+              icon={getCachedSpotIcon(index + 1, style.color)}
+              zIndexOffset={faded ? 0 : 300 + index}
+              opacity={faded ? 0.4 : 1}
+              eventHandlers={{ click: () => onSelectCluster(cluster.key) }}
+            >
+              <Popup
+                className="map-popup"
+                closeButton={false}
+                autoPan
+                autoPanPaddingTopLeft={[16, 110]}
+                autoPanPaddingBottomRight={popupBottomInset}
+              >
+                <div className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-900">
+                      {spot.name}
+                    </p>
+                    <span
+                      className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                      style={{ background: style.soft, color: style.text }}
+                    >
+                      {categoryLabel(spot.category)}
+                    </span>
+                  </div>
+                  {spot.openingHours ? (
+                    <OpeningHoursBadge
+                      openingHours={spot.openingHours}
+                      size="sm"
+                      className="mt-1"
+                      schedule={schedule}
+                    />
+                  ) : null}
+                  {spot.notes ? (
+                    <p className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed text-slate-500">
+                      {spot.notes}
+                    </p>
+                  ) : null}
+                  <div className="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2">
+                    <a
+                      href={googleMapsSpotUrl(spot)}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 transition hover:text-emerald-700"
+                    >
+                      {t('map.openGoogleMaps')}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              </Popup>
+            </Marker>
+          ));
+        })}
+      </MapContainer>
+
+      <div className="pointer-events-none absolute inset-0 z-[1000]" aria-label={tripTitle}>
+        <div className="pointer-events-auto absolute right-3 top-3 w-[200px] rounded-xl bg-white/95 p-1 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+          <Segmented
+            ariaLabel={t('map.routeModeAria')}
+            size="sm"
+            value={routeMode}
+            onChange={onRouteModeChange}
+            options={[
+              { value: 'osrm', label: t('share.routeOsrm') },
+              { value: 'straight', label: t('share.routeStraight') },
+            ]}
+          />
+        </div>
+
+        {!(mobileLayout && mobileSheetOpen) ? (
+          <div className="pointer-events-auto absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomIn()}
+              title={t('share.zoomInAria')}
+              aria-label={t('share.zoomInAria')}
+              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+            <span className="h-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={() => mapRef.current?.zoomOut()}
+              title={t('share.zoomOutAria')}
+              aria-label={t('share.zoomOutAria')}
+              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="h-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={fitAll}
+              title={t('share.fitAllAria')}
+              aria-label={t('share.fitAllAria')}
+              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

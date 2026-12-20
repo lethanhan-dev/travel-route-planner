@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
 
-export type AppRoute = 'root' | 'welcome' | 'privacy' | 'app';
+export type AppRoute = 'root' | 'welcome' | 'privacy' | 'app' | 'shared';
 
 export const NAVIGATE_EVENT = 'trp:navigate';
+
+export const SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{8,32}$/;
+
+export const PENDING_CLONE_STORAGE_KEY = 'travel-route-planner.pendingClone';
 
 export function parseAppRoute(pathname: string): AppRoute {
   const trimmed = pathname.trim();
@@ -16,7 +20,63 @@ export function parseAppRoute(pathname: string): AppRoute {
   if (normalized === '/privacy') {
     return 'privacy';
   }
+  if (normalized === '/s' || normalized.startsWith('/s/')) {
+    return 'shared';
+  }
   return 'app';
+}
+
+export function parseShareToken(pathname: string): string | null {
+  const trimmed = pathname.trim();
+  const match = /^\/s\/([^/]+)\/?$/.exec(trimmed);
+  if (!match?.[1]) {
+    return null;
+  }
+  let token: string;
+  try {
+    token = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  return SHARE_TOKEN_PATTERN.test(token) ? token : null;
+}
+
+export function buildShareUrl(shareToken: string): string {
+  if (typeof window === 'undefined') {
+    return `/s/${encodeURIComponent(shareToken)}`;
+  }
+  return `${window.location.origin}/s/${encodeURIComponent(shareToken)}`;
+}
+
+export function setPendingCloneToken(token: string | null): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    if (token === null) {
+      window.sessionStorage.removeItem(PENDING_CLONE_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(PENDING_CLONE_STORAGE_KEY, token);
+    }
+  } catch {
+    // sessionStorage may be unavailable in strict private mode
+  }
+}
+
+export function consumePendingCloneToken(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_CLONE_STORAGE_KEY);
+    window.sessionStorage.removeItem(PENDING_CLONE_STORAGE_KEY);
+    if (raw === null) {
+      return null;
+    }
+    return SHARE_TOKEN_PATTERN.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
 }
 
 export function shouldRedirectToApp(
@@ -72,7 +132,10 @@ export function navigateTo(path: string, replace = false): void {
   }
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
   const route = parseAppRoute(path);
-  if ((route === 'welcome' || route === 'privacy' || route === 'root') && !path.includes('#')) {
+  if (
+    (route === 'welcome' || route === 'privacy' || route === 'root' || route === 'shared') &&
+    !path.includes('#')
+  ) {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 }

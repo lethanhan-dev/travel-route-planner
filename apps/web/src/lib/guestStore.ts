@@ -13,6 +13,7 @@ import {
   isValidStartTime,
   type ClusterMetaEntry,
   type SampleTripTemplateId,
+  type SharedTrip,
   type Spot,
   type Trip,
   type TripExport,
@@ -381,6 +382,88 @@ function loadOrInitState(): GuestStoreState {
   return fresh;
 }
 
+export function countGuestTrips(): number {
+  return loadOrInitState().trips.length;
+}
+
+export function saveSharedTripAsGuest(sharedTrip: SharedTrip): Trip {
+  const state = loadOrInitState();
+  if (state.trips.length >= GUEST_MAX_TRIPS) {
+    throw new GuestTripLimitError();
+  }
+  const tripId = generateLocalId();
+  const now = new Date().toISOString();
+  const idMap = new Map<string, string>();
+
+  const sortedSpots = [...sharedTrip.spots].sort(
+    (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0),
+  );
+  const spots: Spot[] = sortedSpots.map((spot, index) => {
+    const newId = generateLocalId();
+    idMap.set(spot.id, newId);
+    return {
+      id: newId,
+      tripId,
+      name: spot.name,
+      lat: spot.lat,
+      lng: spot.lng,
+      category: spot.category,
+      notes: spot.notes ?? null,
+      openingHours: spot.openingHours ?? null,
+      visited: false,
+      manualClusterId: spot.manualClusterId ?? null,
+      sortOrder: spot.sortOrder ?? index,
+    };
+  });
+
+  const clusterMeta: ClusterMetaEntry[] = sharedTrip.clusterMeta
+    .map((meta) => {
+      const seen = new Set<string>();
+      const customOrder: string[] = [];
+      for (const oldId of meta.customOrder ?? []) {
+        const newId = idMap.get(oldId);
+        if (newId !== undefined && !seen.has(newId)) {
+          seen.add(newId);
+          customOrder.push(newId);
+        }
+      }
+      return {
+        clusterKey: meta.clusterKey,
+        customName: meta.customName,
+        customOrder,
+        dayNumber: sanitizeDayNumber(meta.dayNumber),
+        startTime: sanitizeStartTime(meta.startTime),
+      };
+    })
+    .filter((meta) => !isClusterMetaEmpty(meta));
+
+  const trip: Trip = {
+    id: tripId,
+    userId: 'guest',
+    title: nextAvailableTitle(state.trips, sharedTrip.title),
+    description: sharedTrip.description ?? null,
+    baseName: sharedTrip.baseName ?? null,
+    baseLat: sharedTrip.baseLat ?? null,
+    baseLng: sharedTrip.baseLng ?? null,
+    startDate: sanitizeIsoDate(sharedTrip.startDate),
+    shareToken: null,
+    sharedAt: null,
+    epsKm: sharedTrip.epsKm,
+    sectorDeg: sharedTrip.sectorDeg,
+    coreRadiusKm: sharedTrip.coreRadiusKm,
+    algorithm: sharedTrip.algorithm,
+    spots,
+    clusterMeta,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  state.trips = [trip, ...state.trips];
+  state.dirtyTripIds = [tripId, ...state.dirtyTripIds];
+  writePersistedState(state);
+  return cloneTrip(trip);
+}
+
 function requireTrip(state: GuestStoreState, tripId: string): Trip {
   const trip = state.trips.find((entry) => entry.id === tripId);
   if (!trip) {
@@ -696,6 +779,12 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
     searchGeo: remoteClient.searchGeo,
     route: remoteClient.route,
     listPois: remoteClient.listPois,
+    getSharedTrip: remoteClient.getSharedTrip,
+    cloneSharedTrip: remoteClient.cloneSharedTrip,
+
+    updateTripShare: async () => {
+      throw new ApiError(401, MessageCode.AUTH_UNAUTHENTICATED);
+    },
 
     listTrips: async () => loadGuestTrips(),
 

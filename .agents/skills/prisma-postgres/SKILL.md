@@ -19,7 +19,7 @@ description: Use when editing apps/api/prisma/schema.prisma, creating or reviewi
 ## 3. Domain Schema & Indexing Strategy
 - **Ownership cascade:** `User` → `Trip` (`userId` FK, `onDelete: Cascade`) → `Spot` & `ClusterMeta` (`tripId` FK, `onDelete: Cascade`).
 - **Required indexes:** PostgreSQL does not auto-index foreign keys.
-  - `Trip`: `@@index([userId])` (or `@@index([userId, updatedAt])`)
+  - `Trip`: `@@index([userId])` (or `@@index([userId, updatedAt])`); includes nullable `shareToken String? @unique @db.VarChar(32)` and `sharedAt DateTime? @db.Timestamptz(3)` (added in `20261220181500_trip_sharing`).
   - `Spot`: `@@index([tripId])`; includes nullable `openingHours String?` (free-text or normalized schedule string, added in `20261218011500_spot_opening_hours`).
   - `ClusterMeta`: `@@unique([tripId, clusterKey])`; stores `customName String @default("")` and `customOrder String[] @default([])` so cluster renames and custom spot orders upsert atomically on one row (delete row when both become empty).
 - **Timestamps:** Use `DateTime @db.Timestamptz(3)` for `createdAt` / `updatedAt`.

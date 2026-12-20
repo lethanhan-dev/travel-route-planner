@@ -67,6 +67,8 @@ model Trip {
   sectorDeg   Float    @default(30)
   coreRadiusKm Float   @default(1.5)
   algorithm   String   @default("dbscan")
+  shareToken   String?  @unique @db.VarChar(32)
+  sharedAt     DateTime? @db.Timestamptz(3)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
