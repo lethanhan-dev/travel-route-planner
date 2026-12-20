@@ -13,10 +13,12 @@ import {
   isValidIsoDate,
   isValidStartTime,
   MessageCode,
+  type SharedTrip,
   type Trip,
   type TripExport,
+  type TripShareStatus,
 } from '@travel-planner/shared';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import {
@@ -25,9 +27,17 @@ import {
   SeedDalatDto,
   TripSettingsDto,
   UpdateTripDto,
+  UpdateTripShareDto,
 } from './dto/trip.dto.js';
 import { spotsToCsv } from './trip-export.js';
-import { mapTrip, TRIP_WITH_RELATIONS } from './trip.mapper.js';
+import {
+  mapSharedTrip,
+  mapTrip,
+  SHARED_TRIP_WITH_RELATIONS,
+  TRIP_WITH_RELATIONS,
+} from './trip.mapper.js';
+
+export const SHARE_TOKEN_REGEX = /^[A-Za-z0-9_-]{8,32}$/;
 
 export interface ExportResult {
   contentType: string;
@@ -162,6 +172,165 @@ export class TripsService {
   async remove(user: AuthenticatedUser, tripId: string): Promise<void> {
     await this.requireTrip(user, tripId);
     await this.prisma.trip.delete({ where: { id: tripId } });
+  }
+
+  generateShareToken(): string {
+    return randomBytes(12).toString('base64url');
+  }
+
+  async updateShare(
+    user: AuthenticatedUser,
+    tripId: string,
+    dto: UpdateTripShareDto,
+  ): Promise<TripShareStatus> {
+    const trip = await this.requireTrip(user, tripId);
+
+    if (!dto.enabled) {
+      await this.prisma.trip.update({
+        where: { id: tripId },
+        data: { shareToken: null, sharedAt: null },
+      });
+      return { enabled: false, shareToken: null, sharedAt: null };
+    }
+
+    if (!dto.regenerate && trip.shareToken) {
+      return {
+        enabled: true,
+        shareToken: trip.shareToken,
+        sharedAt: (trip.sharedAt ?? trip.updatedAt).toISOString(),
+      };
+    }
+
+    const now = new Date();
+    let shareToken = this.generateShareToken();
+    try {
+      await this.prisma.trip.update({
+        where: { id: tripId },
+        data: { shareToken, sharedAt: now },
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) {
+        throw error;
+      }
+      shareToken = this.generateShareToken();
+      await this.prisma.trip.update({
+        where: { id: tripId },
+        data: { shareToken, sharedAt: now },
+      });
+    }
+    return { enabled: true, shareToken, sharedAt: now.toISOString() };
+  }
+
+  async getSharedTrip(shareToken: string): Promise<SharedTrip> {
+    if (!SHARE_TOKEN_REGEX.test(shareToken)) {
+      throw new NotFoundException(MessageCode.SHARE_NOT_FOUND);
+    }
+    const trip = await this.prisma.trip.findUnique({
+      where: { shareToken },
+      include: SHARED_TRIP_WITH_RELATIONS,
+    });
+    if (!trip || !trip.shareToken) {
+      throw new NotFoundException(MessageCode.SHARE_NOT_FOUND);
+    }
+    return mapSharedTrip(trip);
+  }
+
+  async cloneSharedTrip(
+    user: AuthenticatedUser,
+    shareToken: string,
+  ): Promise<Trip> {
+    if (!SHARE_TOKEN_REGEX.test(shareToken)) {
+      throw new NotFoundException(MessageCode.SHARE_NOT_FOUND);
+    }
+    const source = await this.prisma.trip.findUnique({
+      where: { shareToken },
+      include: TRIP_WITH_RELATIONS,
+    });
+    if (!source) {
+      throw new NotFoundException(MessageCode.SHARE_NOT_FOUND);
+    }
+
+    const title = await this.nextAvailableTitle(user, source.title);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.create({
+        data: {
+          userId: user.id,
+          title,
+          description: source.description,
+          baseName: source.baseName,
+          baseLat: source.baseLat,
+          baseLng: source.baseLng,
+          startDate: source.startDate,
+          epsKm: source.epsKm,
+          sectorDeg: source.sectorDeg,
+          coreRadiusKm: source.coreRadiusKm,
+          algorithm: source.algorithm,
+          shareToken: null,
+          sharedAt: null,
+        },
+      });
+
+      const idMap = new Map<string, string>();
+      const sortedSpots = [...source.spots].sort(
+        (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+      );
+      if (sortedSpots.length > 0) {
+        await tx.spot.createMany({
+          data: sortedSpots.map((spot, index) => {
+            const id = randomUUID();
+            idMap.set(spot.id, id);
+            return {
+              id,
+              tripId: trip.id,
+              name: spot.name,
+              lat: spot.lat,
+              lng: spot.lng,
+              category: spot.category,
+              notes: spot.notes,
+              openingHours: spot.openingHours,
+              visited: false,
+              sortOrder: index,
+              manualClusterId: spot.manualClusterId,
+            };
+          }),
+        });
+      }
+
+      const metaRows = source.clusterMeta.flatMap((meta) => {
+        const customOrder = (meta.customOrder ?? [])
+          .map((spotId) => idMap.get(spotId))
+          .filter((id): id is string => id !== undefined)
+          .filter((id, index, ids) => ids.indexOf(id) === index);
+        const customName = meta.customName ?? '';
+        const dayNumber = meta.dayNumber ?? null;
+        const startTime = meta.startTime ?? null;
+        if (isClusterMetaEmpty({ customName, customOrder, dayNumber, startTime })) {
+          return [];
+        }
+        return [
+          {
+            tripId: trip.id,
+            clusterKey: meta.clusterKey,
+            customName,
+            customOrder,
+            dayNumber,
+            startTime,
+          },
+        ];
+      });
+
+      if (metaRows.length > 0) {
+        await tx.clusterMeta.createMany({ data: metaRows });
+      }
+
+      return tx.trip.findUniqueOrThrow({
+        where: { id: trip.id },
+        include: TRIP_WITH_RELATIONS,
+      });
+    });
+
+    return mapTrip(created);
   }
 
   /** Creates the Da Lat demo trip: base hotel + 8 real spots in 3 areas. */
@@ -436,6 +605,15 @@ export class TripsService {
     }
     return trip;
   }
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
 }
 
 function remapOrderId(

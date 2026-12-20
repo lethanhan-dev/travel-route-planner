@@ -22,6 +22,7 @@ import {
   Plus,
   RotateCcw,
   Settings2,
+  Share2,
   Sparkles,
   Trash2,
   X,
@@ -316,6 +317,17 @@ export function MobileLayout({
                     type="button"
                     onClick={() => {
                       setTripMenuOpen(false);
+                      handlers.onShareTrip();
+                    }}
+                    className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    {t('share.menuItem')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTripMenuOpen(false);
                       handlers.onEditTrip(activeTrip);
                     }}
                     className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
@@ -355,6 +367,23 @@ export function MobileLayout({
             </div>
           ) : null}
         </div>
+        {activeTrip ? (
+          <button
+            type="button"
+            onClick={handlers.onShareTrip}
+            title={activeTrip.shareToken ? t('share.activeAria') : t('share.menuItem')}
+            aria-label={activeTrip.shareToken ? t('share.activeAria') : t('share.button')}
+            className="relative inline-flex min-h-[34px] min-w-[34px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-brand-700"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            {activeTrip.shareToken ? (
+              <span
+                className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500"
+                aria-hidden="true"
+              />
+            ) : null}
+          </button>
+        ) : null}
         <LanguageSwitcher />
         {isGuest ? (
           <button

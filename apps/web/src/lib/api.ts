@@ -10,8 +10,10 @@ import {
   type ResolvedMapLink,
   type RoutePlan,
   type SampleTripTemplateId,
+  type SharedTrip,
   type Spot,
   type Trip,
+  type TripShareStatus,
   type UserProfile,
 } from '@travel-planner/shared';
 import { i18n, translateMessage } from '../i18n';
@@ -197,6 +199,11 @@ export interface ClusterSchedulePayload {
   startTime?: string | null;
 }
 
+export interface TripSharePayload {
+  enabled: boolean;
+  regenerate?: boolean;
+}
+
 export interface SpotPayload {
   name?: string;
   lat?: number;
@@ -282,6 +289,9 @@ export interface ApiClient {
   seedTemplate: (templateId: SampleTripTemplateId, title?: string) => Promise<Trip>;
   importTrip: (payload: unknown) => Promise<Trip>;
   updateSettings: (tripId: string, payload: TripSettingsPayload) => Promise<Trip>;
+  updateTripShare: (tripId: string, payload: TripSharePayload) => Promise<TripShareStatus>;
+  getSharedTrip: (shareToken: string, signal?: AbortSignal) => Promise<SharedTrip>;
+  cloneSharedTrip: (shareToken: string) => Promise<Trip>;
   exportTrip: (tripId: string, format: ExportFormat) => Promise<ExportedFile>;
   createSpot: (tripId: string, payload: SpotPayload) => Promise<Spot>;
   updateSpot: (tripId: string, spotId: string, payload: SpotPayload) => Promise<Spot>;
@@ -487,6 +497,18 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
     importTrip: (payload) => request<Trip>('/trips/import', { method: 'POST', body: payload }),
     updateSettings: (tripId, payload) =>
       request<Trip>(`/trips/${encodeURIComponent(tripId)}/settings`, { method: 'PUT', body: payload }),
+    updateTripShare: (tripId, payload) =>
+      request<TripShareStatus>(`/trips/${encodeURIComponent(tripId)}/share`, {
+        method: 'POST',
+        body: payload,
+      }),
+    getSharedTrip: (shareToken, signal) =>
+      request<SharedTrip>(`/shared/${encodeURIComponent(shareToken)}`, {
+        signal,
+        anonymous: true,
+      }),
+    cloneSharedTrip: (shareToken) =>
+      request<Trip>(`/shared/${encodeURIComponent(shareToken)}/clone`, { method: 'POST' }),
     exportTrip: async (tripId, format) => {
       const response = await request<Response>(
         `/trips/${encodeURIComponent(tripId)}/export${buildQuery({ format })}`,

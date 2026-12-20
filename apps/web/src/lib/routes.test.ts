@@ -1,32 +1,60 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   NAVIGATE_EVENT,
+  PENDING_CLONE_STORAGE_KEY,
+  SHARE_TOKEN_PATTERN,
+  buildShareUrl,
+  consumePendingCloneToken,
   hasOAuthParams,
   navigateTo,
   parseAppRoute,
+  parseShareToken,
   readOneShotQueryParam,
+  setPendingCloneToken,
   shouldRedirectToApp,
 } from './routes';
 
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear: () => {
+      store.clear();
+    },
+    getItem: (key) => store.get(key) ?? null,
+    key: (index) => Array.from(store.keys())[index] ?? null,
+    removeItem: (key) => {
+      store.delete(key);
+    },
+    setItem: (key, value) => {
+      store.set(key, String(value));
+    },
+  };
+}
+
 interface FakeWindow {
-  location: { href: string };
+  location: { href: string; origin: string };
   history: {
     state: unknown;
     replaceState: ReturnType<typeof vi.fn<(state: unknown, title: string, url?: string) => void>>;
     pushState: ReturnType<typeof vi.fn<(state: unknown, title: string, url?: string) => void>>;
   };
+  sessionStorage: Storage;
   dispatchEvent: ReturnType<typeof vi.fn<(event: Event) => boolean>>;
   scrollTo: ReturnType<typeof vi.fn<(options?: ScrollToOptions) => void>>;
 }
 
 function installWindow(href: string): FakeWindow {
   const fake: FakeWindow = {
-    location: { href },
+    location: { href, origin: new URL(href).origin },
     history: {
       state: null,
       replaceState: vi.fn<(state: unknown, title: string, url?: string) => void>(),
       pushState: vi.fn<(state: unknown, title: string, url?: string) => void>(),
     },
+    sessionStorage: createMemoryStorage(),
     dispatchEvent: vi.fn<(event: Event) => boolean>(() => true),
     scrollTo: vi.fn<(options?: ScrollToOptions) => void>(),
   };
@@ -52,6 +80,10 @@ describe('parseAppRoute', () => {
     ['/privacy/', 'privacy'],
     ['/app', 'app'],
     ['/app/', 'app'],
+    ['/s/abc12345', 'shared'],
+    ['/s', 'shared'],
+    ['/s/', 'shared'],
+    ['  /s/abc12345/  ', 'shared'],
     ['/some/unknown/path', 'app'],
     ['  /welcome  ', 'welcome'],
   ])('maps "%s" to "%s"', (pathname, expected) => {
@@ -113,6 +145,12 @@ describe('shouldRedirectToApp', () => {
     expect(shouldRedirectToApp('app', status, 0, false)).toBe(false);
     expect(shouldRedirectToApp('app', status, 2, true)).toBe(false);
   });
+
+  it.each(allStatuses)('returns false for shared when status=%s', (status) => {
+    expect(shouldRedirectToApp('shared', status, 0, false)).toBe(false);
+    expect(shouldRedirectToApp('shared', status, 2, true)).toBe(false);
+    expect(shouldRedirectToApp('shared', status, 0, true)).toBe(false);
+  });
 });
 
 describe('hasOAuthParams', () => {
@@ -169,10 +207,102 @@ describe('navigateTo', () => {
     expect(fake.scrollTo).not.toHaveBeenCalled();
   });
 
+  it('scrolls to top for a shared route without a hash', () => {
+    const fake = installWindow('https://app.example.com/');
+    navigateTo('/s/abc12345');
+    expect(fake.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+  });
+
+  it('does not scroll for a shared route with a hash fragment', () => {
+    const fake = installWindow('https://app.example.com/');
+    navigateTo('/s/abc12345#spots');
+    expect(fake.scrollTo).not.toHaveBeenCalled();
+  });
+
   it('does not scroll when the target path has a hash fragment', () => {
     const fake = installWindow('https://app.example.com/');
     navigateTo('/welcome#section');
     expect(fake.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('parseShareToken', () => {
+  it('extracts a valid token with or without a trailing slash', () => {
+    expect(parseShareToken('/s/abc12345')).toBe('abc12345');
+    expect(parseShareToken('/s/abc12345/')).toBe('abc12345');
+    expect(parseShareToken('  /s/AbC_123-xy/  ')).toBe('AbC_123-xy');
+  });
+
+  it('decodes a percent-encoded token before validating', () => {
+    expect(parseShareToken('/s/%61bc12345')).toBe('abc12345');
+  });
+
+  it('rejects malformed or invalid tokens', () => {
+    expect(parseShareToken('/s')).toBeNull();
+    expect(parseShareToken('/s/')).toBeNull();
+    expect(parseShareToken('/s/abc')).toBeNull();
+    expect(parseShareToken('/s/abc12345/extra')).toBeNull();
+    expect(parseShareToken('/s/abc$12345')).toBeNull();
+    expect(parseShareToken('/s/%E0%A4%A')).toBeNull();
+    expect(SHARE_TOKEN_PATTERN.test('abc12345')).toBe(true);
+    expect(SHARE_TOKEN_PATTERN.test('short')).toBe(false);
+  });
+});
+
+describe('buildShareUrl', () => {
+  it('returns a relative path when window is unavailable', () => {
+    expect(buildShareUrl('abc12345')).toBe('/s/abc12345');
+  });
+
+  it('builds an absolute URL from the current origin', () => {
+    installWindow('https://app.example.com/app');
+    expect(buildShareUrl('abc12345')).toBe('https://app.example.com/s/abc12345');
+  });
+
+  it('encodes the token', () => {
+    expect(buildShareUrl('a/b')).toBe('/s/a%2Fb');
+  });
+});
+
+describe('pending clone token storage', () => {
+  it('writes, consumes and removes a valid token', () => {
+    const fake = installWindow('https://app.example.com/s/abc12345');
+    setPendingCloneToken('abc12345');
+    expect(fake.sessionStorage.getItem(PENDING_CLONE_STORAGE_KEY)).toBe('abc12345');
+
+    expect(consumePendingCloneToken()).toBe('abc12345');
+    expect(fake.sessionStorage.getItem(PENDING_CLONE_STORAGE_KEY)).toBeNull();
+    expect(consumePendingCloneToken()).toBeNull();
+  });
+
+  it('removes the stored value when set to null', () => {
+    const fake = installWindow('https://app.example.com/');
+    fake.sessionStorage.setItem(PENDING_CLONE_STORAGE_KEY, 'abc12345');
+    setPendingCloneToken(null);
+    expect(fake.sessionStorage.getItem(PENDING_CLONE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('returns null and clears invalid tokens', () => {
+    const fake = installWindow('https://app.example.com/');
+    fake.sessionStorage.setItem(PENDING_CLONE_STORAGE_KEY, 'not valid!');
+    expect(consumePendingCloneToken()).toBeNull();
+    expect(fake.sessionStorage.getItem(PENDING_CLONE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('is safe when window or sessionStorage is unavailable', () => {
+    expect(consumePendingCloneToken()).toBeNull();
+    expect(() => setPendingCloneToken('abc12345')).not.toThrow();
+
+    const fake = installWindow('https://app.example.com/');
+    Object.defineProperty(fake, 'sessionStorage', {
+      get() {
+        throw new Error('blocked');
+      },
+      configurable: true,
+    });
+    expect(() => setPendingCloneToken('abc12345')).not.toThrow();
+    expect(() => setPendingCloneToken(null)).not.toThrow();
+    expect(consumePendingCloneToken()).toBeNull();
   });
 });
 

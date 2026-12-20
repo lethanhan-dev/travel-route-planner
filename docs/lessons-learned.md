@@ -98,6 +98,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Frontend (`apps/web`)
 
+### [2026-12-20] Installing a package while `vite dev` runs can trigger transient React context mismatch (`apps/web`, `vite`)
+- **Symptom:** Right after installing `uqr` and completing Guest → Register → Switch Trip during the first browser run on `vite dev`, `ErrorBoundary` caught `Error: useAuth must be used inside <AuthProvider>` (resolved on reload and did not reproduce on a fresh dev server).
+- **Root Cause:** `vite dev` logged `Re-optimizing dependencies because lockfile has changed`, temporarily creating mismatched React module instances across chunks until a full reload.
+- **Prevention:** Cleanly restart `pnpm --filter web dev` (and reload open tabs) after installing dependencies in `apps/web` before running live browser QA smoke tests.
+
 ### [2026-12-20] Stale Vite dev-server transform cache served old component code (`apps/web`, `vite`)
 - **Symptom:** After editing `TripSidebar.tsx` during rapid multi-file updates, the browser still rendered the old empty-day UI even though the file on disk contained `quickAssignHint` and `vite build` passed.
 - **Root Cause:** A long-running `vite dev` instance served a stale in-memory module transform after an earlier transient parse error in a sibling file (`MobileLayout.tsx`).

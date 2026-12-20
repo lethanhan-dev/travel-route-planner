@@ -11,12 +11,14 @@ import { AuthRateLimitGuard } from '../src/auth/auth-rate-limit.guard.js';
 import { OAUTH_STATE_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../src/auth/auth.cookies.js';
 import { HttpClient } from '../src/geo/http-client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { ShareRateLimitGuard } from '../src/trips/share-rate-limit.guard.js';
 import { UTF8_BOM } from '../src/trips/trip-export.js';
 
 describe('Travel Route Planner API (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let rateLimitGuard: AuthRateLimitGuard;
+  let shareRateLimitGuard: ShareRateLimitGuard;
   let configService: ConfigService;
   const fetchMock = vi.fn<typeof fetch>();
 
@@ -65,6 +67,8 @@ describe('Travel Route Planner API (e2e)', () => {
     // The suite performs far more than 10 auth calls; the limiter has its own unit tests.
     rateLimitGuard = app.get(AuthRateLimitGuard);
     rateLimitGuard.disable();
+    shareRateLimitGuard = app.get(ShareRateLimitGuard);
+    shareRateLimitGuard.disable();
 
     const resA = await request(app.getHttpServer())
       .post('/auth/register')
@@ -85,6 +89,7 @@ describe('Travel Route Planner API (e2e)', () => {
 
   afterAll(async () => {
     rateLimitGuard.enable();
+    shareRateLimitGuard.enable();
     await prisma.user.deleteMany({
       where: { email: { in: [userA.email, userB.email] } },
     });
@@ -731,6 +736,249 @@ describe('Travel Route Planner API (e2e)', () => {
     expect(res.body).toMatchObject({
       source: 'haversine',
       profile: 'walking',
+    });
+  });
+
+  describe('Trip Sharing (/trips/:id/share & /shared/:token)', () => {
+    it('shares live, regenerates, clones safely, revokes, and rate-limits anonymous reads', async () => {
+      // 1. User A creates a trip with a visited spot and cluster meta.
+      const createRes = await request(app.getHttpServer())
+        .post('/trips')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({
+          title: 'Shared Trip',
+          spots: [
+            {
+              name: 'Quán cà phê chia sẻ',
+              lat: 11.94,
+              lng: 108.44,
+              category: 'cafe',
+              notes: 'Ghi chú',
+              openingHours: '07:00 – 22:00',
+            },
+          ],
+        })
+        .expect(201);
+      const trip = createRes.body as {
+        id: string;
+        spots: Array<{ id: string; visited: boolean }>;
+      };
+      const sourceSpotId = trip.spots[0]!.id;
+
+      await request(app.getHttpServer())
+        .patch(`/trips/${trip.id}/spots/${sourceSpotId}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ visited: true })
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .put(`/trips/${trip.id}/clusters/cluster-1`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ customName: 'Cụm chia sẻ' })
+        .expect(200);
+      await request(app.getHttpServer())
+        .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ spotIds: [sourceSpotId] })
+        .expect(200);
+      await request(app.getHttpServer())
+        .put(`/trips/${trip.id}/clusters/cluster-1/schedule`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ dayNumber: 2, startTime: '08:30' })
+        .expect(200);
+
+      // 2. User B cannot change sharing settings on User A's trip.
+      const crossRes = await request(app.getHttpServer())
+        .post(`/trips/${trip.id}/share`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .send({ enabled: true })
+        .expect(404);
+      expect((crossRes.body as { message: string }).message).toBe(
+        MessageCode.TRIP_NOT_FOUND,
+      );
+
+      // 3. User A enables sharing.
+      const enableRes = await request(app.getHttpServer())
+        .post(`/trips/${trip.id}/share`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ enabled: true })
+        .expect(200);
+      const enabled = enableRes.body as {
+        enabled: boolean;
+        shareToken: string | null;
+        sharedAt: string | null;
+      };
+      expect(enabled.enabled).toBe(true);
+      expect(enabled.shareToken).toMatch(/^[A-Za-z0-9_-]{16}$/);
+      expect(enabled.sharedAt).toBeTruthy();
+      const firstToken = enabled.shareToken!;
+
+      // 4. Anonymous read returns a sanitized, uncached payload.
+      const meA = await request(app.getHttpServer())
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .expect(200);
+      const ownerDisplayName = (meA.body as { displayName: string }).displayName;
+
+      const sharedRes = await request(app.getHttpServer())
+        .get(`/shared/${firstToken}`)
+        .expect(200);
+      expect(sharedRes.headers['cache-control']).toBe('no-store');
+      const sharedBody = sharedRes.body as Record<string, unknown> & {
+        title: string;
+        ownerDisplayName: string | null;
+        spots: Array<Record<string, unknown>>;
+        clusterMeta: Array<Record<string, unknown>>;
+      };
+      expect(sharedBody.ownerDisplayName).toBe(ownerDisplayName);
+      expect(sharedBody.title).toBe('Shared Trip');
+      expect(sharedBody).not.toHaveProperty('id');
+      expect(sharedBody).not.toHaveProperty('userId');
+      expect(sharedBody).not.toHaveProperty('email');
+      expect(sharedBody.spots[0]).not.toHaveProperty('visited');
+      expect(JSON.stringify(sharedBody)).not.toContain(userA.email);
+      expect(sharedBody.clusterMeta[0]).toMatchObject({
+        clusterKey: 'cluster-1',
+        customName: 'Cụm chia sẻ',
+        customOrder: [sourceSpotId],
+        dayNumber: 2,
+        startTime: '08:30',
+      });
+
+      // 5. Live updates are reflected immediately.
+      const updatedTitle = 'Shared Trip Live Updated';
+      await request(app.getHttpServer())
+        .patch(`/trips/${trip.id}`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ title: updatedTitle })
+        .expect(200);
+      const liveRes = await request(app.getHttpServer())
+        .get(`/shared/${firstToken}`)
+        .expect(200);
+      expect((liveRes.body as { title: string }).title).toBe(updatedTitle);
+
+      // 6. Regenerating invalidates the old token and activates the new one.
+      const regenRes = await request(app.getHttpServer())
+        .post(`/trips/${trip.id}/share`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ enabled: true, regenerate: true })
+        .expect(200);
+      const regenerated = regenRes.body as {
+        enabled: boolean;
+        shareToken: string | null;
+        sharedAt: string | null;
+      };
+      expect(regenerated.enabled).toBe(true);
+      expect(regenerated.shareToken).toBeTruthy();
+      expect(regenerated.shareToken).not.toBe(firstToken);
+      const newToken = regenerated.shareToken!;
+
+      await request(app.getHttpServer()).get(`/shared/${firstToken}`).expect(404);
+      await request(app.getHttpServer()).get(`/shared/${newToken}`).expect(200);
+
+      // 7. Cloning requires auth and creates an independent copy for User B.
+      await request(app.getHttpServer())
+        .post(`/shared/${newToken}/clone`)
+        .expect(401);
+
+      const meB = await request(app.getHttpServer())
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(200);
+      const userBId = (meB.body as { id: string }).id;
+
+      const cloneRes = await request(app.getHttpServer())
+        .post(`/shared/${newToken}/clone`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(201);
+      const cloned = cloneRes.body as {
+        id: string;
+        userId: string;
+        title: string;
+        shareToken: string | null;
+        sharedAt: string | null;
+        spots: Array<{
+          id: string;
+          visited: boolean;
+          openingHours: string | null;
+          notes: string | null;
+        }>;
+        clusterMeta: Array<{
+          clusterKey: string;
+          customName: string;
+          customOrder: string[];
+          dayNumber: number | null;
+          startTime: string | null;
+        }>;
+      };
+      expect(cloned.id).not.toBe(trip.id);
+      expect(cloned.userId).toBe(userBId);
+      expect(cloned.shareToken).toBeNull();
+      expect(cloned.sharedAt).toBeNull();
+      expect(cloned.title).toBe(updatedTitle);
+      expect(cloned.spots).toHaveLength(1);
+      expect(cloned.spots[0]?.visited).toBe(false);
+      expect(cloned.spots[0]?.notes).toBe('Ghi chú');
+      expect(cloned.spots[0]?.openingHours).toBe('07:00 – 22:00');
+      expect(cloned.spots[0]?.id).not.toBe(sourceSpotId);
+      const clonedSpotId = cloned.spots[0]!.id;
+      const clonedMeta = cloned.clusterMeta.find(
+        (entry) => entry.clusterKey === 'cluster-1',
+      );
+      expect(clonedMeta).toMatchObject({
+        customName: 'Cụm chia sẻ',
+        customOrder: [clonedSpotId],
+        dayNumber: 2,
+        startTime: '08:30',
+      });
+      expect(clonedMeta?.customOrder).not.toContain(sourceSpotId);
+
+      // 8. Cloning again suffixes the duplicate title.
+      const secondCloneRes = await request(app.getHttpServer())
+        .post(`/shared/${newToken}/clone`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(201);
+      expect((secondCloneRes.body as { title: string }).title).toBe(
+        `${updatedTitle} (2)`,
+      );
+
+      // 9. Disabling sharing revokes both read and clone endpoints.
+      const disableRes = await request(app.getHttpServer())
+        .post(`/trips/${trip.id}/share`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send({ enabled: false })
+        .expect(200);
+      expect(disableRes.body).toEqual({
+        enabled: false,
+        shareToken: null,
+        sharedAt: null,
+      });
+      await request(app.getHttpServer()).get(`/shared/${newToken}`).expect(404);
+      const cloneAfterDisable = await request(app.getHttpServer())
+        .post(`/shared/${newToken}/clone`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(404);
+      expect((cloneAfterDisable.body as { message: string }).message).toBe(
+        MessageCode.SHARE_NOT_FOUND,
+      );
+
+      // 10. Anonymous reads are rate limited after 60 requests per minute.
+      shareRateLimitGuard.enable();
+      shareRateLimitGuard.reset();
+      try {
+        for (let attempt = 0; attempt < 60; attempt += 1) {
+          const res = await request(app.getHttpServer()).get(`/shared/${newToken}`);
+          expect(res.status).not.toBe(429);
+        }
+        const limited = await request(app.getHttpServer())
+          .get(`/shared/${newToken}`)
+          .expect(429);
+        expect((limited.body as { message: string }).message).toBe(
+          MessageCode.SHARE_RATE_LIMITED,
+        );
+      } finally {
+        shareRateLimitGuard.disable();
+      }
     });
   });
 

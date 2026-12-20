@@ -181,6 +181,15 @@ export class UpdateTripDto {
   settings?: TripSettingsDto;
 }
 
+export class UpdateTripShareDto {
+  @IsBoolean({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  enabled!: boolean;
+
+  @IsOptional()
+  @IsBoolean({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  regenerate?: boolean;
+}
+
 export class SeedDalatDto {
   @IsOptional()
   @IsString()

@@ -107,12 +107,45 @@ export interface Trip extends Timestamps {
   baseLng?: number | null;
   /** Optional trip start date (`"YYYY-MM-DD"`); null/undefined = unset. */
   startDate?: string | null;
+  /** Opaque public share token when trip sharing is enabled; null/undefined when private. */
+  shareToken?: string | null;
+  /** ISO timestamp when sharing was enabled or last regenerated. */
+  sharedAt?: string | null;
   epsKm: number;
   sectorDeg: number;
   coreRadiusKm: number;
   algorithm: ClusteringAlgorithm;
   spots: Spot[];
   clusterMeta: ClusterMetaEntry[];
+}
+
+export interface TripShareStatus {
+  enabled: boolean;
+  shareToken: string | null;
+  sharedAt: string | null;
+}
+
+/** Public read-only spot representation (strictly omits owner `visited` state). */
+export type SharedSpot = Omit<Spot, 'visited'>;
+
+/** Public read-only trip payload (strictly omits `id`, `userId`, owner `email`, and `spot.visited`). */
+export interface SharedTrip {
+  shareToken: string;
+  sharedAt: string;
+  ownerDisplayName: string | null;
+  title: string;
+  description?: string | null;
+  baseName?: string | null;
+  baseLat?: number | null;
+  baseLng?: number | null;
+  startDate?: string | null;
+  epsKm: number;
+  sectorDeg: number;
+  coreRadiusKm: number;
+  algorithm: ClusteringAlgorithm;
+  spots: SharedSpot[];
+  clusterMeta: ClusterMetaEntry[];
+  updatedAt: string;
 }
 
 export interface UserProfile {
