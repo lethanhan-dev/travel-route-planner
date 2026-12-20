@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  Calendar,
   Check,
   ChevronDown,
   Crosshair,
@@ -22,6 +23,7 @@ import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
 import { CATEGORY_FILTERS, countByCategory } from '../lib/categories';
+import { styleForClusterKey } from '../lib/clusterColors';
 import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { navigateTo } from '../lib/routes';
@@ -31,6 +33,8 @@ import { ClusterCard } from './ClusterCard';
 import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
 import { Omnibox } from './Omnibox';
 import { ConfirmModal, EmptyState, LanguageSwitcher, Segmented, Spinner } from './common';
+import { DayFilterBar, formatDayChipLabel } from './DayFilterBar';
+import { DepartureDatePicker } from './DepartureDatePicker';
 import type { PlannerHandlers } from './planHandlers';
 
 export interface TripSidebarProps {
@@ -135,6 +139,16 @@ export function TripSidebar({
     ? `${t('settings.corridorShort')} · ${settings.coreRadiusKm.toFixed(1)} km · ${sectorLabel}`
     : `${t('settings.dbscanShort')} · ${settings.epsKm.toFixed(1)} km`;
   const filteredEmpty = clusters.length === 0 && spots.length > 0 && categoryFilter !== 'all';
+  const dayFilterLabel =
+    planner.dayFilter === 'all'
+      ? null
+      : planner.dayFilter === 'unscheduled'
+        ? t('itinerary.unscheduled')
+        : formatDayChipLabel(planner.dayFilter, activeTrip?.startDate, 'desktop', t);
+  const dayFilterEmpty =
+    !filteredEmpty && planner.dayFilter !== 'all' && clusters.length === 0;
+  const quickAssignTargetDay =
+    typeof planner.dayFilter === 'number' ? planner.dayFilter : null;
   const visibleFilters = CATEGORY_FILTERS.filter(
     (filter) => filter.id === 'all' || (counts[filter.id] ?? 0) > 0 || filter.id === categoryFilter,
   );
@@ -273,7 +287,10 @@ export function TripSidebar({
                   {activeTrip?.title ?? t('sidebar.noTrips')}
                 </span>
                 <span className="block truncate text-[10px] text-slate-400">
-                  {t('format.spotsAndClusters', { spots: spots.length, clusters: clusters.length })}
+                  {t('format.spotsAndClusters', {
+                    spots: spots.length,
+                    clusters: planner.allClusters.length,
+                  })}
                 </span>
               </span>
               <ChevronDown
@@ -358,6 +375,15 @@ export function TripSidebar({
               : t('templates.triggerButton')}
           </button>
         </div>
+
+        {activeTrip ? (
+          <DepartureDatePicker
+            value={activeTrip.startDate ?? null}
+            onChange={(next) => void planner.updateTripStartDate(next)}
+            variant="pill"
+            size="desktop"
+          />
+        ) : null}
 
         {isGuest && !guestBannerDismissed ? (
           <div className="mb-2.5 rounded-xl border border-amber-200/90 bg-amber-50/90 p-2.5">
@@ -568,6 +594,14 @@ export function TripSidebar({
             </div>
           ) : null}
         </div>
+        <DayFilterBar
+          tripDays={planner.tripDays}
+          startDate={activeTrip?.startDate}
+          value={planner.dayFilter}
+          onChange={planner.setDayFilter}
+          variant="desktop"
+          className="mb-2"
+        />
         {planner.loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
             <Spinner /> {t('sidebar.loadingTrips')}
@@ -589,6 +623,60 @@ export function TripSidebar({
               className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
             >
               {t('sidebar.showAll')}
+            </button>
+          </div>
+        ) : dayFilterEmpty ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+              <Calendar className="h-4 w-4" />
+            </span>
+            <p className="text-[12.5px] font-semibold text-slate-700">
+              {t('itinerary.emptyDayTitle', { label: dayFilterLabel ?? '' })}
+            </p>
+            {quickAssignTargetDay !== null && planner.allClusters.length > 0 ? (
+              <>
+                <p className="text-[11px] leading-snug text-slate-400">
+                  {t('itinerary.quickAssignHint')}
+                </p>
+                <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
+                  {planner.allClusters.map((cluster) => {
+                    const pillStyle = styleForClusterKey(cluster.key, planner.allClusters);
+                    return (
+                      <button
+                        key={cluster.key}
+                        type="button"
+                        onClick={() =>
+                          void planner.updateClusterSchedule(cluster.key, {
+                            dayNumber: quickAssignTargetDay,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                      >
+                        <Plus className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                        <span
+                          className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+                          style={{ background: pillStyle.soft, color: pillStyle.text }}
+                          aria-hidden="true"
+                        >
+                          {pillStyle.badge}
+                        </span>
+                        <span className="max-w-[120px] truncate">{cluster.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <p className="text-[11px] leading-snug text-slate-400">
+                {t('itinerary.emptyDayHint')}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => planner.setDayFilter('all')}
+              className="mt-1 rounded-lg bg-ink-900 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-ink-800"
+            >
+              {t('itinerary.showAllDays')}
             </button>
           </div>
         ) : clusters.length === 0 ? (

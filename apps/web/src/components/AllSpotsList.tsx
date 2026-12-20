@@ -178,7 +178,7 @@ export function AllSpotsList({
           {filteredSpots.map((spot) => {
             const ownerCluster = clusterBySpotId.get(spot.id);
             const style = ownerCluster
-              ? styleForClusterKey(ownerCluster.key, planner.clusters)
+              ? styleForClusterKey(ownerCluster.key, planner.allClusters)
               : null;
             const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
             return (

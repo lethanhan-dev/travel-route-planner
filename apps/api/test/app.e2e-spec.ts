@@ -381,6 +381,8 @@ describe('Travel Route Planner API (e2e)', () => {
       clusterKey: 'cluster-1',
       customName: 'Trung tâm (Ngày 1)',
       customOrder: [],
+      dayNumber: null,
+      startTime: null,
     });
 
     // Compute clusters with OSRM fallback to Haversine
@@ -503,6 +505,8 @@ describe('Travel Route Planner API (e2e)', () => {
       clusterKey: 'cluster-1',
       customName: '',
       customOrder: [s3, s1, s2],
+      dayNumber: null,
+      startTime: null,
     });
 
     const reload = await request(app.getHttpServer())
@@ -527,6 +531,8 @@ describe('Travel Route Planner API (e2e)', () => {
       clusterKey: 'cluster-1',
       customName: 'Ngày 1',
       customOrder: [s3, s1, s2],
+      dayNumber: null,
+      startTime: null,
     });
 
     const resetRes = await request(app.getHttpServer())
@@ -538,6 +544,8 @@ describe('Travel Route Planner API (e2e)', () => {
       clusterKey: 'cluster-1',
       customName: 'Ngày 1',
       customOrder: [],
+      dayNumber: null,
+      startTime: null,
     });
 
     await request(app.getHttpServer())
@@ -551,6 +559,143 @@ describe('Travel Route Planner API (e2e)', () => {
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ spotIds: [s1, '00000000-0000-0000-0000-000000000000'] })
       .expect(404);
+  });
+
+  it('sets and clears startDate via PATCH /trips/:id and rejects invalid calendar dates', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'Trip có ngày khởi hành' })
+      .expect(201);
+    const trip = createRes.body as { id: string; startDate: string | null };
+    expect(trip.startDate).toBeNull();
+
+    const setRes = await request(app.getHttpServer())
+      .patch(`/trips/${trip.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ startDate: '2026-12-20' })
+      .expect(200);
+    expect((setRes.body as { startDate: string | null }).startDate).toBe('2026-12-20');
+
+    const reload = await request(app.getHttpServer())
+      .get(`/trips/${trip.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    expect((reload.body as { startDate: string | null }).startDate).toBe('2026-12-20');
+
+    const clearRes = await request(app.getHttpServer())
+      .patch(`/trips/${trip.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ startDate: null })
+      .expect(200);
+    expect((clearRes.body as { startDate: string | null }).startDate).toBeNull();
+
+    const invalidRes = await request(app.getHttpServer())
+      .patch(`/trips/${trip.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ startDate: '2026-02-30' })
+      .expect(400);
+    expect((invalidRes.body as { message: string }).message).toBe(
+      MessageCode.VALIDATION_INVALID_INPUT,
+    );
+  });
+
+  it('schedules clusters and validates dayNumber/startTime, including cross-user 404', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ title: 'Trip lịch trình' })
+      .expect(201);
+    const trip = createRes.body as { id: string };
+
+    const scheduleRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/schedule`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ dayNumber: 2, startTime: '08:30' })
+      .expect(200);
+    expect(scheduleRes.body).toEqual({
+      clusterKey: 'cluster-1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    for (const payload of [
+      { dayNumber: 0 },
+      { dayNumber: 31 },
+      { startTime: '25:00' },
+    ]) {
+      await request(app.getHttpServer())
+        .put(`/trips/${trip.id}/clusters/cluster-1/schedule`)
+        .set('Authorization', `Bearer ${tokenA}`)
+        .send(payload)
+        .expect(400);
+    }
+
+    await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/schedule`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ dayNumber: 1, startTime: '09:00' })
+      .expect(404);
+  });
+
+  it('preserves cluster schedule when resetting the custom order', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        title: 'Trip giữ lịch trình',
+        spots: [{ name: 'Điểm A', lat: 11.94, lng: 108.44 }],
+      })
+      .expect(201);
+    const trip = createRes.body as { id: string; spots: Array<{ id: string }> };
+    const spotId = trip.spots[0]!.id;
+
+    await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/schedule`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ dayNumber: 1, startTime: '07:45' })
+      .expect(200);
+
+    const orderRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ spotIds: [spotId] })
+      .expect(200);
+    expect(orderRes.body).toEqual({
+      clusterKey: 'cluster-1',
+      customName: '',
+      customOrder: [spotId],
+      dayNumber: 1,
+      startTime: '07:45',
+    });
+
+    const resetRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/clusters/cluster-1/order`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ spotIds: [] })
+      .expect(200);
+    expect(resetRes.body).toEqual({
+      clusterKey: 'cluster-1',
+      customName: '',
+      customOrder: [],
+      dayNumber: 1,
+      startTime: '07:45',
+    });
+
+    const reload = await request(app.getHttpServer())
+      .get(`/trips/${trip.id}`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    const meta = (reload.body as {
+      clusterMeta: Array<{
+        clusterKey: string;
+        dayNumber: number | null;
+        startTime: string | null;
+      }>;
+    }).clusterMeta.find((entry) => entry.clusterKey === 'cluster-1');
+    expect(meta).toMatchObject({ dayNumber: 1, startTime: '07:45' });
   });
 
   it('blocks SSRF URLs on POST /geo/resolve-link', async () => {

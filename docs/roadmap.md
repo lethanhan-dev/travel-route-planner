@@ -1,6 +1,6 @@
 # Travel Route Planner — Master Roadmap & Product Summary
 
-Cập nhật: 2026-12-19 · Baseline: `main` (`79537d4`)
+Cập nhật: 2026-12-20 · Baseline: `main` (`2809109`)
 
 ## 1. Tính năng chính đã hoàn thành (Live trên Production)
 - **Quản lý chuyến đi & địa điểm:** Tạo/sửa/xóa chuyến đi, chọn điểm xuất phát (Base), thêm điểm qua tìm kiếm địa danh (Photon + Nominatim + sẵn Goong), dán link Google Maps (có chống SSRF), chấm trực tiếp trên bản đồ (`Pin-on-Map`), xem danh sách điểm không cần mở modal sửa, xuất/nhập JSON & CSV.
@@ -9,6 +9,7 @@ Cập nhật: 2026-12-19 · Baseline: `main` (`79537d4`)
 - **Khám phá quán quanh đây & Giờ mở cửa:** Tải POI theo khung bản đồ (ưu tiên `overpass.openstreetmap.fr` + cooldown 3 phút + fallback `photon` / `overpass-api.de` / `overpass.private.coffee`), hiển thị trạng thái Đang mở / Sắp đóng / Đã đóng (read-only), bộ mẫu chuyến đi tỉnh thành (Đà Lạt, Sài Gòn, Phú Quốc…) kèm gợi ý theo vị trí.
 - **Guest Mode & Tài khoản:** Dùng thử ngay không cần đăng nhập (tối đa 3 chuyến lưu `localStorage`), tự chuyển toàn bộ chuyến đi sang tài khoản khi đăng ký/đăng nhập; hỗ trợ Email/Mật khẩu & Google OAuth 2.0 (PKCE + `httpOnly` cookie), xoay vòng Refresh Token, đổi mật khẩu, đăng xuất mọi thiết bị; song ngữ VI/EN.
 - **Landing Page, Privacy Policy & Brand Polish (`feature/landing-page`):** Landing Page Light-first Teal/Mint-Emerald (văn người thật VI/EN), khối xem thử tương tác 3 thành phố mẫu (**Đà Lạt · Sài Gòn · Phú Quốc**), trang `/privacy` độc lập, code-splitting route (`React.lazy`), typography `Be Vietnam Pro`, SVG favicon, header cố định chống rung khi cuộn, và chuyển hướng người đã đăng nhập (`/` và `/welcome` → `/app`, link `"Giới thiệu"` chỉ hiện với khách).
+- **Lịch trình theo ngày & khung giờ (`feature/day-itinerary` — sẵn sàng merge/deploy):** Ngày khởi hành tùy chọn (`DepartureDatePicker` dạng lịch tháng chặn ngày quá khứ + nhãn `Hôm nay`), gán nhóm theo Ngày 1..N (luôn hiện `Ngày 1`, xóa ngày trống 1 chạm / xóa ngày có nhóm kèm xác nhận nội tuyến), giờ xuất phát dạng combobox tự nhập + chọn nhanh (strict 24h VI / 12h AM-PM EN, lưu chuẩn `"HH:mm"`), đánh dấu ngày trống + gán nhanh 1 chạm, đối chiếu giờ mở cửa thực tế theo ngày/giờ xuất phát (không đếm thời gian dừng ảo), và tối ưu cache marker chống rung bản đồ khi đổi tab ngày. *(Cần chạy Prisma migration `20261220121500_trip_day_itinerary` khi deploy.)*
 
 ## 2. Chốt BA — Feature Landing Page (`feature/landing-page`) — ✅ Đã hoàn thành trên nhánh `feature/landing-page`
 - **Quyết định BA (`1A, 2A, 3A, 4A`):**
@@ -23,7 +24,7 @@ Cập nhật: 2026-12-19 · Baseline: `main` (`79537d4`)
 |---|---|---|---|
 | **Đã xong (`feature/landing-page`)** | **Landing Page giới thiệu app** *(BA đã chốt)* | `feature/landing-page` | Nhìn 3 giây hiểu app làm gì (Hero 3 thẻ, chọn thử 3 thành phố mẫu, 4 bước, Trước/Sau, FAQ, Privacy Policy `/privacy`, VI/EN, code-splitting). |
 | **P1** | **Chia sẻ chuyến đi (`Trip Sharing`)** | `feature/trip-sharing` | Tạo link xem chỉ-đọc gửi bạn bè đi cùng + nút *"Lưu bản sao về tài khoản"*. |
-| **P2** | **Lịch trình theo ngày & khung giờ** | `feature/day-itinerary` | Gán nhóm vào Ngày 1/2/3, giờ xuất phát + thời gian dừng mỗi điểm, cảnh báo nếu giờ đến trùng giờ đóng cửa. |
+| **Đã xong (`feature/day-itinerary`)** | **Lịch trình theo ngày & khung giờ** | `feature/day-itinerary` | Ngày khởi hành (`DepartureDatePicker` chặn ngày quá khứ + nhãn `Hôm nay`), gán nhóm Ngày 1..N (luôn hiện `Ngày 1`, xóa ngày có xác nhận), giờ xuất phát 24h VI / 12h AM-PM EN dạng combobox tự nhập + chọn nhanh, đánh dấu ngày trống + gán nhanh 1 chạm, đối chiếu giờ mở cửa thực tế theo ngày/giờ xuất phát. |
 | **P2** | **Bộ lọc điểm trong chuyến đi** | `feature/trip-spot-filters` | Lọc theo danh mục (Ăn uống, Cà phê, Tham quan…), Chưa đi / Đã đi, Đang mở cửa. |
 | **P2** | **Quên mật khẩu & Xác thực email** | `feature/auth-email-recovery` | Nối bảng `auth_tokens` & `emailVerifiedAt` đã có sẵn với dịch vụ gửi mail (Resend/SMTP). |
 | **P3** | **Quản lý thiết bị & tài khoản nâng cao** | `feature/account-sessions` | Xem/thu hồi từng phiên đăng nhập (`refresh_tokens.userAgent`), xóa tài khoản, liên kết/hủy Google thủ công. |

@@ -62,6 +62,7 @@ model Trip {
   baseName    String?
   baseLat     Float?
   baseLng     Float?
+  startDate   String?  @db.VarChar(10)
   epsKm       Float    @default(2.5)
   sectorDeg   Float    @default(30)
   coreRadiusKm Float   @default(1.5)
@@ -104,6 +105,8 @@ model ClusterMeta {
   clusterKey  String
   customName  String   @default("")
   customOrder String[] @default([])
+  dayNumber   Int?
+  startTime   String?  @db.VarChar(5)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 

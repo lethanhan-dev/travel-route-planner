@@ -4,9 +4,11 @@ import { useTranslation } from 'react-i18next';
 import {
   ArrowRightLeft,
   ArrowUpDown,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   ExternalLink,
   GripVertical,
   MoreVertical,
@@ -15,7 +17,13 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
-import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
+import {
+  normalizeOpeningHours,
+  type Cluster,
+  type MessageRef,
+  type RouteStep,
+  type Spot,
+} from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import {
   computeRailY,
@@ -28,7 +36,16 @@ import {
 import { translateMessage } from '../i18n';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
-import { formatDistanceFromBase, formatDuration, formatKm, visitedCounter } from '../lib/format';
+import {
+  formatClockTime,
+  formatDistanceFromBase,
+  formatDuration,
+  formatKm,
+  formatOpeningHoursDisplay,
+  visitedCounter,
+} from '../lib/format';
+import { ClusterScheduleDrawer } from './ClusterScheduleDrawer';
+import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 
 export type ClusterVariant = 'desktop' | 'mobile';
@@ -88,13 +105,14 @@ export function ClusterCard({
   onFocusCluster,
   onFocusSpot,
 }: ClusterCardProps): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const [renaming, setRenaming] = useState(false);
   const [draftName, setDraftName] = useState(cluster.name);
   const [menu, setMenu] = useState<SpotMenuAnchor | null>(null);
   const [moveTarget, setMoveTarget] = useState<Spot | null>(null);
   const [reorderMode, setReorderMode] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [flashRailY, setFlashRailY] = useState<number | null>(null);
   const [settledSpotId, setSettledSpotId] = useState<string | null>(null);
   const lastRailYRef = useRef<number>(0);
@@ -116,11 +134,13 @@ export function ClusterCard({
   }, [isRecent, open]);
 
   const style = useMemo(
-    () => styleForClusterKey(cluster.key, planner.clusters),
-    [cluster.key, planner.clusters],
+    () => styleForClusterKey(cluster.key, planner.allClusters),
+    [cluster.key, planner.allClusters],
   );
   const spots = useMemo(() => planner.orderedSpots(cluster), [planner, cluster]);
   const route = planner.routeOfCluster(cluster.key);
+  const schedule = planner.clusterScheduleOf(cluster.key);
+  const startDate = planner.activeTrip?.startDate ?? null;
   const counter = visitedCounter(spots);
   const maps = useMemo(() => planner.googleMapsFor(cluster), [planner, cluster]);
   const distance = formatKm(route?.totalDistanceKm ?? null);
@@ -238,6 +258,28 @@ export function ClusterCard({
       return;
     }
     void planner.renameCluster(cluster.key, trimmed);
+  };
+
+  /**
+   * `route.steps` is one entry per ordered spot (base excluded) in both the
+   * Haversine fallback and OSRM responses, so index alignment is exact when the
+   * lengths match; otherwise fall back to matching real `spotId`s.
+   */
+  const stepForIndex = (index: number): RouteStep | undefined => {
+    if (!route) {
+      return undefined;
+    }
+    if (route.steps.length === spots.length) {
+      return route.steps[index];
+    }
+    const spot = spots[index];
+    return spot ? route.steps.find((candidate) => candidate.spotId === spot.id) : undefined;
+  };
+
+  const openSchedule = (event: React.MouseEvent<HTMLButtonElement>): void => {
+    event.stopPropagation();
+    ensureFocused();
+    setScheduleOpen(true);
   };
 
   const openMenu = (event: React.MouseEvent<HTMLButtonElement>, spot: Spot): void => {
@@ -366,6 +408,47 @@ export function ClusterCard({
         )}
       </header>
 
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5">
+        <button
+          type="button"
+          onClick={openSchedule}
+          className={`inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+            schedule.dayNumber !== null
+              ? 'bg-brand-50 text-brand-700 hover:bg-brand-100'
+              : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          {schedule.dayNumber !== null ? (
+            <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
+          ) : null}
+          <span className="truncate">
+            {schedule.dayNumber !== null
+              ? formatDayChipLabel(schedule.dayNumber, startDate, 'mobile', t)
+              : t('itinerary.assignDay')}
+          </span>
+          <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+        </button>
+        {schedule.startTime ? (
+          <button
+            type="button"
+            onClick={openSchedule}
+            className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100"
+          >
+            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">
+              {t('itinerary.departureTimeLabel', {
+                time: formatClockTime(schedule.startTime, i18n.language),
+              })}
+            </span>
+          </button>
+        ) : null}
+        {spots.length > 0 && route ? (
+          <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+            {duration} · {distance}
+          </span>
+        ) : null}
+      </div>
+
       {open ? (
         <div className="border-t border-slate-100">
           {isCustomOrder ? (
@@ -468,6 +551,26 @@ export function ClusterCard({
                 );
               }
 
+              const step = stepForIndex(index);
+              const prevStep = index > 0 ? stepForIndex(index - 1) : undefined;
+              const legKm = step ? step.distanceKm : 0;
+              const legMin = step
+                ? index === 0
+                  ? step.etaMin
+                  : Math.max(0, step.etaMin - (prevStep?.etaMin ?? 0))
+                : 0;
+              const showLeg = legKm > 0 && (index > 0 || planner.hasBase);
+              const normalizedHours = normalizeOpeningHours(spot.openingHours);
+              const hoursDisplay =
+                schedule.startTime && normalizedHours !== '24/7' && normalizedHours !== null
+                  ? formatOpeningHoursDisplay(normalizedHours, i18n.language)
+                  : null;
+              const badgeSchedule = {
+                startDate,
+                dayNumber: schedule.dayNumber,
+                startTime: schedule.startTime,
+              };
+
               return (
                 <li
                   key={spot.id}
@@ -476,7 +579,7 @@ export function ClusterCard({
                   ref={isRecentSpot ? recentRowRef : undefined}
                   {...(!compact && canReorder ? reorder.rowDragProps(index) : {})}
                   style={reorder.itemStyle(index)}
-                  className={`group relative flex items-start gap-1.5 px-2.5 py-1.5 transition-colors ${
+                  className={`group relative px-2.5 py-1.5 transition-colors ${
                     isRecentSpot
                       ? 'rounded-lg bg-brand-50/90 ring-1 ring-inset ring-brand-200'
                       : ''
@@ -488,6 +591,18 @@ export function ClusterCard({
                     !compact && canReorder ? 'cursor-grab active:cursor-grabbing' : ''
                   }`}
                 >
+                  {showLeg ? (
+                    <div className="mb-1 flex items-center gap-1 pl-[26px] text-[10px] font-medium text-slate-400">
+                      <span aria-hidden="true">↓</span>
+                      <span className="tabular-nums">{formatDuration(legMin)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{formatKm(legKm)}</span>
+                      {index === 0 ? (
+                        <span className="truncate">{t('itinerary.legFromBase')}</span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="flex items-start gap-1.5">
                   {!compact && canReorder ? (
                     <button
                       type="button"
@@ -573,11 +688,27 @@ export function ClusterCard({
                       {formatDistanceFromBase(spot, planner.base)}
                     </span>
                     {spot.openingHours ? (
-                      <OpeningHoursBadge
-                        openingHours={spot.openingHours}
-                        size="xs"
-                        className="mt-0.5"
-                      />
+                      hoursDisplay ? (
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span className="whitespace-nowrap text-[10.5px] text-slate-500">
+                            {hoursDisplay}
+                          </span>
+                          <OpeningHoursBadge
+                            openingHours={spot.openingHours}
+                            size="xs"
+                            className="shrink-0"
+                            schedule={badgeSchedule}
+                          />
+                        </span>
+                      ) : (
+                        <span className="mt-0.5 flex max-w-full">
+                          <OpeningHoursBadge
+                            openingHours={spot.openingHours}
+                            size="xs"
+                            schedule={badgeSchedule}
+                          />
+                        </span>
+                      )
                     ) : null}
                   </button>
                   {!compact && canReorder ? (
@@ -614,6 +745,7 @@ export function ClusterCard({
                   >
                     <MoreVertical className="h-3.5 w-3.5" />
                   </button>
+                  </div>
                 </li>
               );
             })}
@@ -678,6 +810,22 @@ export function ClusterCard({
           }}
         />
       ) : null}
+
+      <ClusterScheduleDrawer
+        open={scheduleOpen}
+        clusterName={cluster.name}
+        existingDays={planner.tripDays.days}
+        countsByDay={planner.tripDays.countsByDay}
+        startDate={startDate}
+        dayNumber={schedule.dayNumber}
+        startTime={schedule.startTime}
+        variant={compact ? 'mobile' : 'desktop'}
+        onSave={(patch) => {
+          void planner.updateClusterSchedule(cluster.key, patch);
+        }}
+        onDeleteDay={planner.deleteDay}
+        onClose={() => setScheduleOpen(false)}
+      />
     </section>
   );
 }
@@ -745,7 +893,7 @@ export function SpotOptionsMenu({
           {planner.clusters
             .filter((candidate) => candidate.key !== currentClusterKey)
             .map((candidate) => {
-              const candidateStyle = styleForClusterKey(candidate.key, planner.clusters);
+              const candidateStyle = styleForClusterKey(candidate.key, planner.allClusters);
               return (
                 <button
                   key={candidate.key}

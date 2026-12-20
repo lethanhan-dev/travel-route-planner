@@ -14,6 +14,7 @@ import { mergeStagedSpots } from '../lib/batchSpots';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
+import { DepartureDatePicker } from './DepartureDatePicker';
 import { SearchDropdown } from './SearchDropdown';
 import {
   TripSpotsEditor,
@@ -50,6 +51,7 @@ export function CreateTripModal({
 }: CreateTripModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
+  const [startDate, setStartDate] = useState('');
   const [baseName, setBaseName] = useState('');
   const [basePoint, setBasePoint] = useState<GeoPoint | null>(null);
   const [spots, setSpots] = useState<StagedTripSpot[]>([]);
@@ -68,6 +70,7 @@ export function CreateTripModal({
       return;
     }
     setTitle('');
+    setStartDate('');
     setBaseName('');
     setBasePoint(null);
     setSpots([]);
@@ -155,6 +158,7 @@ export function CreateTripModal({
     try {
       const payload: CreateTripPayload = {
         title: trimmedTitle,
+        ...(startDate ? { startDate } : {}),
         ...(basePoint ? { baseName: trimmedBase, base: basePoint } : {}),
         spots: spots.map((spot) => ({
           name: spot.name,
@@ -219,6 +223,30 @@ export function CreateTripModal({
             className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           />
         </label>
+
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              {t('createTrip.startDateLabel')}
+            </span>
+            {startDate ? (
+              <button
+                type="button"
+                onClick={() => setStartDate('')}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 transition hover:underline"
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+                {t('itinerary.clearDate')}
+              </button>
+            ) : null}
+          </div>
+          <DepartureDatePicker
+            value={startDate || null}
+            onChange={(next) => setStartDate(next ?? '')}
+            variant="field"
+            ariaLabel={t('createTrip.startDateLabel')}
+          />
+        </div>
 
         {/* -------------------------------------------------- starting point */}
         <div className="space-y-2 rounded-xl border border-brand-100 bg-brand-50/60 px-3 py-2.5">

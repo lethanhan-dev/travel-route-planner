@@ -170,6 +170,7 @@ export interface CreateTripPayload {
   description?: string;
   baseName?: string | null;
   base?: { lat: number; lng: number } | null;
+  startDate?: string | null;
   spots?: SpotPayload[];
 }
 
@@ -188,6 +189,12 @@ export interface BasePayload {
 export interface UpdateTripPayload extends BasePayload {
   title?: string;
   description?: string;
+  startDate?: string | null;
+}
+
+export interface ClusterSchedulePayload {
+  dayNumber?: number | null;
+  startTime?: string | null;
 }
 
 export interface SpotPayload {
@@ -281,6 +288,11 @@ export interface ApiClient {
   deleteSpot: (tripId: string, spotId: string) => Promise<void>;
   renameCluster: (tripId: string, clusterKey: string, customName: string) => Promise<ClusterMetaEntry>;
   reorderCluster: (tripId: string, clusterKey: string, spotIds: string[]) => Promise<ClusterMetaEntry>;
+  updateClusterSchedule: (
+    tripId: string,
+    clusterKey: string,
+    payload: ClusterSchedulePayload,
+  ) => Promise<ClusterMetaEntry>;
   resolveLink: (url: string) => Promise<ResolvedMapLink>;
   searchGeo: (params: GeoSearchParams, signal?: AbortSignal) => Promise<GeoSearchResult[]>;
   route: (stops: RouteStopPayload[], signal?: AbortSignal) => Promise<RoutePlan>;
@@ -510,6 +522,11 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       request<ClusterMetaEntry>(
         `/trips/${encodeURIComponent(tripId)}/clusters/${encodeURIComponent(clusterKey)}/order`,
         { method: 'PUT', body: { spotIds } },
+      ),
+    updateClusterSchedule: (tripId, clusterKey, payload) =>
+      request<ClusterMetaEntry>(
+        `/trips/${encodeURIComponent(tripId)}/clusters/${encodeURIComponent(clusterKey)}/schedule`,
+        { method: 'PUT', body: payload },
       ),
     resolveLink: (url) =>
       request<ResolvedMapLink>('/geo/resolve-link', {

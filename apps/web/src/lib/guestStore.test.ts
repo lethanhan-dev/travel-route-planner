@@ -72,6 +72,7 @@ function makeRemoteClient(): ApiClient {
     deleteSpot: vi.fn(),
     renameCluster: vi.fn(),
     reorderCluster: vi.fn(),
+    updateClusterSchedule: vi.fn(),
     resolveLink: vi.fn(),
     searchGeo: vi.fn(),
     route: vi.fn(),
@@ -208,6 +209,148 @@ describe('dirty tracking and cluster metadata', () => {
     await expect(client.getTrip('missing')).rejects.toMatchObject({
       status: 404,
       message: MessageCode.TRIP_NOT_FOUND,
+    });
+  });
+});
+
+describe('itinerary schedule and startDate', () => {
+  it('updateClusterSchedule creates, merges and clears while preserving name and order', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    const tripId = trip?.id ?? '';
+    const spots = (await client.getTrip(tripId)).spots;
+
+    const created = await client.updateClusterSchedule(tripId, 'cluster-1', {
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+    expect(created).toMatchObject({
+      clusterKey: 'cluster-1',
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    await client.renameCluster(tripId, 'cluster-1', 'Trung tâm');
+    await client.reorderCluster(tripId, 'cluster-1', [spots[1]?.id ?? '', spots[0]?.id ?? '']);
+
+    const merged = await client.updateClusterSchedule(tripId, 'cluster-1', { startTime: '09:15' });
+    expect(merged.dayNumber).toBe(2);
+    expect(merged.startTime).toBe('09:15');
+    expect(merged.customName).toBe('Trung tâm');
+    expect(merged.customOrder).toEqual([spots[1]?.id, spots[0]?.id]);
+
+    const clearedDay = await client.updateClusterSchedule(tripId, 'cluster-1', { dayNumber: null });
+    expect(clearedDay).toMatchObject({ dayNumber: null, startTime: '09:15' });
+
+    await expect(
+      client.updateClusterSchedule(tripId, 'cluster-1', { dayNumber: 31 }),
+    ).rejects.toMatchObject({ status: 400, message: MessageCode.VALIDATION_INVALID_INPUT });
+    await expect(
+      client.updateClusterSchedule(tripId, 'cluster-1', { startTime: '25:00' }),
+    ).rejects.toMatchObject({ status: 400, message: MessageCode.VALIDATION_INVALID_INPUT });
+
+    const preserved = (await client.getTrip(tripId)).clusterMeta.find(
+      (meta) => meta.clusterKey === 'cluster-1',
+    );
+    expect(preserved).toMatchObject({ dayNumber: null, startTime: '09:15' });
+  });
+
+  it('removes the meta row when the schedule clears and no name or order remains', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    const tripId = trip?.id ?? '';
+
+    await client.updateClusterSchedule(tripId, 'cluster-9', { dayNumber: 1 });
+    expect(
+      (await client.getTrip(tripId)).clusterMeta.find((meta) => meta.clusterKey === 'cluster-9'),
+    ).toBeDefined();
+
+    const cleared = await client.updateClusterSchedule(tripId, 'cluster-9', { dayNumber: null });
+    expect(cleared).toMatchObject({
+      customName: '',
+      customOrder: [],
+      dayNumber: null,
+      startTime: null,
+    });
+    expect(
+      (await client.getTrip(tripId)).clusterMeta.find((meta) => meta.clusterKey === 'cluster-9'),
+    ).toBeUndefined();
+  });
+
+  it('deleteSpot and reorderCluster([]) preserve dayNumber and startTime', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0];
+    const tripId = trip?.id ?? '';
+    const spots = (await client.getTrip(tripId)).spots;
+    const first = spots[0]?.id ?? '';
+    const second = spots[1]?.id ?? '';
+
+    await client.updateClusterSchedule(tripId, 'cluster-1', { dayNumber: 1, startTime: '08:00' });
+    await client.reorderCluster(tripId, 'cluster-1', [first, second]);
+
+    const clearedOrder = await client.reorderCluster(tripId, 'cluster-1', []);
+    expect(clearedOrder).toMatchObject({ customOrder: [], dayNumber: 1, startTime: '08:00' });
+    const afterReorder = (await client.getTrip(tripId)).clusterMeta.find(
+      (entry) => entry.clusterKey === 'cluster-1',
+    );
+    expect(afterReorder).toMatchObject({ dayNumber: 1, startTime: '08:00' });
+
+    await client.reorderCluster(tripId, 'cluster-1', [first, second]);
+    await client.deleteSpot(tripId, first);
+    const afterDelete = (await client.getTrip(tripId)).clusterMeta.find(
+      (entry) => entry.clusterKey === 'cluster-1',
+    );
+    expect(afterDelete).toMatchObject({
+      customOrder: [second],
+      dayNumber: 1,
+      startTime: '08:00',
+    });
+  });
+
+  it('createTrip and updateTrip persist, sanitize and clear startDate', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const created = await client.createTrip({ title: 'Có ngày đi', startDate: '2026-12-20' });
+    expect(created.startDate).toBe('2026-12-20');
+
+    const updated = await client.updateTrip(created.id, { startDate: '2026-12-22' });
+    expect(updated.startDate).toBe('2026-12-22');
+
+    const invalid = await client.updateTrip(created.id, { startDate: '2026-02-30' });
+    expect(invalid.startDate).toBeNull();
+
+    await client.updateTrip(created.id, { startDate: '2026-12-24' });
+    const cleared = await client.updateTrip(created.id, { startDate: null });
+    expect(cleared.startDate).toBeNull();
+  });
+
+  it('exportTrip and importTrip round-trip startDate and cluster schedule', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({ title: 'Xuất nhập lịch', startDate: '2026-12-20' });
+    await client.updateClusterSchedule(trip.id, 'cluster-1', { dayNumber: 2, startTime: '08:30' });
+
+    const exported = await client.exportTrip(trip.id, ExportFormat.JSON);
+    const parsed = JSON.parse(exported.content) as {
+      trip: {
+        startDate: string | null;
+        clusterMeta: Array<{
+          clusterKey: string;
+          dayNumber?: number | null;
+          startTime?: string | null;
+        }>;
+      };
+    };
+    expect(parsed.trip.startDate).toBe('2026-12-20');
+    expect(parsed.trip.clusterMeta[0]).toMatchObject({
+      clusterKey: 'cluster-1',
+      dayNumber: 2,
+      startTime: '08:30',
+    });
+
+    const imported = await client.importTrip(parsed);
+    expect(imported.startDate).toBe('2026-12-20');
+    expect(imported.clusterMeta.find((meta) => meta.clusterKey === 'cluster-1')).toMatchObject({
+      dayNumber: 2,
+      startTime: '08:30',
     });
   });
 });
@@ -386,5 +529,36 @@ describe('migrateGuestTrips', () => {
 
     expect(countDirtyGuestTrips()).toBe(0);
     expect(getDirtyGuestTrips()).toEqual([]);
+  });
+
+  it('sends startDate and cluster schedule in the import payload', async () => {
+    const remote = makeRemoteClient();
+    const importTrip = vi.mocked(remote.importTrip);
+    importTrip.mockResolvedValue({ id: 'imported-sched' } as Trip);
+
+    const client = createGuestClient(remote);
+    const trip = await client.createTrip({ title: 'Chuyến có lịch', startDate: '2026-12-20' });
+    await client.updateClusterSchedule(trip.id, 'cluster-1', { dayNumber: 2, startTime: '08:30' });
+
+    const result = await migrateGuestTrips(remote);
+    expect(result.migratedCount).toBe(1);
+
+    interface ScheduledImportPayload {
+      trip: {
+        startDate: string | null;
+        clusterMeta: Array<{
+          clusterKey: string;
+          dayNumber?: number | null;
+          startTime?: string | null;
+        }>;
+      };
+    }
+    const payload = importTrip.mock.calls[0]?.[0] as ScheduledImportPayload;
+    expect(payload.trip.startDate).toBe('2026-12-20');
+    expect(payload.trip.clusterMeta[0]).toMatchObject({
+      clusterKey: 'cluster-1',
+      dayNumber: 2,
+      startTime: '08:30',
+    });
   });
 });

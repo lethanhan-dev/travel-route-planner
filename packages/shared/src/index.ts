@@ -6,4 +6,5 @@ export * from './routing.js';
 export * from './mapLinkParser.js';
 export * from './poi.js';
 export * from './openingHours.js';
+export * from './itinerary.js';
 export * from './sampleTrips.js';

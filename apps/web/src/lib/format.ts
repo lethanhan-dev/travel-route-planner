@@ -25,6 +25,57 @@ export function formatDuration(minutes: number | null | undefined): string {
     : i18n.t('format.hoursMinutes', { hours, minutes: String(rest).padStart(2, '0') });
 }
 
+/** Whether the active locale (or the provided one) uses a 12-hour clock with AM/PM. */
+export function isTwelveHourLocale(language?: string): boolean {
+  return ((language ?? i18n.language) || 'vi').toLowerCase().startsWith('en');
+}
+
+/**
+ * Formats a stored 24-hour `"HH:mm"` value for display. Vietnamese keeps the
+ * 24-hour clock, English switches to 12-hour with an AM/PM suffix. Unparseable
+ * values are returned unchanged so third-party opening-hours text survives.
+ */
+export function formatClockTime(hhmm: string | null | undefined, language?: string): string {
+  if (!hhmm) {
+    return '';
+  }
+  const match = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!match) {
+    return hhmm;
+  }
+  const hRaw = match[1];
+  const mRaw = match[2];
+  if (hRaw === undefined || mRaw === undefined) {
+    return hhmm;
+  }
+  const h = Number(hRaw);
+  const m = Number(mRaw);
+  if (!((h >= 0 && h <= 23 && m >= 0 && m <= 59) || (h === 24 && m === 0))) {
+    return hhmm;
+  }
+  if (!isTwelveHourLocale(language)) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  const h24 = h === 24 ? 0 : h;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(m).padStart(2, '0')} ${period}`;
+}
+
+/** Re-formats every `HH:mm` token inside an opening-hours string for display. */
+export function formatOpeningHoursDisplay(
+  text: string | null | undefined,
+  language?: string,
+): string {
+  if (!text) {
+    return '';
+  }
+  if (!isTwelveHourLocale(language) || text.trim() === '24/7') {
+    return text;
+  }
+  return text.replace(/\b(\d{1,2}:\d{2})\b/g, (token) => formatClockTime(token, language));
+}
+
 export function formatDistanceFromBase(spot: Pick<Spot, 'lat' | 'lng'>, base: GeoPoint | null): string {
   if (!base) {
     return i18n.t('common.noBase');

@@ -1,7 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ClusteringAlgorithm, ExportFormat, MessageCode } from '@travel-planner/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import type { ImportTripDto } from './dto/trip.dto.js';
 import { UTF8_BOM } from './trip-export.js';
 import { slugify, TripsService } from './trips.service.js';
 
@@ -207,7 +208,13 @@ describe('TripsService', () => {
     expect(spotCall.data[1]).toEqual(expect.objectContaining({ openingHours: '24/7' }));
 
     const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
-      data: Array<{ clusterKey: string; customName: string; customOrder: string[] }>;
+      data: Array<{
+        clusterKey: string;
+        customName: string;
+        customOrder: string[];
+        dayNumber: number | null;
+        startTime: string | null;
+      }>;
     };
     expect(metaCall.data).toEqual([
       {
@@ -215,6 +222,8 @@ describe('TripsService', () => {
         clusterKey: 'c1',
         customName: 'Cụm 1',
         customOrder: [spotCall.data[0]!.id, spotCall.data[1]!.id, spotCall.data[2]!.id],
+        dayNumber: null,
+        startTime: null,
       },
     ]);
   });
@@ -374,5 +383,201 @@ describe('TripsService', () => {
     expect(tx.trip.create).toHaveBeenNthCalledWith(2, {
       data: expect.objectContaining({ title: 'Đà Lạt 3N2Đ (2)' }),
     });
+  });
+
+  it('normalizes startDate on create and update, and clears it with null', async () => {
+    const { service, prisma, tx } = createTripsService();
+
+    await service.create(USER, { title: 'Trip có ngày', startDate: ' 2026-12-20 ' });
+    expect(tx.trip.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ startDate: '2026-12-20' }),
+    });
+
+    await service.create(USER, { title: 'Trip không ngày' });
+    expect(tx.trip.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ startDate: null }),
+    });
+
+    prisma.trip.findFirst.mockResolvedValue(sampleTrip({ startDate: '2026-12-20' }));
+    prisma.trip.update.mockResolvedValue(sampleTrip({ startDate: '2026-12-21' }));
+    const updated = await service.update(USER, 'trip-1', { startDate: '2026-12-21' });
+    expect(prisma.trip.update).toHaveBeenLastCalledWith({
+      where: { id: 'trip-1' },
+      data: { startDate: '2026-12-21' },
+      include: { spots: true, clusterMeta: true },
+    });
+    expect(updated.startDate).toBe('2026-12-21');
+
+    prisma.trip.findFirst.mockResolvedValue(sampleTrip({ startDate: '2026-12-21' }));
+    prisma.trip.update.mockResolvedValue(sampleTrip({ startDate: null }));
+    const cleared = await service.update(USER, 'trip-1', { startDate: null });
+    expect(prisma.trip.update).toHaveBeenLastCalledWith({
+      where: { id: 'trip-1' },
+      data: { startDate: null },
+      include: { spots: true, clusterMeta: true },
+    });
+    expect(cleared.startDate).toBeNull();
+  });
+
+  it('rejects invalid calendar dates on create and update with BadRequestException', async () => {
+    const { service, prisma, tx } = createTripsService();
+
+    await expect(
+      service.create(USER, { title: 'Sai ngày', startDate: '2026-02-30' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.trip.create).not.toHaveBeenCalled();
+
+    prisma.trip.findFirst.mockResolvedValue(sampleTrip());
+    await expect(
+      service.update(USER, 'trip-1', { startDate: '2026-02-30' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.trip.update).not.toHaveBeenCalled();
+  });
+
+  it('exports startDate and schedule-only cluster meta rows', async () => {
+    const { service, prisma } = createTripsService();
+    prisma.trip.findFirst.mockResolvedValue(
+      sampleTrip({
+        startDate: '2026-12-20',
+        clusterMeta: [
+          {
+            clusterKey: 'c1',
+            customName: 'Ngày 1',
+            customOrder: [],
+            dayNumber: 1,
+            startTime: '08:00',
+          },
+          {
+            clusterKey: 'c2',
+            customName: '',
+            customOrder: [],
+            dayNumber: 2,
+            startTime: '09:30',
+          },
+        ],
+      }),
+    );
+
+    const exported = await service.export(USER, 'trip-1', ExportFormat.JSON);
+    const parsed = JSON.parse(exported.body) as {
+      version: 1;
+      trip: { startDate: string | null; clusterMeta: Array<Record<string, unknown>> };
+    };
+
+    expect(parsed.trip.startDate).toBe('2026-12-20');
+    expect(parsed.trip.clusterMeta).toEqual([
+      {
+        clusterKey: 'c1',
+        customName: 'Ngày 1',
+        customOrder: [],
+        dayNumber: 1,
+        startTime: '08:00',
+      },
+      {
+        clusterKey: 'c2',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: '09:30',
+      },
+    ]);
+  });
+
+  it('round-trips startDate and schedule-only cluster meta through export and import', async () => {
+    const { service, prisma, tx } = createTripsService();
+    prisma.trip.findFirst.mockResolvedValue(
+      sampleTrip({
+        startDate: '2026-12-20',
+        spots: [
+          {
+            id: 'spot-1',
+            tripId: 'trip-1',
+            name: 'Chợ Đà Lạt',
+            lat: 11.9428,
+            lng: 108.4374,
+            category: 'shopping',
+            notes: null,
+            openingHours: null,
+            visited: false,
+            sortOrder: 0,
+            manualClusterId: 'cluster-1',
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+        ],
+        clusterMeta: [
+          {
+            clusterKey: 'c1',
+            customName: '',
+            customOrder: [],
+            dayNumber: 2,
+            startTime: '08:30',
+          },
+        ],
+      }),
+    );
+
+    const exported = await service.export(USER, 'trip-1', ExportFormat.JSON);
+    const parsed = JSON.parse(exported.body) as { version: 1; trip: ImportTripDto['trip'] };
+    await service.import(USER, { version: parsed.version, trip: parsed.trip });
+
+    expect(tx.trip.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ startDate: '2026-12-20' }),
+    });
+    const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(metaCall.data).toEqual([
+      {
+        tripId: 'trip-new',
+        clusterKey: 'c1',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: '08:30',
+      },
+    ]);
+  });
+
+  it('imports valid schedule rows and omits invalid-only schedule rows', async () => {
+    const { service, tx } = createTripsService();
+
+    await service.import(USER, {
+      version: 1,
+      trip: {
+        title: 'Scheduled import',
+        startDate: '2026-12-20',
+        clusterMeta: [
+          { clusterKey: 'day-time', dayNumber: 2, startTime: '08:30' },
+          { clusterKey: 'day-only', dayNumber: 3, startTime: '25:00' },
+          { clusterKey: 'invalid-only', dayNumber: 31, startTime: 'bad' },
+        ],
+      },
+    });
+
+    expect(tx.trip.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ startDate: '2026-12-20' }),
+    });
+    const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(metaCall.data).toEqual([
+      {
+        tripId: 'trip-new',
+        clusterKey: 'day-time',
+        customName: '',
+        customOrder: [],
+        dayNumber: 2,
+        startTime: '08:30',
+      },
+      {
+        tripId: 'trip-new',
+        clusterKey: 'day-only',
+        customName: '',
+        customOrder: [],
+        dayNumber: 3,
+        startTime: null,
+      },
+    ]);
   });
 });
