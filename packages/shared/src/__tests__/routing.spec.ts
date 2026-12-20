@@ -93,6 +93,56 @@ describe('routing', () => {
   });
 });
 
+describe('buildHaversineRoute legGeometries', () => {
+  it('builds one leg per spot when base is provided', () => {
+    const a = spot('a', 11.95, 108.46);
+    const b = spot('b', 11.96, 108.47);
+    const plan = buildHaversineRoute([b, a], BASE);
+
+    expect(plan.legGeometries).toHaveLength(2);
+    expect(plan.steps.map((step) => step.spotId)).toEqual(['a', 'b']);
+    expect(plan.legGeometries?.[0]).toEqual([
+      [BASE.lat, BASE.lng],
+      [a.lat, a.lng],
+    ]);
+    expect(plan.legGeometries?.[1]).toEqual([
+      [a.lat, a.lng],
+      [b.lat, b.lng],
+    ]);
+  });
+
+  it('builds N-1 legs when no base is provided', () => {
+    const a = spot('a', 11.95, 108.46);
+    const b = spot('b', 11.96, 108.47);
+    const c = spot('c', 11.97, 108.48);
+    const plan = buildHaversineRoute([a, b, c]);
+
+    expect(plan.legGeometries).toHaveLength(2);
+    expect(plan.legGeometries?.[0]).toEqual([
+      [a.lat, a.lng],
+      [b.lat, b.lng],
+    ]);
+    expect(plan.legGeometries?.[1]).toEqual([
+      [b.lat, b.lng],
+      [c.lat, c.lng],
+    ]);
+  });
+
+  it('returns an empty legGeometries array for a single spot without base', () => {
+    const plan = buildHaversineRoute([spot('only', 11.95, 108.46)]);
+
+    expect(plan.geometry).toEqual([[11.95, 108.46]]);
+    expect(plan.legGeometries).toEqual([]);
+  });
+
+  it('returns one leg for a single spot with base', () => {
+    const only = spot('only', 11.95, 108.46);
+    const plan = buildHaversineRoute([only], BASE);
+
+    expect(plan.legGeometries).toEqual([[[BASE.lat, BASE.lng], [only.lat, only.lng]]]);
+  });
+});
+
 describe('hasActiveCustomOrder', () => {
   it('is false when the cluster has fewer than two spots', () => {
     expect(hasActiveCustomOrder(['a'], ['a', 'b'])).toBe(false);

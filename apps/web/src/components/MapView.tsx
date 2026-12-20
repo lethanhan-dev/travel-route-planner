@@ -58,6 +58,7 @@ import { formatDistanceFromBase, formatDuration, formatKm } from '../lib/format'
 import { GeolocationError, requestCurrentLocation, type UserLocation } from '../lib/geolocation';
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallback, type PoiBounds } from '../lib/poi';
+import { buildClusterLegSegments, resolveSpotRouteFocus } from '../lib/routeSegments';
 import { Segmented } from './common';
 import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
@@ -168,11 +169,11 @@ function buildBaseIcon(): L.DivIcon {
   });
 }
 
-function buildSpotIcon(order: number, color: string, visited: boolean): L.DivIcon {
+function buildSpotIcon(order: number, color: string, visited: boolean, selected: boolean): L.DivIcon {
   return L.divIcon({
     className: 'map-pin',
     html:
-      `<div class="map-pin__spot${visited ? ' map-pin__spot--visited' : ''}" ` +
+      `<div class="map-pin__spot${visited ? ' map-pin__spot--visited' : ''}${selected ? ' map-pin__spot--selected' : ''}" ` +
       `style="background:${color}">${order}</div>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
@@ -185,13 +186,13 @@ function buildSpotIcon(order: number, color: string, visited: boolean): L.DivIco
  * instead of recreating Leaflet markers on every render.
  */
 const spotIconCache = new Map<string, L.DivIcon>();
-function getCachedSpotIcon(order: number, color: string, visited: boolean): L.DivIcon {
-  const key = `${order}|${color}|${visited ? '1' : '0'}`;
+function getCachedSpotIcon(order: number, color: string, visited: boolean, selected: boolean): L.DivIcon {
+  const key = `${order}|${color}|${visited ? '1' : '0'}|${selected ? '1' : '0'}`;
   const existing = spotIconCache.get(key);
   if (existing) {
     return existing;
   }
-  const created = buildSpotIcon(order, color, visited);
+  const created = buildSpotIcon(order, color, visited, selected);
   spotIconCache.set(key, created);
   return created;
 }
@@ -459,6 +460,7 @@ function MapViewport({
       mobileSheetOpenRef.current,
     );
     map.stop();
+    map.closePopup();
     map.flyToBounds(bounds, {
       paddingTopLeft: padding.paddingTopLeft,
       paddingBottomRight: padding.paddingBottomRight,
@@ -525,6 +527,9 @@ export interface MapViewProps {
   userLocation?: UserLocation | null;
   /** Reports a newly-resolved position so the shell can reuse it (sample suggestions). */
   onUserLocationChange?: (location: UserLocation) => void;
+  selectedSpotId?: string | null;
+  onSelectSpot?: (spotId: string, clusterKey: string) => void;
+  onClearSpotIfSelected?: (spotId: string) => void;
   className?: string;
 }
 
@@ -551,6 +556,9 @@ export function MapView({
   onQuickAddAtPoint,
   userLocation: controlledUserLocation = null,
   onUserLocationChange,
+  selectedSpotId = null,
+  onSelectSpot,
+  onClearSpotIfSelected,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -640,6 +648,24 @@ export function MapView({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pickMode, onCancelPick]);
+
+  useEffect(() => {
+    if (selectedSpotId === null || pickMode) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
+      mapRef.current?.closePopup();
+      onClearSpotIfSelected?.(selectedSpotId);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedSpotId, pickMode, onClearSpotIfSelected]);
 
   /* ------------------------------------------------------------ poi explorer */
   const [exploreEnabled, setExploreEnabled] = useState(false);
@@ -748,6 +774,11 @@ export function MapView({
     return map;
   }, [allClusters, orderedSpots]);
 
+  const spotFocus = useMemo(
+    () => resolveSpotRouteFocus(selectedSpotId, clusters, orderedByCluster, base),
+    [selectedSpotId, clusters, orderedByCluster, base],
+  );
+
   const spotIcons = useMemo(() => {
     const spotMap = new Map<string, L.DivIcon>();
     for (const cluster of allClusters) {
@@ -756,12 +787,12 @@ export function MapView({
       ordered.forEach((spot, index) => {
         spotMap.set(
           spot.id,
-          getCachedSpotIcon(index + 1, style.color, spot.visited === true),
+          getCachedSpotIcon(index + 1, style.color, spot.visited === true, spot.id === selectedSpotId),
         );
       });
     }
     return spotMap;
-  }, [allClusters, orderedByCluster]);
+  }, [allClusters, orderedByCluster, selectedSpotId]);
 
   const poiIcons = useMemo(() => {
     const icons = new Map<string, L.DivIcon>();
@@ -923,24 +954,54 @@ export function MapView({
     // stale routes and dashed straight-line fallbacks so the map never flashes
     // straight lines in road-route mode.
     if (routeMode === 'osrm' && routesLoading) {
-      return [];
+      return { background: [] as Array<{ key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean }>, highlighted: null as { key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean } | null };
     }
-    return clusters
-      .map((cluster) => ({
-        cluster,
-        style: styleForClusterKey(cluster.key, allClusters),
-        route: routeOfCluster(cluster.key),
-      }))
-      .map((entry) => ({
-        ...entry,
-        positions: buildPolylinePositions(
-          entry.route,
-          base,
-          orderedByCluster.get(entry.cluster.key) ?? [],
-        ),
-      }))
-      .filter((entry) => entry.positions.length >= 2);
-  }, [clusters, allClusters, routeOfCluster, orderedByCluster, base, routeMode, routesLoading]);
+
+    const background: Array<{ key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean }> = [];
+    let highlighted: { key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean } | null = null;
+
+    for (const cluster of clusters) {
+      const style = styleForClusterKey(cluster.key, allClusters);
+      const route = routeOfCluster(cluster.key);
+      const ordered = orderedByCluster.get(cluster.key) ?? [];
+      const isRoad = routeMode === 'osrm' && route?.source === 'osrm';
+      const segments = buildClusterLegSegments(route, base, ordered);
+
+      if (segments !== null) {
+        for (const seg of segments) {
+          const isHighlighted =
+            spotFocus !== null &&
+            spotFocus.clusterKey === cluster.key &&
+            spotFocus.highlightedLegIndex === seg.legIndex;
+          const entry = {
+            key: `route-${cluster.key}-leg-${seg.legIndex}`,
+            clusterKey: cluster.key,
+            positions: seg.positions,
+            color: style.color,
+            isRoad,
+          };
+          if (isHighlighted) {
+            highlighted = entry;
+          } else {
+            background.push(entry);
+          }
+        }
+      } else {
+        const positions = buildPolylinePositions(route, base, ordered);
+        if (positions.length >= 2) {
+          background.push({
+            key: `route-${cluster.key}`,
+            clusterKey: cluster.key,
+            positions,
+            color: style.color,
+            isRoad,
+          });
+        }
+      }
+    }
+
+    return { background, highlighted };
+  }, [clusters, allClusters, routeOfCluster, orderedByCluster, base, routeMode, routesLoading, spotFocus]);
 
   /** Annular sector wedges describing each outer corridor bucket. */
   const corridorWedges = useMemo(() => {
@@ -1002,13 +1063,16 @@ export function MapView({
   ]);
 
   const dimmed = useCallback(
-    (clusterKey: string): boolean =>
-      highlightedClusterKey !== null && highlightedClusterKey !== clusterKey,
-    [highlightedClusterKey],
+    (clusterKey: string): boolean => {
+      const effectiveHighlightedClusterKey = spotFocus?.clusterKey ?? highlightedClusterKey;
+      return effectiveHighlightedClusterKey !== null && effectiveHighlightedClusterKey !== clusterKey;
+    },
+    [spotFocus, highlightedClusterKey],
   );
 
   const fitAll = useCallback(() => {
     const map = mapRef.current;
+    map?.closePopup();
     if (map && fitPoints.length > 0) {
       if (fitPoints.length === 1) {
         map.flyTo(fitPoints[0] as L.LatLngTuple, 14, { duration: 0.45 });
@@ -1069,6 +1133,7 @@ export function MapView({
       return;
     }
     map.stop();
+    map.closePopup();
     if (dayFitPoints.length === 1) {
       map.setView(dayFitPoints[0] as L.LatLngTuple, 14, { animate: false });
     } else {
@@ -1200,23 +1265,61 @@ export function MapView({
           />
         ))}
 
-        {polylines.map(({ cluster, style, route, positions }) => (
-          <Polyline
-            key={`route-${cluster.key}`}
-            positions={positions}
-            pathOptions={{
-              color: style.color,
-              weight: route?.source === 'osrm' ? 5 : 4,
-              opacity: dimmed(cluster.key) ? 0.24 : route?.source === 'osrm' ? 0.92 : 0.72,
-              dashArray: route?.source === 'osrm' ? undefined : STRAIGHT_DASH,
-              lineCap: 'round',
-              lineJoin: 'round',
-            }}
-          />
-        ))}
+        {polylines.background.map((entry) => {
+          const fadedBySpot = spotFocus !== null;
+          const fadedByCluster = !fadedBySpot && dimmed(entry.clusterKey);
+          return (
+            <Polyline
+              key={entry.key}
+              positions={entry.positions}
+              pathOptions={{
+                color: entry.color,
+                weight: fadedBySpot ? (entry.isRoad ? 3.5 : 3) : entry.isRoad ? 5 : 4,
+                opacity: fadedBySpot ? 0.16 : fadedByCluster ? 0.24 : entry.isRoad ? 0.92 : 0.72,
+                dashArray: entry.isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          );
+        })}
+        {polylines.highlighted ? (
+          <>
+            <Polyline
+              key={`${polylines.highlighted.key}-casing`}
+              positions={polylines.highlighted.positions}
+              interactive={false}
+              pathOptions={{
+                color: '#ffffff',
+                weight: polylines.highlighted.isRoad ? 9 : 8,
+                opacity: 0.9,
+                dashArray: polylines.highlighted.isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+            <Polyline
+              key={polylines.highlighted.key}
+              positions={polylines.highlighted.positions}
+              pathOptions={{
+                color: polylines.highlighted.color,
+                weight: polylines.highlighted.isRoad ? 6 : 5,
+                opacity: 1,
+                dashArray: polylines.highlighted.isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          </>
+        ) : null}
 
         {base && showBase ? (
-          <Marker position={[base.lat, base.lng]} icon={baseIcon} zIndexOffset={250}>
+          <Marker
+            position={[base.lat, base.lng]}
+            icon={baseIcon}
+            opacity={spotFocus ? (spotFocus.highlightBase ? 1 : 0.35) : 1}
+            zIndexOffset={spotFocus?.highlightBase ? 420 : 250}
+          >
             <Tooltip direction="top" offset={[0, -14]} opacity={1} className="map-tooltip">
               {activeTrip?.baseName ?? t('common.base')}
             </Tooltip>
@@ -1296,20 +1399,34 @@ export function MapView({
           };
           const ordered = orderedByCluster.get(cluster.key) ?? [];
           const faded = dimmed(cluster.key);
-          return ordered.map((spot, index) => (
+          return ordered.map((spot, index) => {
+            const isSelected = spotFocus?.spotId === spot.id;
+            const isVivid = spotFocus !== null ? spotFocus.vividSpotIds.has(spot.id) : !faded;
+            return (
             <Marker
               key={`spot-${spot.id}`}
               position={[spot.lat, spot.lng]}
               icon={
                 spotIcons.get(spot.id) ??
-                getCachedSpotIcon(index + 1, style.color, spot.visited === true)
+                getCachedSpotIcon(index + 1, style.color, spot.visited === true, isSelected)
               }
-              zIndexOffset={faded ? 0 : 300 + index}
-              opacity={faded ? 0.4 : 1}
+              zIndexOffset={isSelected ? 520 : spotFocus !== null ? (isVivid ? 440 : 0) : faded ? 0 : 300 + index}
+              opacity={spotFocus !== null ? (isVivid ? 1 : 0.32) : faded ? 0.4 : 1}
               ref={(instance) => {
                 markerRefs.current.set(spot.id, instance);
               }}
-              eventHandlers={{ click: () => onSelectCluster?.(cluster.key) }}
+              eventHandlers={{
+                click: () => {
+                  if (onSelectSpot) {
+                    onSelectSpot(spot.id, cluster.key);
+                  } else {
+                    onSelectCluster?.(cluster.key);
+                  }
+                },
+                popupclose: () => {
+                  onClearSpotIfSelected?.(spot.id);
+                },
+              }}
             >
               <Popup
                 className="map-popup"
@@ -1372,7 +1489,8 @@ export function MapView({
                 </div>
               </Popup>
             </Marker>
-          ));
+            );
+          });
         })}
 
         {visiblePois.map((poi) => {
@@ -1677,7 +1795,9 @@ export function MapView({
           </>
         )}
 
-        <div className={`absolute bottom-[10.5rem] left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
+        <div className={`absolute ${
+          planner.tripDays.days.length > 0 ? 'bottom-[13.5rem]' : 'bottom-[10.5rem]'
+        } left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
           hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
         }`}>
           <div className="flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">

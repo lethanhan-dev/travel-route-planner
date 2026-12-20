@@ -98,6 +98,16 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Frontend (`apps/web`)
 
+### [2026-12-20] Leaflet `Escape` key & orphaned popups on programmatic focus clears (`apps/web`)
+- **Symptom:** Pressing `Escape` did nothing after clicking a marker or sidebar spot, and `Fit All`, cluster focus, or day-filter changes cleared spot highlight while leaving the old popup open.
+- **Root Cause:** Leaflet's built-in keyboard handler only fires while `.leaflet-container` holds focus (markers/buttons steal focus), and resetting React focus state does not close Leaflet popups.
+- **Prevention:** Call `map?.closePopup()` in `fitAll`, `focusCluster`, and `dayFilter` effects, and attach a `window` `keydown` `Escape` listener (skipping when `[role="dialog"]` is open) in [MapView.tsx](../apps/web/src/components/MapView.tsx) and [SharedTripMap.tsx](../apps/web/src/components/SharedTripMap.tsx); guard `popupclose` with `current === spotId` so fast A → B clicks never clear B.
+
+### [2026-12-20] Mobile `ClusterSheet` with `DayFilterBar` overlapped bottom map controls (`apps/web`)
+- **Symptom:** On mobile (`390×844`), once a trip had scheduled days, the collapsed `ClusterSheet` covered the bottom-left `Fit All` control and bottom-right `+` FAB.
+- **Root Cause:** Rendering `DayFilterBar` inside `ClusterSheet` adds ~45px of height beyond the static `bottom-[10.5rem]` clearance used for floating map controls.
+- **Prevention:** Conditionally raise mobile map control and FAB bottom offset to `bottom-[13.5rem]` whenever `planner.tripDays.days.length > 0` in [MapView.tsx](../apps/web/src/components/MapView.tsx) and [MobileLayout.tsx](../apps/web/src/components/MobileLayout.tsx).
+
 ### [2026-12-20] Installing a package while `vite dev` runs can trigger transient React context mismatch (`apps/web`, `vite`)
 - **Symptom:** Right after installing `uqr` and completing Guest → Register → Switch Trip during the first browser run on `vite dev`, `ErrorBoundary` caught `Error: useAuth must be used inside <AuthProvider>` (resolved on reload and did not reproduce on a fresh dev server).
 - **Root Cause:** `vite dev` logged `Re-optimizing dependencies because lockfile has changed`, temporarily creating mismatched React module instances across chunks until a full reload.
@@ -111,7 +121,7 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 ### [2026-12-20] Leaflet marker DOM teardown and `flyToBounds` bounce on day-tab switch (`apps/web`)
 - **Symptom:** Switching day filter tabs (`Tất cả` ↔ `Ngày 2`) caused map markers to jitter/re-render and the map to bounce even when the visible spot set did not change.
 - **Root Cause:** `MapView` created fresh `L.DivIcon` instances from filtered `clusters` / unstable `planner` references (causing `react-leaflet` to call `marker.setIcon()`), and the `dayFilter` effect unconditionally ran `fitAll()` / `flyToBounds()`.
-- **Prevention:** Cache `L.DivIcon` at module level keyed by `${order}|${color}|${visited}`, build `orderedByCluster` and `spotIcons` from `allClusters` (stable colors & icons), compare a sorted visible `spot.id` signature across `dayFilter` changes, and call `fitBounds(..., { animate: false })` only when the visible spot set actually changes in [MapView.tsx](../apps/web/src/components/MapView.tsx).
+- **Prevention:** Cache `L.DivIcon` at module level keyed by `${order}|${color}|${visited}|${selected}`, build `orderedByCluster` and `spotIcons` from `allClusters` (stable colors & icons), compare a sorted visible `spot.id` signature across `dayFilter` changes, and call `fitBounds(..., { animate: false })` only when the visible spot set actually changes in [MapView.tsx](../apps/web/src/components/MapView.tsx).
 
 ### [2026-12-20] OS locale hijacks native `<input type="time">` and `<input type="date">` (`apps/web`)
 - **Symptom:** Native `<input type="time">` ignored the app's `VI`/`EN` switcher (and native `<select>` dropdowns stretched across the viewport), while `<input type="date">` showed `mm / dd / yyyy`, did not open a calendar on 1 click, and allowed past dates.
