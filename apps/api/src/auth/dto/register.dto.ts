@@ -1,5 +1,5 @@
 import { MessageCode } from '@travel-planner/shared';
-import { IsBoolean, IsEmail, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 
 export class RegisterDto {
   @IsEmail({}, { message: MessageCode.VALIDATION_EMAIL_INVALID })
@@ -17,4 +17,9 @@ export class RegisterDto {
   @IsOptional()
   @IsBoolean({ message: MessageCode.VALIDATION_INVALID_INPUT })
   rememberMe?: boolean;
+
+  @IsOptional()
+  @IsIn(['vi', 'en'], { message: MessageCode.VALIDATION_INVALID_INPUT })
+  locale?: 'vi' | 'en';
 }
+

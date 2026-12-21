@@ -14,6 +14,9 @@
     "AUTH_GOOGLE_EMAIL_UNVERIFIED": "Tài khoản Google này chưa xác minh email.",
     "AUTH_GOOGLE_ACCOUNT_CONFLICT": "Email này đã liên kết với một tài khoản Google khác.",
     "AUTH_GOOGLE_FAILED": "Không đăng nhập được với Google. Vui lòng thử lại nhé.",
+    "AUTH_TOKEN_INVALID_OR_EXPIRED": "Link không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu link mới.",
+    "AUTH_EMAIL_ALREADY_VERIFIED": "Email của bạn đã được xác thực trước đó.",
+    "AUTH_EMAIL_SEND_COOLDOWN": "Vui lòng đợi một lát trước khi gửi lại email.",
 
     "VALIDATION_EMAIL_INVALID": "Email chưa đúng định dạng.",
     "VALIDATION_PASSWORD_REQUIRED": "Vui lòng nhập mật khẩu.",
@@ -253,6 +256,7 @@
     "showPassword": "Hiện mật khẩu",
     "hidePassword": "Ẩn mật khẩu",
     "rememberMe": "Ghi nhớ đăng nhập 30 ngày",
+    "forgotPasswordLink": "Quên mật khẩu?",
     "submitLogin": "Đăng nhập",
     "submitRegister": "Tạo tài khoản",
     "continueWithGoogle": "Tiếp tục với Google",
@@ -271,6 +275,37 @@
       "passwordMin": "Mật khẩu cần ít nhất {{min}} ký tự.",
       "passwordMax": "Mật khẩu không được quá {{max}} ký tự.",
       "passwordMismatch": "Mật khẩu nhập lại chưa khớp."
+    },
+    "forgot": {
+      "backToLogin": "Quay lại đăng nhập",
+      "title": "Quên mật khẩu",
+      "description": "Nhập email đã đăng ký, chúng tôi sẽ gửi liên kết đặt lại mật khẩu (hiệu lực 30 phút).",
+      "submit": "Gửi link đặt lại mật khẩu",
+      "resendCooldown": "Gửi lại sau {{seconds}}s",
+      "sentNotice": "Nếu email này có trong hệ thống, chúng tôi đã gửi liên kết đặt lại mật khẩu. Hãy kiểm tra hộp thư (kể cả mục Spam)."
+    },
+    "reset": {
+      "title": "Đặt mật khẩu mới",
+      "description": "Chọn mật khẩu mới cho tài khoản của bạn.",
+      "newPasswordLabel": "Mật khẩu mới",
+      "confirmNewPasswordLabel": "Nhập lại mật khẩu mới",
+      "sessionsRevokedNote": "Sau khi đổi mật khẩu, tất cả thiết bị đang đăng nhập sẽ được đăng xuất để bảo vệ tài khoản.",
+      "submit": "Lưu mật khẩu mới",
+      "invalidTitle": "Link không hợp lệ hoặc đã hết hạn",
+      "invalidDescription": "Liên kết đặt lại mật khẩu chỉ dùng một lần và có hiệu lực trong 30 phút. Bạn có thể yêu cầu link mới ngay.",
+      "requestNewLink": "Yêu cầu link mới",
+      "backToLogin": "Quay lại đăng nhập",
+      "successTitle": "Đặt lại mật khẩu thành công",
+      "successDescription": "Mật khẩu mới đã được lưu. Bạn có thể đăng nhập lại ngay bây giờ.",
+      "signInNow": "Đăng nhập ngay"
+    },
+    "verify": {
+      "loading": "Đang xác thực email của bạn…",
+      "successTitle": "Email đã được xác thực",
+      "successDescription": "Địa chỉ email của bạn đã xác nhận thành công. Chúc bạn lên lịch thật vui!",
+      "openApp": "Mở ứng dụng",
+      "errorTitle": "Không thể xác thực email",
+      "resendHint": "Bạn có thể mở mục Tài khoản trong ứng dụng để gửi lại email xác thực mới."
     }
   },
   "account": {
@@ -278,6 +313,12 @@
     "profileSection": "Thông tin cá nhân",
     "profileSaved": "Đã cập nhật tên hiển thị.",
     "profileError": "Không cập nhật được tên hiển thị.",
+    "emailVerifiedBadge": "Email đã xác thực",
+    "emailUnverifiedTitle": "Chưa xác thực email",
+    "emailUnverifiedHint": "Xác thực email để dễ dàng khôi phục tài khoản khi quên mật khẩu.",
+    "resendVerificationButton": "Gửi lại email xác thực",
+    "resendCooldown": "Gửi lại sau {{seconds}}s",
+    "verificationSentNotice": "Đã gửi email xác thực mới. Vui lòng kiểm tra hộp thư (kể cả mục Spam).",
     "googleLinkedBadge": "Đã liên kết Google",
     "passwordSection": "Đổi mật khẩu",
     "currentPassword": "Mật khẩu hiện tại",

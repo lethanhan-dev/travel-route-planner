@@ -9,6 +9,7 @@ import { AuthForm, type AuthMode } from './AuthView';
 export interface AuthModalProps {
   open: boolean;
   initialMode?: 'login' | 'register';
+  initialForgot?: boolean;
   reason?: 'default' | 'limit';
   dirtyTripCount: number;
   onClose: () => void;
@@ -17,6 +18,7 @@ export interface AuthModalProps {
 export function AuthModal({
   open,
   initialMode = 'login',
+  initialForgot = false,
   reason = 'default',
   dirtyTripCount,
   onClose,
@@ -24,15 +26,20 @@ export function AuthModal({
   const { t } = useTranslation();
   const { oauthModalError, clearOAuthModalError } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [forgot, setForgot] = useState(initialForgot);
 
   useEffect(() => {
     if (open) {
       setMode(initialMode);
+      setForgot(initialForgot);
+    } else {
+      setForgot(false);
     }
-  }, [open, initialMode]);
+  }, [open, initialMode, initialForgot]);
 
   const handleClose = (): void => {
     clearOAuthModalError();
+    setForgot(false);
     onClose();
   };
 
@@ -46,7 +53,7 @@ export function AuthModal({
       description={t('guest.modalDescription')}
       onClose={handleClose}
       widthClass="max-w-md"
-      bodyMaxHeightClass="max-h-[calc(100dvh-6.5rem)]"
+      bodyMaxHeightClass="max-h-[calc(100dvh-8.5rem)]"
     >
       <div className="space-y-2.5">
         {reason === 'limit' ? (
@@ -63,9 +70,11 @@ export function AuthModal({
         ) : null}
 
         <AuthForm
+          key={`${open ? 'open' : 'closed'}-${initialMode}-${forgot ? 'forgot' : 'default'}`}
           initialMode={initialMode}
           mode={mode}
           onModeChange={setMode}
+          initialForgot={forgot}
           submitRegisterLabel={dirtyTripCount > 0 ? t('guest.submitRegisterAndSave') : undefined}
           onSuccess={handleClose}
           oauthOrigin="auth-modal"

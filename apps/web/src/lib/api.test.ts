@@ -322,6 +322,104 @@ describe('createApiClient', () => {
   });
 });
 
+describe('createApiClient email recovery', () => {
+  it('posts forgot-password anonymously with email and locale', async () => {
+    const { client, calls } = makeClient(() => new Response(null, { status: 204 }), 'jwt-token');
+
+    await expect(client.forgotPassword({ email: 'a@b.c', locale: 'vi' })).resolves.toBeUndefined();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('http://api.test/auth/forgot-password');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ email: 'a@b.c', locale: 'vi' }));
+    expect(calls[0]?.init.credentials).toBe('include');
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+      'Authorization',
+    );
+  });
+
+  it('posts reset-password anonymously with token and newPassword', async () => {
+    const { client, calls } = makeClient(() => new Response(null, { status: 204 }), 'jwt-token');
+
+    await expect(
+      client.resetPassword({ token: 'reset-token-123456', newPassword: 'new-secret-123' }),
+    ).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe('http://api.test/auth/reset-password');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(
+      JSON.stringify({ token: 'reset-token-123456', newPassword: 'new-secret-123' }),
+    );
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+      'Authorization',
+    );
+  });
+
+  it('posts verify-email anonymously with the token body', async () => {
+    const { client, calls } = makeClient(() => new Response(null, { status: 204 }), 'jwt-token');
+
+    await expect(client.verifyEmail('verify-token-123456')).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe('http://api.test/auth/verify-email');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ token: 'verify-token-123456' }));
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+      'Authorization',
+    );
+  });
+
+  it('posts resend-verification authenticated with locale', async () => {
+    const { client, calls } = makeClient(() => new Response(null, { status: 204 }), 'jwt-token');
+
+    await expect(client.resendVerification('en')).resolves.toBeUndefined();
+
+    expect(calls[0]?.url).toBe('http://api.test/auth/resend-verification');
+    expect(calls[0]?.init.method).toBe('POST');
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ locale: 'en' }));
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).toHaveProperty(
+      'Authorization',
+      'Bearer jwt-token',
+    );
+  });
+
+  it('posts resend-verification with an empty body when locale is omitted', async () => {
+    const { client, calls } = makeClient(() => new Response(null, { status: 204 }), 'jwt-token');
+
+    await expect(client.resendVerification()).resolves.toBeUndefined();
+
+    expect(calls[0]?.init.body).toBe(JSON.stringify({}));
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).toHaveProperty(
+      'Authorization',
+      'Bearer jwt-token',
+    );
+  });
+
+  it('passes locale through register payload', async () => {
+    const { client, calls } = makeClient(() =>
+      jsonResponse({
+        accessToken: 't',
+        expiresIn: 900,
+        user: { id: 'u1', email: 'a@b.c', displayName: 'An', createdAt: '2026-01-01T00:00:00.000Z', emailVerified: false, hasPassword: true, googleLinked: false },
+      }),
+    );
+
+    await client.register({
+      email: 'a@b.c',
+      password: '12345678',
+      displayName: 'An',
+      locale: 'en',
+    });
+
+    expect(calls[0]?.url).toBe('http://api.test/auth/register');
+    expect(calls[0]?.init.body).toBe(
+      JSON.stringify({ email: 'a@b.c', password: '12345678', displayName: 'An', locale: 'en' }),
+    );
+    expect((calls[0]?.init.headers ?? {}) as Record<string, string>).not.toHaveProperty(
+      'Authorization',
+    );
+  });
+});
+
 describe('getGoogleAuthUrl', () => {
   it('trims trailing slashes and appends /auth/google', () => {
     expect(getGoogleAuthUrl('http://api.test')).toBe('http://api.test/auth/google');

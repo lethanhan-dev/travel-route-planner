@@ -29,9 +29,12 @@ import type { AuthSession, AuthenticatedUser } from './auth.types.js';
 import { GoogleOAuthService } from './google-oauth.service.js';
 import { CurrentUser, JwtAuthGuard } from './jwt-auth.guard.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ResendVerificationDto, VerifyEmailDto } from './dto/verify-email.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -214,7 +217,39 @@ export class AuthController {
   ): Promise<void> {
     await this.authService.changePassword(user, dto, readRefreshCookie(request));
   }
+
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(AuthRateLimitGuard)
+  async forgotPassword(@Body() dto: ForgotPasswordDto): Promise<void> {
+    await this.authService.forgotPassword(dto);
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(AuthRateLimitGuard)
+  async resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
+    await this.authService.resetPassword(dto);
+  }
+
+  @Post('verify-email')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(AuthRateLimitGuard)
+  async verifyEmail(@Body() dto: VerifyEmailDto): Promise<void> {
+    await this.authService.verifyEmail(dto);
+  }
+
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(JwtAuthGuard, AuthRateLimitGuard)
+  async resendVerification(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ResendVerificationDto,
+  ): Promise<void> {
+    await this.authService.resendVerification(user, dto);
+  }
 }
+
 
 /** Sets the refresh cookie and strips server-only fields from the body. */
 function applySession(response: Response, session: AuthSession): AuthResponse {

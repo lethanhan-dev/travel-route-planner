@@ -32,6 +32,9 @@ export interface AuthContextValue {
   logoutAll: () => Promise<void>;
   updateProfile: (displayName: string) => Promise<boolean>;
   changePassword: (payload: ChangePasswordPayload) => Promise<boolean>;
+  refreshProfile: () => Promise<void>;
+  resendVerification: () => Promise<{ ok: boolean; error?: string }>;
+  forgotPassword: (email: string) => Promise<{ ok: boolean; error?: string }>;
   clearError: () => void;
   isGuest: boolean;
   enterGuestMode: () => void;
@@ -129,6 +132,10 @@ function readAndClearOAuthOrigin(): OAuthOrigin {
   } catch {
     return 'auth-modal';
   }
+}
+
+function currentAuthLocale(): 'vi' | 'en' {
+  return i18n.language.toLowerCase().startsWith('en') ? 'en' : 'vi';
 }
 
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
@@ -362,7 +369,10 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       applyToken(null);
       setUser(null);
       try {
-        const response = await client.register(payload);
+        const response = await client.register({
+          ...payload,
+          locale: payload.locale ?? currentAuthLocale(),
+        });
         applyToken(response.accessToken);
         setUser(response.user);
         setError(null);
@@ -444,6 +454,39 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     [client],
   );
 
+  const refreshProfile = useCallback(async (): Promise<void> => {
+    if (!tokenRef.current) {
+      return;
+    }
+    try {
+      const profile = await client.me();
+      setUser(profile);
+    } catch {
+      // Ignore: session may have expired; caller keeps its own UI state.
+    }
+  }, [client]);
+
+  const resendVerification = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await client.resendVerification(currentAuthLocale());
+      return { ok: true };
+    } catch (caught) {
+      return { ok: false, error: describeApiError(caught) };
+    }
+  }, [client]);
+
+  const forgotPassword = useCallback(
+    async (email: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        await client.forgotPassword({ email: email.trim(), locale: currentAuthLocale() });
+        return { ok: true };
+      } catch (caught) {
+        return { ok: false, error: describeApiError(caught) };
+      }
+    },
+    [client],
+  );
+
   const clearError = useCallback(() => setError(null), []);
 
   const enterGuestMode = useCallback(() => {
@@ -483,6 +526,9 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       logoutAll,
       updateProfile,
       changePassword,
+      refreshProfile,
+      resendVerification,
+      forgotPassword,
       clearError,
       isGuest,
       enterGuestMode,
@@ -506,6 +552,9 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       logoutAll,
       updateProfile,
       changePassword,
+      refreshProfile,
+      resendVerification,
+      forgotPassword,
       clearError,
       isGuest,
       enterGuestMode,

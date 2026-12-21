@@ -7,6 +7,8 @@ const PlannerApp = lazy(() => import('./PlannerApp'));
 const LandingPage = lazy(() => import('./components/LandingPage'));
 const PrivacyPage = lazy(() => import('./components/PrivacyPage'));
 const SharedTripPage = lazy(() => import('./components/SharedTripPage'));
+const ResetPasswordPage = lazy(() => import('./components/ResetPasswordPage'));
+const VerifyEmailPage = lazy(() => import('./components/VerifyEmailPage'));
 
 const SUSPENSE_FALLBACK = (
   <div className="flex h-full items-center justify-center bg-slate-50 text-slate-600">
@@ -32,6 +34,22 @@ export function App(): React.JSX.Element {
     return (
       <Suspense fallback={SUSPENSE_FALLBACK}>
         <SharedTripPage />
+      </Suspense>
+    );
+  }
+
+  if (route === 'reset-password') {
+    return (
+      <Suspense fallback={SUSPENSE_FALLBACK}>
+        <ResetPasswordPage />
+      </Suspense>
+    );
+  }
+
+  if (route === 'verify-email') {
+    return (
+      <Suspense fallback={SUSPENSE_FALLBACK}>
+        <VerifyEmailPage />
       </Suspense>
     );
   }
