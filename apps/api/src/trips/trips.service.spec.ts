@@ -624,6 +624,72 @@ describe('TripsService', () => {
     ]);
   });
 
+  it('preserves isCustomName in create, cloneSharedTrip, and import', async () => {
+    const { service, prisma, tx } = createTripsService();
+
+    await service.create(USER, {
+      title: 'Trip custom name',
+      spots: [
+        { name: 'Map spot', lat: 11.96, lng: 108.46 },
+        { name: 'My pin', lat: 11.97, lng: 108.47, isCustomName: true },
+      ],
+    });
+
+    const createSpotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(createSpotCall.data[0]).toEqual(expect.objectContaining({ isCustomName: false }));
+    expect(createSpotCall.data[1]).toEqual(expect.objectContaining({ isCustomName: true }));
+
+    prisma.trip.findUnique.mockResolvedValue({
+      ...sharedTripRecord({ shareToken: 'ValidToken_12345' }),
+      spots: [
+        {
+          id: 'old-1',
+          tripId: 'trip-1',
+          name: 'Pinned spot',
+          lat: 11.94,
+          lng: 108.44,
+          category: 'cafe',
+          notes: null,
+          openingHours: null,
+          isCustomName: true,
+          visited: true,
+          sortOrder: 0,
+          manualClusterId: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ],
+      clusterMeta: [],
+    });
+    prisma.trip.findMany.mockResolvedValue([]);
+
+    await service.cloneSharedTrip(USER, 'ValidToken_12345');
+    const cloneSpotCall = tx.spot.createMany.mock.calls[1]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(cloneSpotCall.data[0]).toEqual(
+      expect.objectContaining({ name: 'Pinned spot', isCustomName: true, visited: false }),
+    );
+
+    await service.import(USER, {
+      version: 1,
+      trip: {
+        title: 'Imported custom',
+        spots: [
+          { name: 'Imported locked', lat: 11.96, lng: 108.46 },
+          { name: 'Imported custom', lat: 11.97, lng: 108.47, isCustomName: true },
+        ],
+      },
+    });
+    const importSpotCall = tx.spot.createMany.mock.calls[2]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(importSpotCall.data[0]).toEqual(expect.objectContaining({ isCustomName: false }));
+    expect(importSpotCall.data[1]).toEqual(expect.objectContaining({ isCustomName: true }));
+  });
+
   describe('sharing', () => {
     it('enables sharing with a 16-char base64url token', async () => {
       const { service, prisma } = createTripsService();

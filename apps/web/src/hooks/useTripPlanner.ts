@@ -65,6 +65,7 @@ export interface SpotDraft {
   category: SpotCategory;
   notes: string;
   openingHours?: string | null;
+  isCustomName?: boolean;
   manualClusterId?: string | null;
 }
 
@@ -93,6 +94,7 @@ export interface TripSpotsDiff {
   added: SpotPayload[];
   removedIds: string[];
   updatedCategories: Array<{ id: string; category: SpotCategory }>;
+  updatedNames?: Array<{ id: string; name: string }>;
 }
 
 export type ToastKind = 'success' | 'error' | 'info';
@@ -807,6 +809,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         ...(draft.openingHours !== undefined
           ? { openingHours: draft.openingHours?.trim() || null }
           : {}),
+        ...(draft.isCustomName !== undefined ? { isCustomName: draft.isCustomName } : {}),
       };
       if (draft.manualClusterId !== undefined) {
         payload.manualClusterId = draft.manualClusterId;
@@ -860,6 +863,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         ...(draft.openingHours !== undefined
           ? { openingHours: draft.openingHours?.trim() || null }
           : {}),
+        ...(draft.isCustomName !== undefined ? { isCustomName: draft.isCustomName } : {}),
       };
       const prevSpots = activeTrip?.spots ?? [];
       const prevCluster =
@@ -1483,6 +1487,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
           spotDiff !== undefined &&
           (spotDiff.removedIds.length > 0 ||
             spotDiff.updatedCategories.length > 0 ||
+            (spotDiff.updatedNames?.length ?? 0) > 0 ||
             spotDiff.added.length > 0);
 
         if (!spotDiff || !hasSpotChanges) {
@@ -1491,11 +1496,17 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
           return updated;
         }
 
+        const spotUpdates = new Map<string, SpotPayload>();
+        for (const { id, category } of spotDiff.updatedCategories) {
+          spotUpdates.set(id, { ...spotUpdates.get(id), category });
+        }
+        for (const { id, name } of spotDiff.updatedNames ?? []) {
+          spotUpdates.set(id, { ...spotUpdates.get(id), name });
+        }
+
         await Promise.all([
           ...spotDiff.removedIds.map((id) => client.deleteSpot(tripId, id)),
-          ...spotDiff.updatedCategories.map(({ id, category }) =>
-            client.updateSpot(tripId, id, { category }),
-          ),
+          ...Array.from(spotUpdates.entries()).map(([id, patch]) => client.updateSpot(tripId, id, patch)),
         ]);
         for (const spot of spotDiff.added) {
           await client.createSpot(tripId, spot);

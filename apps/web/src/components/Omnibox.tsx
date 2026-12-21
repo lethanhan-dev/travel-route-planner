@@ -13,7 +13,10 @@ export interface OmniboxPick {
   lat: number;
   lng: number;
   openingHours?: string | null;
+  isCustomName: boolean;
 }
+
+type OmniboxGeoResult = GeoSearchResult & { isCustomName?: boolean };
 
 export interface OmniboxProps {
   client: ApiClient;
@@ -40,7 +43,7 @@ export function Omnibox({
   const { t } = useTranslation();
   const resolvedPlaceholder = placeholder ?? t('omnibox.placeholder');
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<GeoSearchResult[]>([]);
+  const [results, setResults] = useState<OmniboxGeoResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [settledQuery, setSettledQuery] = useState('');
@@ -87,6 +90,7 @@ export function Omnibox({
           lat: parsed.lat,
           lng: parsed.lng,
           source: 'photon',
+          isCustomName: !parsed.name,
         },
       ]);
       setSearching(false);
@@ -112,6 +116,7 @@ export function Omnibox({
               lat: resolved.lat,
               lng: resolved.lng,
               source: 'photon',
+              isCustomName: !resolved.name,
             },
           ]);
         })
@@ -146,7 +151,7 @@ export function Omnibox({
         .searchGeo({ q: trimmed, lat: base?.lat, lng: base?.lng, limit: 6 })
         .then((found) => {
           if (!cancelled) {
-            setResults(found);
+            setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
           }
         })
         .catch(() => {
@@ -168,12 +173,13 @@ export function Omnibox({
     };
   }, [query, client, base, report, t]);
 
-  const choose = (result: GeoSearchResult): void => {
+  const choose = (result: OmniboxGeoResult): void => {
     onPick({
       name: result.name,
       lat: result.lat,
       lng: result.lng,
       openingHours: result.openingHours ?? null,
+      isCustomName: Boolean(result.isCustomName),
     });
     setQuery('');
     setResults([]);

@@ -609,6 +609,104 @@ describe('shared trip guest clone', () => {
   });
 });
 
+describe('spot isCustomName', () => {
+  it('defaults isCustomName to false for seeded and imported spots and preserves it on shared clone', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const seeded = (await client.listTrips())[0];
+    expect(seeded).toBeDefined();
+    expect(seeded!.spots.length).toBeGreaterThan(0);
+    expect(seeded!.spots.every((spot) => spot.isCustomName === false)).toBe(true);
+
+    const shared = makeSharedTrip({
+      spots: [
+        {
+          ...makeSharedTrip().spots[0]!,
+          id: 'shared-custom',
+          name: 'Custom pin',
+          isCustomName: true,
+        },
+        {
+          ...makeSharedTrip().spots[1]!,
+          id: 'shared-map',
+          name: 'Map place',
+          isCustomName: false,
+        },
+      ],
+    });
+    const cloned = saveSharedTripAsGuest(shared);
+    expect(cloned.spots.find((spot) => spot.name === 'Custom pin')?.isCustomName).toBe(true);
+    expect(cloned.spots.find((spot) => spot.name === 'Map place')?.isCustomName).toBe(false);
+  });
+
+  it('creates and renames custom spots, rejects locked renames, and allows rename when location changes', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = (await client.listTrips())[0]!;
+    const tripId = trip.id;
+
+    const custom = await client.createSpot(tripId, {
+      name: 'My custom pin',
+      lat: 11.9,
+      lng: 108.4,
+      isCustomName: true,
+    });
+    expect(custom.isCustomName).toBe(true);
+
+    const renamedCustom = await client.updateSpot(tripId, custom.id, { name: 'Renamed pin' });
+    expect(renamedCustom.name).toBe('Renamed pin');
+    expect(renamedCustom.isCustomName).toBe(true);
+
+    const locked = await client.createSpot(tripId, {
+      name: 'Map place',
+      lat: 11.91,
+      lng: 108.41,
+      isCustomName: false,
+    });
+    expect(locked.isCustomName).toBe(false);
+
+    await expect(client.updateSpot(tripId, locked.id, { name: 'Hacked name' })).rejects.toMatchObject({
+      status: 400,
+      message: MessageCode.VALIDATION_INVALID_INPUT,
+    });
+
+    const renamedByMove = await client.updateSpot(tripId, locked.id, {
+      name: 'Moved place',
+      lat: 11.92,
+    });
+    expect(renamedByMove.name).toBe('Moved place');
+    expect(renamedByMove.lat).toBe(11.92);
+    expect(renamedByMove.isCustomName).toBe(false);
+
+    const unlocked = await client.updateSpot(tripId, locked.id, {
+      name: 'Now custom',
+      isCustomName: true,
+    });
+    expect(unlocked.name).toBe('Now custom');
+    expect(unlocked.isCustomName).toBe(true);
+  });
+
+  it('preserves isCustomName through import payload and migration', async () => {
+    const remote = makeRemoteClient();
+    const importTrip = vi.mocked(remote.importTrip);
+    importTrip.mockResolvedValue({ id: 'imported-custom' } as Trip);
+
+    const client = createGuestClient(remote);
+    const trip = await client.createTrip({ title: 'Custom trip' });
+    await client.createSpot(trip.id, { name: 'Pinned', lat: 1, lng: 2, isCustomName: true });
+    await client.createSpot(trip.id, { name: 'Mapped', lat: 3, lng: 4, isCustomName: false });
+
+    const result = await migrateGuestTrips(remote);
+    expect(result.migratedCount).toBe(1);
+
+    const payload = importTrip.mock.calls[0]?.[0] as {
+      trip: { spots: Array<{ name: string; isCustomName?: boolean }> };
+    };
+    expect(payload.trip.spots.map((spot) => ({ name: spot.name, isCustomName: spot.isCustomName }))).toEqual([
+      { name: 'Pinned', isCustomName: true },
+      { name: 'Mapped', isCustomName: false },
+    ]);
+  });
+});
+
 describe('private mode fallback', () => {
   it('keeps working in memory when localStorage.setItem throws', async () => {
     const base = createMemoryStorage();

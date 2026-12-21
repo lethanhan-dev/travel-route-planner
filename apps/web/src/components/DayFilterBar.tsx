@@ -95,8 +95,13 @@ export function DayFilterBar({
   const countBadgeClass =
     'inline-flex h-[16px] min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none tabular-nums';
 
+  const containerClass =
+    variant === 'desktop'
+      ? 'flex flex-wrap items-center gap-1.5'
+      : 'flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar';
+
   return (
-    <div className={`flex items-center gap-1.5 overflow-x-auto pb-0.5 thin-scrollbar ${className}`}>
+    <div className={`${containerClass} ${className}`.trim()}>
       <button
         type="button"
         onClick={() => onChange('all')}

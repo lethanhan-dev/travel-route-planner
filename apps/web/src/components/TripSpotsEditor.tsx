@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import { AlertTriangle, Loader2, Lock, Plus, Search, Trash2 } from 'lucide-react';
 import {
   MessageCode,
   SpotCategory,
@@ -27,7 +27,10 @@ export interface StagedTripSpot {
   lat: number;
   lng: number;
   category: SpotCategory;
+  isCustomName?: boolean;
 }
+
+type LookupResult = GeoSearchResult & { isCustomName?: boolean };
 
 const SEARCH_DEBOUNCE_MS = 350;
 const MAX_SPOTS = 100;
@@ -48,13 +51,13 @@ export function useGeoLookup(
   bias: GeoPoint | null,
   onError: (message: string) => void,
 ): {
-  results: GeoSearchResult[];
+  results: LookupResult[];
   busy: boolean;
   settledQuery: string;
   clearResults: () => void;
 } {
   const { t } = useTranslation();
-  const [results, setResults] = useState<GeoSearchResult[]>([]);
+  const [results, setResults] = useState<LookupResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [settledQuery, setSettledQuery] = useState('');
 
@@ -76,6 +79,7 @@ export function useGeoLookup(
           lat: direct.lat,
           lng: direct.lng,
           source: 'photon',
+          isCustomName: !direct.name,
         },
       ]);
       setBusy(false);
@@ -99,6 +103,7 @@ export function useGeoLookup(
                 lat: resolved.lat,
                 lng: resolved.lng,
                 source: 'photon',
+                isCustomName: !resolved.name,
               },
             ]);
           }
@@ -134,7 +139,7 @@ export function useGeoLookup(
         .searchGeo({ q: trimmed, lat: bias?.lat, lng: bias?.lng, limit: 5 })
         .then((found) => {
           if (!cancelled) {
-            setResults(found);
+            setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
           }
         })
         .catch(() => {
@@ -220,12 +225,13 @@ export function TripSpotsEditor({
     [client, basePoint],
   );
 
-  const toStaged = (spot: { name: string; lat: number; lng: number }): StagedTripSpot => ({
+  const toStaged = (spot: { name: string; lat: number; lng: number; isCustomName?: boolean }): StagedTripSpot => ({
     key: nextStagedSpotKey(),
     name: spot.name,
     lat: spot.lat,
     lng: spot.lng,
     category: SpotCategory.LANDMARK,
+    isCustomName: spot.isCustomName,
   });
 
   const addStaged = useCallback(
@@ -237,8 +243,15 @@ export function TripSpotsEditor({
     [onChange],
   );
 
-  const pickSingleSpot = (result: GeoSearchResult): void => {
-    addStaged([toStaged({ name: result.name, lat: result.lat, lng: result.lng })]);
+  const pickSingleSpot = (result: LookupResult): void => {
+    addStaged([
+      toStaged({
+        name: result.name,
+        lat: result.lat,
+        lng: result.lng,
+        isCustomName: result.isCustomName === true,
+      }),
+    ]);
     setQuery('');
     lookup.clearResults();
     setError(null);
@@ -313,6 +326,10 @@ export function TripSpotsEditor({
 
   const updateCategory = (key: string, category: SpotCategory): void => {
     onChange(spots.map((spot) => (spot.key === key ? { ...spot, category } : spot)));
+  };
+
+  const updateName = (key: string, name: string): void => {
+    onChange(spots.map((spot) => (spot.key === key ? { ...spot, name } : spot)));
   };
 
   const removeSpot = (key: string): void => {
@@ -463,9 +480,28 @@ export function TripSpotsEditor({
               <span className="inline-flex w-4 shrink-0 justify-center text-[10px] font-semibold tabular-nums text-slate-400">
                 {index + 1}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-slate-900">
-                {spot.name}
-              </span>
+              {spot.isCustomName === true ? (
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={spot.name}
+                  aria-label={t('createTrip.spotNameAria', { index: index + 1 })}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    updateName(spot.key, value);
+                  }}
+                  className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-[12px] font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-slate-900">
+                    {spot.name}
+                  </span>
+                  <span title={t('spotModal.fromMapReadOnly')} className="shrink-0 text-slate-300">
+                    <Lock className="h-3 w-3" aria-hidden="true" />
+                  </span>
+                </>
+              )}
               <select
                 aria-label={t('createTrip.categoryAria', { name: spot.name })}
                 value={spot.category}

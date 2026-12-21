@@ -94,6 +94,7 @@ export function EditTripModal({
           lat: spot.lat,
           lng: spot.lng,
           category: normalizeCategory(spot.category),
+          isCustomName: spot.isCustomName === true,
         })),
     );
     setBasePoint(
@@ -126,6 +127,7 @@ export function EditTripModal({
         lat: pickedLocation.point.lat,
         lng: pickedLocation.point.lng,
         category: SpotCategory.LANDMARK,
+        isCustomName: true,
       };
       setSpots((current) => mergeStagedSpots(current, [staged]).spots);
     }
@@ -167,6 +169,7 @@ export function EditTripModal({
     const currentIds = new Set<string>();
     const added: SpotPayload[] = [];
     const updatedCategories: Array<{ id: string; category: SpotCategory }> = [];
+    const updatedNames: Array<{ id: string; name: string }> = [];
 
     for (const staged of spots) {
       if (staged.id) {
@@ -175,12 +178,23 @@ export function EditTripModal({
         if (previous && previous.category !== staged.category) {
           updatedCategories.push({ id: staged.id, category: staged.category });
         }
+        const trimmedName = staged.name.trim();
+        if (
+          staged.isCustomName === true &&
+          trimmedName.length > 0 &&
+          previous &&
+          trimmedName !== previous.name
+        ) {
+          updatedNames.push({ id: staged.id, name: trimmedName });
+        }
       } else {
+        const trimmedName = staged.name.trim();
         added.push({
-          name: staged.name,
+          name: trimmedName.length > 0 ? trimmedName : t('mapPicker.defaultPickedName'),
           lat: staged.lat,
           lng: staged.lng,
           category: staged.category,
+          isCustomName: staged.isCustomName === true,
         });
       }
     }
@@ -189,7 +203,7 @@ export function EditTripModal({
       .filter((spot) => !currentIds.has(spot.id))
       .map((spot) => spot.id);
 
-    return { added, removedIds, updatedCategories };
+    return { added, removedIds, updatedCategories, updatedNames };
   };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
