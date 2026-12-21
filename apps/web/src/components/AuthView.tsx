@@ -1,6 +1,17 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, Loader2, Lock, Mail, MapPinned, ShieldCheck, User } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  MapPinned,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { useAuth, type OAuthOrigin } from '../contexts/AuthContext';
 import {
   PASSWORD_MAX_LENGTH,
@@ -12,10 +23,13 @@ import { LanguageSwitcher } from './common';
 
 export type AuthMode = 'login' | 'register';
 
+const FORGOT_COOLDOWN_SECONDS = 60;
+
 export interface AuthFormProps {
   initialMode?: AuthMode;
   mode?: AuthMode;
   onModeChange?: (mode: AuthMode) => void;
+  initialForgot?: boolean;
   submitRegisterLabel?: string;
   onSuccess?: () => void;
   oauthOrigin?: OAuthOrigin;
@@ -56,6 +70,7 @@ export function AuthForm({
   initialMode = 'login',
   mode: controlledMode,
   onModeChange,
+  initialForgot = false,
   submitRegisterLabel,
   onSuccess,
   oauthOrigin = 'auth-view',
@@ -64,8 +79,16 @@ export function AuthForm({
   onGoogleRedirectingChange,
 }: AuthFormProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { login, register, error, pending, clearError, googleAuthEnabled, startGoogleLogin } =
-    useAuth();
+  const {
+    login,
+    register,
+    forgotPassword,
+    error,
+    pending,
+    clearError,
+    googleAuthEnabled,
+    startGoogleLogin,
+  } = useAuth();
   const [internalMode, setInternalMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -75,9 +98,37 @@ export function AuthForm({
   const [rememberMe, setRememberMe] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [googleRedirecting, setGoogleRedirecting] = useState(false);
+  const [forgotMode, setForgotMode] = useState(initialForgot);
+  const [forgotPending, setForgotPending] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState<string | null>(null);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
 
   const mode = controlledMode ?? internalMode;
   const strength = evaluatePasswordStrength(password);
+
+  useEffect(() => {
+    if (initialForgot) {
+      setForgotMode(true);
+    }
+  }, [initialForgot]);
+
+  useEffect(() => {
+    if (controlledMode === 'register') {
+      setForgotMode(false);
+      setForgotNotice(null);
+      setLocalError(null);
+    }
+  }, [controlledMode]);
+
+  useEffect(() => {
+    if (forgotCooldown <= 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setForgotCooldown((value) => (value > 0 ? value - 1 : 0));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [forgotCooldown]);
 
   /**
    * Wipes every field so autofilled or cached credentials from the previous mode
@@ -98,6 +149,9 @@ export function AuthForm({
       return;
     }
     resetFields();
+    setForgotMode(false);
+    setForgotNotice(null);
+    setForgotCooldown(0);
     if (controlledMode !== undefined) {
       onModeChange?.(next);
     } else {
@@ -107,6 +161,23 @@ export function AuthForm({
     onClearExternalError?.();
     setGoogleRedirecting(false);
     onGoogleRedirectingChange?.(false);
+  };
+
+  const openForgotMode = (): void => {
+    setForgotMode(true);
+    setForgotNotice(null);
+    setLocalError(null);
+    clearError();
+    onClearExternalError?.();
+  };
+
+  const closeForgotMode = (): void => {
+    setForgotMode(false);
+    setForgotNotice(null);
+    setForgotCooldown(0);
+    setLocalError(null);
+    clearError();
+    onClearExternalError?.();
   };
 
   const handleGoogleClick = (): void => {
@@ -161,7 +232,95 @@ export function AuthForm({
     }
   };
 
+  const onForgotSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    if (forgotPending || forgotCooldown > 0) {
+      return;
+    }
+    setLocalError(null);
+    setForgotNotice(null);
+    clearError();
+    onClearExternalError?.();
+    setForgotPending(true);
+    const result = await forgotPassword(email);
+    setForgotPending(false);
+    if (result.ok) {
+      setForgotNotice(t('auth.forgot.sentNotice'));
+      setForgotCooldown(FORGOT_COOLDOWN_SECONDS);
+      return;
+    }
+    setLocalError(result.error ?? t('messages.UNKNOWN_ERROR'));
+  };
+
   const message = localError ?? externalError ?? error;
+
+  if (forgotMode && mode === 'login') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={closeForgotMode}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-800"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('auth.forgot.backToLogin')}
+        </button>
+
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">
+            {t('auth.forgot.title')}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">
+            {t('auth.forgot.description')}
+          </p>
+        </div>
+
+        <form className="space-y-3" onSubmit={(event) => void onForgotSubmit(event)}>
+          <Field icon={<Mail className="h-4 w-4" />} label={t('auth.email')}>
+            <input
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.currentTarget.value)}
+              placeholder={t('auth.emailPlaceholder')}
+              className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            />
+          </Field>
+
+          {message ? (
+            <p
+              role="alert"
+              className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600"
+            >
+              {message}
+            </p>
+          ) : null}
+
+          {forgotNotice ? (
+            <div
+              role="status"
+              className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-medium leading-relaxed text-emerald-800"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{forgotNotice}</span>
+            </div>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={forgotPending || forgotCooldown > 0}
+            className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {forgotPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {forgotCooldown > 0
+              ? t('auth.forgot.resendCooldown', { seconds: forgotCooldown })
+              : t('auth.forgot.submit')}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -290,15 +449,24 @@ export function AuthForm({
         ) : null}
 
         {mode === 'login' ? (
-          <label className="flex cursor-pointer select-none items-center gap-2 rounded-lg px-0.5 py-0.5">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(event) => setRememberMe(event.currentTarget.checked)}
-              className="h-3.5 w-3.5 rounded border-slate-300 accent-brand-600"
-            />
-            <span className="text-[11px] font-medium text-slate-500">{t('auth.rememberMe')}</span>
-          </label>
+          <div className="flex items-center justify-between gap-2 rounded-lg px-0.5 py-0.5">
+            <label className="flex cursor-pointer select-none items-center gap-2">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(event) => setRememberMe(event.currentTarget.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300 accent-brand-600"
+              />
+              <span className="text-[11px] font-medium text-slate-500">{t('auth.rememberMe')}</span>
+            </label>
+            <button
+              type="button"
+              onClick={openForgotMode}
+              className="text-[11px] font-semibold text-brand-600 transition hover:text-brand-700"
+            >
+              {t('auth.forgotPasswordLink')}
+            </button>
+          </div>
         ) : null}
 
         {message ? (
@@ -323,7 +491,11 @@ export function AuthForm({
   );
 }
 
-export function AuthView(): React.JSX.Element {
+export interface AuthViewProps {
+  initialForgot?: boolean;
+}
+
+export function AuthView({ initialForgot = false }: AuthViewProps): React.JSX.Element {
   const { t } = useTranslation();
   const { enterGuestMode, pending } = useAuth();
   const [googleRedirecting, setGoogleRedirecting] = useState(false);
@@ -345,7 +517,11 @@ export function AuthView(): React.JSX.Element {
         </div>
 
         <div className="rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-900/5">
-          <AuthForm oauthOrigin="auth-view" onGoogleRedirectingChange={setGoogleRedirecting} />
+          <AuthForm
+            oauthOrigin="auth-view"
+            initialForgot={initialForgot}
+            onGoogleRedirectingChange={setGoogleRedirecting}
+          />
           <div className="mt-3 border-t border-slate-100 pt-3">
             <button
               type="button"
@@ -366,7 +542,7 @@ export function AuthView(): React.JSX.Element {
   );
 }
 
-function PasswordStrengthBar({
+export function PasswordStrengthBar({
   level,
   label,
   heading,
@@ -398,7 +574,7 @@ function PasswordStrengthBar({
   );
 }
 
-function Field({
+export function Field({
   icon,
   label,
   children,

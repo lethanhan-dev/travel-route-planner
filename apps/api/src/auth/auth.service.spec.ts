@@ -1,4 +1,4 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, UnauthorizedException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import { MessageCode } from '@travel-planner/shared';
@@ -15,6 +15,7 @@ import {
   parseExpiresInSeconds,
 } from './auth.service.js';
 import type { UserRecord } from './auth.types.js';
+import type { MailerService } from './mailer.service.js';
 
 interface FakeRefreshTokenRow {
   id: string;
@@ -23,6 +24,16 @@ interface FakeRefreshTokenRow {
   expiresAt: Date;
   revokedAt: Date | null;
   userAgent: string | null;
+  createdAt: Date;
+}
+
+interface FakeAuthTokenRow {
+  id: string;
+  userId: string;
+  type: string;
+  tokenHash: string;
+  expiresAt: Date;
+  usedAt: Date | null;
   createdAt: Date;
 }
 
@@ -47,11 +58,17 @@ function makeUser(overrides: Partial<UserRecord> = {}): UserRecord {
 function createAuthService(overrides?: { expiresIn?: string }) {
   const rows: FakeRefreshTokenRow[] = [];
   let rowId = 0;
+  const authTokenRows: FakeAuthTokenRow[] = [];
+  let authTokenId = 0;
 
   const userDelegate = {
     create: vi.fn(),
     findUnique: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn((_args: { where: { id: string; emailVerifiedAt: null }; data: { emailVerifiedAt: Date } }) => {
+      // Minimal support for verifyEmail atomic update.
+      return Promise.resolve({ count: 0 });
+    }),
   };
 
   const refreshTokenDelegate = {
@@ -109,9 +126,95 @@ function createAuthService(overrides?: { expiresIn?: string }) {
     ),
   };
 
+  const authTokenDelegate = {
+    create: vi.fn(
+      (args: {
+        data: {
+          userId: string;
+          type: string;
+          tokenHash: string;
+          expiresAt: Date;
+        };
+      }) => {
+        authTokenId += 1;
+        const row: FakeAuthTokenRow = {
+          id: `at-${authTokenId}`,
+          usedAt: null,
+          createdAt: new Date(),
+          ...args.data,
+        };
+        authTokenRows.push(row);
+        return Promise.resolve(row);
+      },
+    ),
+    findUnique: vi.fn((args: { where: { tokenHash: string } }) => {
+      const found = authTokenRows.find((row) => row.tokenHash === args.where.tokenHash);
+      return Promise.resolve(found ?? null);
+    }),
+    findFirst: vi.fn(
+      (args: {
+        where: { userId: string; type: string };
+        orderBy?: { createdAt: 'desc' | 'asc' };
+      }) => {
+        const matches = authTokenRows.filter(
+          (row) => row.userId === args.where.userId && row.type === args.where.type,
+        );
+        matches.sort((a, b) => {
+          const delta = a.createdAt.getTime() - b.createdAt.getTime();
+          return args.orderBy?.createdAt === 'asc' ? delta : -delta;
+        });
+        return Promise.resolve(matches[0] ?? null);
+      },
+    ),
+    updateMany: vi.fn(
+      (args: {
+        where: { id?: string; userId?: string; type?: string; usedAt: null; expiresAt?: { gt: Date } };
+        data: { usedAt: Date };
+      }) => {
+        const { id, userId, type, usedAt, expiresAt } = args.where;
+        const matches = authTokenRows.filter((row) => {
+          if (usedAt === null && row.usedAt !== null) {
+            return false;
+          }
+          if (id !== undefined && row.id !== id) {
+            return false;
+          }
+          if (userId !== undefined && row.userId !== userId) {
+            return false;
+          }
+          if (type !== undefined && row.type !== type) {
+            return false;
+          }
+          if (expiresAt && row.expiresAt.getTime() <= expiresAt.gt.getTime()) {
+            return false;
+          }
+          return true;
+        });
+        matches.forEach((row) => {
+          row.usedAt = args.data.usedAt;
+        });
+        return Promise.resolve({ count: matches.length });
+      },
+    ),
+  };
+
   const prisma = {
     user: userDelegate,
     refreshToken: refreshTokenDelegate,
+    authToken: authTokenDelegate,
+    $transaction: vi.fn(async (input: unknown) => {
+      if (Array.isArray(input)) {
+        return Promise.all(input);
+      }
+      if (typeof input === 'function') {
+        return (input as (tx: unknown) => Promise<unknown>)({
+          user: userDelegate,
+          refreshToken: refreshTokenDelegate,
+          authToken: authTokenDelegate,
+        });
+      }
+      throw new Error('Unsupported transaction input in test mock');
+    }),
   } as unknown as PrismaService;
 
   const jwt = {
@@ -123,12 +226,22 @@ function createAuthService(overrides?: { expiresIn?: string }) {
     get: vi.fn().mockReturnValue(overrides?.expiresIn ?? '15m'),
   } as unknown as ConfigService;
 
+  const mailer = {
+    buildFrontendActionUrl: vi.fn((path: string, token: string) => `https://app.example${path}?token=${token}`),
+    sendPasswordResetEmail: vi.fn().mockResolvedValue({ delivered: false, mode: 'console' }),
+    sendEmailVerificationEmail: vi.fn().mockResolvedValue({ delivered: false, mode: 'console' }),
+  };
+
   return {
-    service: new AuthService(prisma, jwt, config),
+    service: new AuthService(prisma, jwt, config, mailer as unknown as MailerService),
     rows,
+    authTokenRows,
     userDelegate,
     refreshTokenDelegate,
+    authTokenDelegate,
     jwt,
+    mailer,
+    prisma,
   };
 }
 
@@ -732,6 +845,352 @@ describe('AuthService', () => {
       expect(error).toBeInstanceOf(ConflictException);
       expect((error as ConflictException).message).toBe(MessageCode.AUTH_GOOGLE_ACCOUNT_CONFLICT);
     });
+  });
+
+  describe('forgotPassword', () => {
+    it('returns silently for an unknown email', async () => {
+      const { service, userDelegate, mailer, authTokenDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.forgotPassword({ email: 'ghost@example.com', locale: 'en' }),
+      ).resolves.toBeUndefined();
+
+      expect(authTokenDelegate.create).not.toHaveBeenCalled();
+      expect(mailer.sendPasswordResetEmail).not.toHaveBeenCalled();
+    });
+
+    it('issues a 30-minute token for a known email and sends the reset mail', async () => {
+      const { service, userDelegate, authTokenRows, mailer } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(makeUser({ passwordHash: 'hash' }));
+
+      await service.forgotPassword({ email: 'A@Example.com', locale: 'en' });
+
+      expect(userDelegate.findUnique).toHaveBeenCalledWith({ where: { email: 'a@example.com' } });
+      expect(authTokenRows).toHaveLength(1);
+      expect(authTokenRows[0]).toMatchObject({
+        userId: 'user-1',
+        type: 'password_reset',
+      });
+      const ttl = authTokenRows[0]!.expiresAt.getTime() - Date.now();
+      expect(ttl).toBeGreaterThan(30 * 60 * 1_000 - 5_000);
+      expect(ttl).toBeLessThanOrEqual(30 * 60 * 1_000);
+
+      expect(mailer.sendPasswordResetEmail).toHaveBeenCalledTimes(1);
+      expect(mailer.sendPasswordResetEmail).toHaveBeenCalledWith({
+        to: 'a@example.com',
+        displayName: 'An',
+        resetUrl: expect.stringContaining('https://app.example/reset-password?token='),
+        locale: 'en',
+      });
+    });
+
+    it('issues a reset token for a Google-only account (no password hash)', async () => {
+      const { service, userDelegate, authTokenRows, mailer } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(
+        makeUser({ passwordHash: null, googleId: 'google-sub-1' }),
+      );
+
+      await service.forgotPassword({ email: 'a@example.com', locale: 'vi' });
+
+      expect(authTokenRows).toHaveLength(1);
+      expect(authTokenRows[0]?.type).toBe('password_reset');
+      expect(mailer.sendPasswordResetEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('invalidates previous unused password reset tokens before creating a new one', async () => {
+      const { service, userDelegate, authTokenRows } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(makeUser({ passwordHash: 'hash' }));
+      authTokenRows.push({
+        id: 'old-reset',
+        userId: 'user-1',
+        type: 'password_reset',
+        tokenHash: hashToken('old-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(Date.now() - 60_000),
+      });
+
+      await service.forgotPassword({ email: 'a@example.com', locale: 'vi' });
+
+      expect(authTokenRows.find((row) => row.id === 'old-reset')?.usedAt).toBeInstanceOf(Date);
+      const fresh = authTokenRows.find((row) => row.id !== 'old-reset');
+      expect(fresh).toMatchObject({ type: 'password_reset', usedAt: null });
+    });
+  });
+
+  describe('resetPassword', () => {
+    it('updates password, marks token used, and revokes all refresh tokens', async () => {
+      const { service, userDelegate, authTokenRows, rows } = createAuthService();
+      userDelegate.update.mockResolvedValue(makeUser({ passwordHash: 'new-hash' }));
+      const future = new Date(Date.now() + 60_000);
+      authTokenRows.push({
+        id: 'reset-1',
+        userId: 'user-1',
+        type: 'password_reset',
+        tokenHash: hashToken('reset-token'),
+        expiresAt: future,
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      rows.push(
+        {
+          id: 'rt-a',
+          userId: 'user-1',
+          tokenHash: hashToken('a'),
+          expiresAt: future,
+          revokedAt: null,
+          userAgent: null,
+          createdAt: new Date(),
+        },
+        {
+          id: 'rt-b',
+          userId: 'user-1',
+          tokenHash: hashToken('b'),
+          expiresAt: future,
+          revokedAt: null,
+          userAgent: null,
+          createdAt: new Date(),
+        },
+      );
+
+      await service.resetPassword({ token: 'reset-token', newPassword: 'brand-new-password' });
+
+      const updated = userDelegate.update.mock.calls[0]?.[0] as { data: { passwordHash: string } };
+      expect(await bcrypt.compare('brand-new-password', updated.data.passwordHash)).toBe(true);
+      expect(authTokenRows[0]?.usedAt).toBeInstanceOf(Date);
+      expect(rows.every((row) => row.revokedAt instanceof Date)).toBe(true);
+    });
+
+    it('rejects an expired, used, wrong-type, or missing token', async () => {
+      const { service, authTokenRows } = createAuthService();
+
+      await expect(
+        service.resetPassword({ token: 'missing-token', newPassword: 'brand-new-password' }),
+      ).rejects.toMatchObject({
+        constructor: BadRequestException,
+        message: MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED,
+      });
+
+      authTokenRows.push({
+        id: 'expired',
+        userId: 'user-1',
+        type: 'password_reset',
+        tokenHash: hashToken('expired-token'),
+        expiresAt: new Date(Date.now() - 1_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      await expect(
+        service.resetPassword({ token: 'expired-token', newPassword: 'brand-new-password' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      authTokenRows.push({
+        id: 'used',
+        userId: 'user-1',
+        type: 'password_reset',
+        tokenHash: hashToken('used-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: new Date(),
+        createdAt: new Date(),
+      });
+      await expect(
+        service.resetPassword({ token: 'used-token', newPassword: 'brand-new-password' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      authTokenRows.push({
+        id: 'wrong-type',
+        userId: 'user-1',
+        type: 'email_verify',
+        tokenHash: hashToken('wrong-type-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      await expect(
+        service.resetPassword({ token: 'wrong-type-token', newPassword: 'brand-new-password' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects a concurrent replay when atomic CAS claim fails', async () => {
+      const { service, authTokenDelegate, userDelegate, authTokenRows } = createAuthService();
+      authTokenRows.push({
+        id: 'reset-race',
+        userId: 'user-1',
+        type: 'password_reset',
+        tokenHash: hashToken('race-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      userDelegate.update.mockResolvedValue(makeUser({ passwordHash: 'new-hash' }));
+      authTokenDelegate.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      await expect(
+        service.resetPassword({ token: 'race-token', newPassword: 'brand-new-password' }),
+      ).rejects.toMatchObject({
+        constructor: BadRequestException,
+        message: MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED,
+      });
+
+      expect(userDelegate.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('verifyEmail', () => {
+    it('marks the token used and sets emailVerifiedAt', async () => {
+      const { service, userDelegate, authTokenRows } = createAuthService();
+      authTokenRows.push({
+        id: 'verify-1',
+        userId: 'user-1',
+        type: 'email_verify',
+        tokenHash: hashToken('verify-token'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      userDelegate.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.verifyEmail({ token: 'verify-token' });
+
+      expect(authTokenRows[0]?.usedAt).toBeInstanceOf(Date);
+      expect(userDelegate.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1', emailVerifiedAt: null },
+        data: { emailVerifiedAt: expect.any(Date) },
+      });
+    });
+
+    it('rejects expired, replayed, wrong-type, or missing tokens', async () => {
+      const { service, authTokenRows } = createAuthService();
+
+      await expect(service.verifyEmail({ token: 'missing' })).rejects.toMatchObject({
+        constructor: BadRequestException,
+        message: MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED,
+      });
+
+      authTokenRows.push({
+        id: 'expired-v',
+        userId: 'user-1',
+        type: 'email_verify',
+        tokenHash: hashToken('expired-v'),
+        expiresAt: new Date(Date.now() - 1_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      await expect(service.verifyEmail({ token: 'expired-v' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+
+      authTokenRows.push({
+        id: 'used-v',
+        userId: 'user-1',
+        type: 'email_verify',
+        tokenHash: hashToken('used-v'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: new Date(),
+        createdAt: new Date(),
+      });
+      await expect(service.verifyEmail({ token: 'used-v' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+
+      authTokenRows.push({
+        id: 'wrong-v',
+        userId: 'user-1',
+        type: 'password_reset',
+        tokenHash: hashToken('wrong-v'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+      await expect(service.verifyEmail({ token: 'wrong-v' })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+  });
+
+  describe('resendVerification', () => {
+    it('rejects when the user is already verified', async () => {
+      const { service, userDelegate } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(
+        makeUser({ emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z') }),
+      );
+
+      await expect(
+        service.resendVerification({ id: 'user-1', email: 'a@example.com' }, { locale: 'vi' }),
+      ).rejects.toMatchObject({
+        constructor: BadRequestException,
+        message: MessageCode.AUTH_EMAIL_ALREADY_VERIFIED,
+      });
+    });
+
+    it('rejects within the 60s cooldown window', async () => {
+      const { service, userDelegate, authTokenRows } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+      authTokenRows.push({
+        id: 'recent-verify',
+        userId: 'user-1',
+        type: 'email_verify',
+        tokenHash: hashToken('recent'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(),
+      });
+
+      const error = await service
+        .resendVerification({ id: 'user-1', email: 'a@example.com' }, { locale: 'en' })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(429);
+      expect((error as HttpException).message).toBe(MessageCode.AUTH_EMAIL_SEND_COOLDOWN);
+    });
+
+    it('issues a fresh token after the cooldown and sends email', async () => {
+      const { service, userDelegate, authTokenRows, mailer } = createAuthService();
+      userDelegate.findUnique.mockResolvedValue(makeUser({ emailVerifiedAt: null }));
+      authTokenRows.push({
+        id: 'old-verify',
+        userId: 'user-1',
+        type: 'email_verify',
+        tokenHash: hashToken('old'),
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: null,
+        createdAt: new Date(Date.now() - 61_000),
+      });
+
+      await service.resendVerification({ id: 'user-1', email: 'a@example.com' }, { locale: 'en' });
+
+      expect(authTokenRows.find((row) => row.id === 'old-verify')?.usedAt).toBeInstanceOf(Date);
+      const fresh = authTokenRows.find((row) => row.id !== 'old-verify');
+      expect(fresh).toMatchObject({ type: 'email_verify', usedAt: null });
+      const ttl = (fresh?.expiresAt.getTime() ?? 0) - Date.now();
+      expect(ttl).toBeGreaterThan(24 * 60 * 60 * 1_000 - 5_000);
+      expect(mailer.sendEmailVerificationEmail).toHaveBeenCalledWith({
+        to: 'a@example.com',
+        displayName: 'An',
+        verifyUrl: expect.stringContaining('https://app.example/verify-email?token='),
+        locale: 'en',
+      });
+    });
+  });
+
+  it('register still succeeds even if mailer throws', async () => {
+    const { service, userDelegate, mailer } = createAuthService();
+    userDelegate.create.mockResolvedValue(makeUser({ passwordHash: 'hash' }));
+    (mailer.sendEmailVerificationEmail as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('smtp down'),
+    );
+
+    const result = await service.register({
+      email: 'a@example.com',
+      displayName: 'An',
+      password: 'password123',
+      locale: 'vi',
+    });
+
+    expect(result.accessToken).toBe('mock-jwt-token');
+    expect(result.user.email).toBe('a@example.com');
   });
 });
 

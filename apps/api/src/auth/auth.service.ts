@@ -1,6 +1,10 @@
 import {
+  BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -19,13 +23,23 @@ import type {
   UserRecord,
 } from './auth.types.js';
 import type { ChangePasswordDto } from './dto/change-password.dto.js';
+import type { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { RegisterDto } from './dto/register.dto.js';
+import type { ResetPasswordDto } from './dto/reset-password.dto.js';
 import type { UpdateProfileDto } from './dto/update-profile.dto.js';
+import type { ResendVerificationDto, VerifyEmailDto } from './dto/verify-email.dto.js';
+import { MailerService } from './mailer.service.js';
 
 const BCRYPT_ROUNDS = 10;
 const DEFAULT_EXPIRES_IN = '15m';
 const UNIQUE_VIOLATION = 'P2002';
+
+const AUTH_TOKEN_TYPE_PASSWORD_RESET = 'password_reset';
+const AUTH_TOKEN_TYPE_EMAIL_VERIFY = 'email_verify';
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1_000;
+const EMAIL_VERIFY_TTL_MS = 24 * 60 * 60 * 1_000;
+const EMAIL_RESEND_COOLDOWN_MS = 60 * 1_000;
 
 /** Remember-me refresh sessions live 30 days; plain sessions live 24 hours. */
 export const REMEMBER_ME_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
@@ -40,10 +54,13 @@ export interface SessionContext {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly mailerService: MailerService,
   ) {}
 
   async register(
@@ -64,6 +81,8 @@ export class AuthService {
       }
       throw error;
     }
+
+    await this.issueEmailVerification(created, dto.locale ?? 'vi');
 
     return this.createSession(created, context);
   }
@@ -271,6 +290,174 @@ export class AuthService {
     });
   }
 
+  async forgotPassword(dto: ForgotPasswordDto): Promise<void> {
+    const email = normalizeEmail(dto.email);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user) {
+      return;
+    }
+
+    const now = new Date();
+    const rawToken = generateActionToken();
+    await this.prisma.$transaction([
+      this.prisma.authToken.updateMany({
+        where: {
+          userId: user.id,
+          type: AUTH_TOKEN_TYPE_PASSWORD_RESET,
+          usedAt: null,
+        },
+        data: { usedAt: now },
+      }),
+      this.prisma.authToken.create({
+        data: {
+          userId: user.id,
+          type: AUTH_TOKEN_TYPE_PASSWORD_RESET,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(now.getTime() + PASSWORD_RESET_TTL_MS),
+        },
+      }),
+    ]);
+
+    try {
+      await this.mailerService.sendPasswordResetEmail({
+        to: user.email,
+        displayName: user.displayName,
+        resetUrl: this.mailerService.buildFrontendActionUrl('/reset-password', rawToken),
+        locale: dto.locale ?? 'vi',
+      });
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Failed to send password reset email for user ${user.id}: ${errorMessage(error)}`,
+      );
+    }
+  }
+
+  async resetPassword(dto: ResetPasswordDto): Promise<void> {
+    const stored = await this.prisma.authToken.findUnique({
+      where: { tokenHash: hashToken(dto.token) },
+    });
+    const now = new Date();
+    if (
+      !stored ||
+      stored.type !== AUTH_TOKEN_TYPE_PASSWORD_RESET ||
+      stored.usedAt !== null ||
+      stored.expiresAt.getTime() <= now.getTime()
+    ) {
+      throw new BadRequestException(MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED);
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS);
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.authToken.updateMany({
+        where: {
+          id: stored.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException(MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED);
+      }
+
+      await tx.user.update({
+        where: { id: stored.userId },
+        data: { passwordHash },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId: stored.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+  }
+
+  async verifyEmail(dto: VerifyEmailDto): Promise<void> {
+    const stored = await this.prisma.authToken.findUnique({
+      where: { tokenHash: hashToken(dto.token) },
+    });
+    const now = new Date();
+    if (
+      !stored ||
+      stored.type !== AUTH_TOKEN_TYPE_EMAIL_VERIFY ||
+      stored.usedAt !== null ||
+      stored.expiresAt.getTime() <= now.getTime()
+    ) {
+      throw new BadRequestException(MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.authToken.updateMany({
+        where: {
+          id: stored.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException(MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED);
+      }
+
+      await tx.user.updateMany({
+        where: { id: stored.userId, emailVerifiedAt: null },
+        data: { emailVerifiedAt: now },
+      });
+    });
+  }
+
+  async resendVerification(user: AuthenticatedUser, dto: ResendVerificationDto): Promise<void> {
+    const found = await this.prisma.user.findUnique({ where: { id: user.id } });
+    if (!found) {
+      throw new UnauthorizedException(MessageCode.AUTH_INVALID_SESSION);
+    }
+    if (found.emailVerifiedAt !== null) {
+      throw new BadRequestException(MessageCode.AUTH_EMAIL_ALREADY_VERIFIED);
+    }
+
+    const now = new Date();
+    const latest = await this.prisma.authToken.findFirst({
+      where: { userId: found.id, type: AUTH_TOKEN_TYPE_EMAIL_VERIFY },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (
+      latest &&
+      now.getTime() - latest.createdAt.getTime() < EMAIL_RESEND_COOLDOWN_MS
+    ) {
+      throw new HttpException(
+        MessageCode.AUTH_EMAIL_SEND_COOLDOWN,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const rawToken = generateActionToken();
+    await this.prisma.$transaction([
+      this.prisma.authToken.updateMany({
+        where: {
+          userId: found.id,
+          type: AUTH_TOKEN_TYPE_EMAIL_VERIFY,
+          usedAt: null,
+        },
+        data: { usedAt: now },
+      }),
+      this.prisma.authToken.create({
+        data: {
+          userId: found.id,
+          type: AUTH_TOKEN_TYPE_EMAIL_VERIFY,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(now.getTime() + EMAIL_VERIFY_TTL_MS),
+        },
+      }),
+    ]);
+
+    await this.mailerService.sendEmailVerificationEmail({
+      to: found.email,
+      displayName: found.displayName,
+      verifyUrl: this.mailerService.buildFrontendActionUrl('/verify-email', rawToken),
+      locale: dto.locale ?? 'vi',
+    });
+  }
+
   /** Verifies a Bearer token and resolves the owning user. */
   async verifyAccessToken(token: string): Promise<AuthenticatedUser> {
     let payload: JwtPayload;
@@ -314,6 +501,42 @@ export class AuthService {
     };
   }
 
+  private async issueEmailVerification(user: UserRecord, locale: 'vi' | 'en'): Promise<void> {
+    const now = new Date();
+    const rawToken = generateActionToken();
+    await this.prisma.$transaction([
+      this.prisma.authToken.updateMany({
+        where: {
+          userId: user.id,
+          type: AUTH_TOKEN_TYPE_EMAIL_VERIFY,
+          usedAt: null,
+        },
+        data: { usedAt: now },
+      }),
+      this.prisma.authToken.create({
+        data: {
+          userId: user.id,
+          type: AUTH_TOKEN_TYPE_EMAIL_VERIFY,
+          tokenHash: hashToken(rawToken),
+          expiresAt: new Date(now.getTime() + EMAIL_VERIFY_TTL_MS),
+        },
+      }),
+    ]);
+
+    try {
+      await this.mailerService.sendEmailVerificationEmail({
+        to: user.email,
+        displayName: user.displayName,
+        verifyUrl: this.mailerService.buildFrontendActionUrl('/verify-email', rawToken),
+        locale,
+      });
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Failed to send verification email for user ${user.id}: ${errorMessage(error)}`,
+      );
+    }
+  }
+
   private signAccessToken(user: AuthenticatedUser): { accessToken: string; expiresIn: number } {
     const payload: JwtPayload = { sub: user.id, email: user.email };
     const expiresIn = this.configService.get<string>('JWT_EXPIRES_IN', DEFAULT_EXPIRES_IN);
@@ -337,6 +560,17 @@ function buildRefreshToken(rememberMe: boolean): { token: string; expiresAt: Dat
     token: randomBytes(32).toString('base64url'),
     expiresAt: new Date(Date.now() + ttl),
   };
+}
+
+function generateActionToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
 }
 
 export function normalizeEmail(email: string): string {

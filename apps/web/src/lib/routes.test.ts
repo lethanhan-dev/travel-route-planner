@@ -78,6 +78,12 @@ describe('parseAppRoute', () => {
     ['/welcome/', 'welcome'],
     ['/privacy', 'privacy'],
     ['/privacy/', 'privacy'],
+    ['/reset-password', 'reset-password'],
+    ['/reset-password/', 'reset-password'],
+    ['  /reset-password  ', 'reset-password'],
+    ['/verify-email', 'verify-email'],
+    ['/verify-email/', 'verify-email'],
+    ['  /verify-email  ', 'verify-email'],
     ['/app', 'app'],
     ['/app/', 'app'],
     ['/s/abc12345', 'shared'],
@@ -151,6 +157,26 @@ describe('shouldRedirectToApp', () => {
     expect(shouldRedirectToApp('shared', status, 2, true)).toBe(false);
     expect(shouldRedirectToApp('shared', status, 0, true)).toBe(false);
   });
+
+  it.each(allStatuses)(
+    'returns false for reset-password when status=%s (even authenticated or dirty guest)',
+    (status) => {
+      expect(shouldRedirectToApp('reset-password', status, 0, false)).toBe(false);
+      expect(shouldRedirectToApp('reset-password', status, 2, false)).toBe(false);
+      expect(shouldRedirectToApp('reset-password', status, 0, true)).toBe(false);
+      expect(shouldRedirectToApp('reset-password', status, 2, true)).toBe(false);
+    },
+  );
+
+  it.each(allStatuses)(
+    'returns false for verify-email when status=%s (even authenticated or dirty guest)',
+    (status) => {
+      expect(shouldRedirectToApp('verify-email', status, 0, false)).toBe(false);
+      expect(shouldRedirectToApp('verify-email', status, 2, false)).toBe(false);
+      expect(shouldRedirectToApp('verify-email', status, 0, true)).toBe(false);
+      expect(shouldRedirectToApp('verify-email', status, 2, true)).toBe(false);
+    },
+  );
 });
 
 describe('hasOAuthParams', () => {
@@ -211,6 +237,15 @@ describe('navigateTo', () => {
     const fake = installWindow('https://app.example.com/');
     navigateTo('/s/abc12345');
     expect(fake.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
+  });
+
+  it('scrolls to top for reset-password and verify-email routes without a hash', () => {
+    const fake = installWindow('https://app.example.com/');
+    navigateTo('/reset-password');
+    navigateTo('/verify-email');
+    expect(fake.scrollTo).toHaveBeenCalledTimes(2);
+    expect(fake.scrollTo).toHaveBeenNthCalledWith(1, { top: 0, behavior: 'auto' });
+    expect(fake.scrollTo).toHaveBeenNthCalledWith(2, { top: 0, behavior: 'auto' });
   });
 
   it('does not scroll for a shared route with a hash fragment', () => {

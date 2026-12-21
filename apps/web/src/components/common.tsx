@@ -57,7 +57,7 @@ export function Modal({
     return <div className="hidden">{children}</div>;
   }
   return (
-    <div className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-950/45 p-0 backdrop-blur-sm sm:items-center sm:p-6">
+    <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6">
       <button
         type="button"
         aria-label={t('common.close')}
@@ -68,7 +68,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`relative z-[1101] w-full ${widthClass} overflow-hidden rounded-t-3xl bg-white shadow-2xl ring-1 ring-slate-900/10 sm:rounded-3xl`}
+        className={`relative z-[1101] w-full ${widthClass} overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-900/10`}
       >
         <header className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div className="min-w-0">

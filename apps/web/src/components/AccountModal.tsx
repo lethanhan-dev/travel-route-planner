@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyRound, Loader2, LogOut, ShieldAlert, UserCog } from 'lucide-react';
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  LogOut,
+  MailWarning,
+  ShieldAlert,
+  UserCog,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '../lib/password-strength';
 import { Modal } from './common';
@@ -12,10 +20,11 @@ export interface AccountModalProps {
 }
 
 const NAME_MAX_LENGTH = 80;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
-  const { user, pending, updateProfile, changePassword, logoutAll } = useAuth();
+  const { user, pending, updateProfile, changePassword, logoutAll, resendVerification } = useAuth();
 
   const [displayName, setDisplayName] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -24,6 +33,10 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
 
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [verifyPending, setVerifyPending] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyCooldown, setVerifyCooldown] = useState(0);
   const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -39,10 +52,39 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
     setConfirmPassword('');
     setProfileNotice(null);
     setProfileError(null);
+    setVerifyNotice(null);
+    setVerifyError(null);
     setPasswordNotice(null);
     setPasswordError(null);
     setSessionError(null);
   }, [open, user?.displayName]);
+
+  useEffect(() => {
+    if (verifyCooldown <= 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setVerifyCooldown((value) => (value > 0 ? value - 1 : 0));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [verifyCooldown]);
+
+  const handleResendVerification = async (): Promise<void> => {
+    if (verifyPending || verifyCooldown > 0) {
+      return;
+    }
+    setVerifyError(null);
+    setVerifyNotice(null);
+    setVerifyPending(true);
+    const result = await resendVerification();
+    setVerifyPending(false);
+    if (result.ok) {
+      setVerifyNotice(t('account.verificationSentNotice'));
+      setVerifyCooldown(RESEND_COOLDOWN_SECONDS);
+      return;
+    }
+    setVerifyError(result.error ?? t('messages.UNKNOWN_ERROR'));
+  };
 
   const requiresCurrentPassword = user?.hasPassword === true;
 
@@ -121,15 +163,53 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
       <div className="space-y-5">
         {/* ------------------------------------------------------- profile */}
         <form className="space-y-2" onSubmit={(event) => void submitProfile(event)}>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <SectionTitle icon={<UserCog className="h-3.5 w-3.5" />} label={t('account.profileSection')} />
-            {user?.googleLinked === true ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
-                <GoogleLogo className="h-3.5 w-3.5 shrink-0" />
-                {t('account.googleLinkedBadge')}
-              </span>
-            ) : null}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {user?.emailVerified === true ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  {t('account.emailVerifiedBadge')}
+                </span>
+              ) : null}
+              {user?.googleLinked === true ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                  <GoogleLogo className="h-3.5 w-3.5 shrink-0" />
+                  {t('account.googleLinkedBadge')}
+                </span>
+              ) : null}
+            </div>
           </div>
+          {user && !user.emailVerified ? (
+            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/90 p-3">
+              <div className="flex items-start gap-2">
+                <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-xs font-semibold text-amber-900">
+                    {t('account.emailUnverifiedTitle')}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-amber-800/90">
+                    {t('account.emailUnverifiedHint')}
+                  </p>
+                </div>
+              </div>
+              <Notice kind="error" message={verifyError} />
+              <Notice kind="success" message={verifyNotice} />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleResendVerification()}
+                  disabled={verifyPending || verifyCooldown > 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100/60 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {verifyPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  {verifyCooldown > 0
+                    ? t('account.resendCooldown', { seconds: verifyCooldown })
+                    : t('account.resendVerificationButton')}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-slate-700">
               {t('auth.displayName')}

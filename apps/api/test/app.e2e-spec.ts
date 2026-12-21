@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { AppModule } from '../src/app.module.js';
 import { AuthRateLimitGuard } from '../src/auth/auth-rate-limit.guard.js';
 import { OAUTH_STATE_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../src/auth/auth.cookies.js';
+import { MailerService } from '../src/auth/mailer.service.js';
 import { HttpClient } from '../src/geo/http-client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { ShareRateLimitGuard } from '../src/trips/share-rate-limit.guard.js';
@@ -21,6 +22,26 @@ describe('Travel Route Planner API (e2e)', () => {
   let shareRateLimitGuard: ShareRateLimitGuard;
   let configService: ConfigService;
   const fetchMock = vi.fn<typeof fetch>();
+  const sentResetEmails: Array<{ to: string; resetUrl: string; locale: 'vi' | 'en' }> = [];
+  const sentVerificationEmails: Array<{ to: string; verifyUrl: string; locale: 'vi' | 'en' }> = [];
+  const mailerMock = {
+    buildFrontendActionUrl: (path: '/reset-password' | '/verify-email', rawToken: string) =>
+      `http://localhost:5173${path}?token=${encodeURIComponent(rawToken)}`,
+    sendPasswordResetEmail: vi.fn(async (params: { to: string; resetUrl: string; locale: 'vi' | 'en' }) => {
+      sentResetEmails.push({ to: params.to, resetUrl: params.resetUrl, locale: params.locale });
+      return { delivered: false, mode: 'console' as const };
+    }),
+    sendEmailVerificationEmail: vi.fn(
+      async (params: { to: string; verifyUrl: string; locale: 'vi' | 'en' }) => {
+        sentVerificationEmails.push({
+          to: params.to,
+          verifyUrl: params.verifyUrl,
+          locale: params.locale,
+        });
+        return { delivered: false, mode: 'console' as const };
+      },
+    ),
+  };
 
   const userA = {
     email: `e2e-a-${Date.now()}@example.com`,
@@ -44,12 +65,23 @@ describe('Travel Route Planner API (e2e)', () => {
     return match?.slice(REFRESH_COOKIE_NAME.length + 1);
   }
 
+  function tokenFromActionUrl(url: string): string {
+    const parsed = new URL(url);
+    const token = parsed.searchParams.get('token');
+    if (!token) {
+      throw new Error(`Missing token in action URL: ${url}`);
+    }
+    return token;
+  }
+
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(HttpClient)
       .useValue({ fetch: fetchMock })
+      .overrideProvider(MailerService)
+      .useValue(mailerMock)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -979,6 +1011,99 @@ describe('Travel Route Planner API (e2e)', () => {
       } finally {
         shareRateLimitGuard.disable();
       }
+    });
+  });
+
+  describe('Password reset & email verification', () => {
+    it('verifies email, blocks resend after verification, and supports password reset', async () => {
+      const email = `e2e-verify-${Date.now()}@example.com`;
+      const password = 'password123';
+      const newPassword = 'new-password-456';
+
+      const registerRes = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ email, displayName: 'Verify User', password, locale: 'en' })
+        .expect(201);
+
+      const accessToken = (registerRes.body as { accessToken: string }).accessToken;
+      const refreshCookie = refreshCookieOf(registerRes);
+      expect(refreshCookie).toBeTruthy();
+
+      const verificationMail = [...sentVerificationEmails]
+        .reverse()
+        .find((entry) => entry.to === email);
+      expect(verificationMail).toBeDefined();
+      expect(verificationMail?.locale).toBe('en');
+
+      await request(app.getHttpServer())
+        .post('/auth/verify-email')
+        .send({ token: tokenFromActionUrl(verificationMail!.verifyUrl) })
+        .expect(204);
+
+      const meRes = await request(app.getHttpServer())
+        .get('/auth/me')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+      expect(meRes.body).toMatchObject({
+        email,
+        emailVerified: true,
+        hasPassword: true,
+      });
+
+      const resendRes = await request(app.getHttpServer())
+        .post('/auth/resend-verification')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ locale: 'vi' })
+        .expect(400);
+      expect((resendRes.body as { message: string }).message).toBe(
+        MessageCode.AUTH_EMAIL_ALREADY_VERIFIED,
+      );
+
+      await request(app.getHttpServer())
+        .post('/auth/forgot-password')
+        .send({ email: `missing-${Date.now()}@example.com`, locale: 'en' })
+        .expect(204);
+
+      const resetCountBefore = sentResetEmails.length;
+      await request(app.getHttpServer())
+        .post('/auth/forgot-password')
+        .send({ email, locale: 'vi' })
+        .expect(204);
+      expect(sentResetEmails.length).toBe(resetCountBefore + 1);
+      const resetMail = sentResetEmails[sentResetEmails.length - 1];
+      expect(resetMail?.to).toBe(email);
+      expect(resetMail?.locale).toBe('vi');
+      const resetToken = tokenFromActionUrl(resetMail!.resetUrl);
+
+      await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: resetToken, newPassword })
+        .expect(204);
+
+      await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `${REFRESH_COOKIE_NAME}=${refreshCookie}`)
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email, password })
+        .expect(401);
+
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email, password: newPassword })
+        .expect(200);
+
+      const replayRes = await request(app.getHttpServer())
+        .post('/auth/reset-password')
+        .send({ token: resetToken, newPassword: 'another-password-789' })
+        .expect(400);
+      expect((replayRes.body as { message: string }).message).toBe(
+        MessageCode.AUTH_TOKEN_INVALID_OR_EXPIRED,
+      );
+
+      await prisma.user.deleteMany({ where: { email } });
     });
   });
 

@@ -14,6 +14,9 @@
     "AUTH_GOOGLE_EMAIL_UNVERIFIED": "This Google account email is not verified.",
     "AUTH_GOOGLE_ACCOUNT_CONFLICT": "This email is already linked to a different Google account.",
     "AUTH_GOOGLE_FAILED": "Could not sign in with Google. Please try again.",
+    "AUTH_TOKEN_INVALID_OR_EXPIRED": "This link is invalid or has expired. Please request a new one.",
+    "AUTH_EMAIL_ALREADY_VERIFIED": "Your email is already verified.",
+    "AUTH_EMAIL_SEND_COOLDOWN": "Please wait a moment before requesting another email.",
 
     "VALIDATION_EMAIL_INVALID": "Please enter a valid email.",
     "VALIDATION_PASSWORD_REQUIRED": "Please enter a password.",
@@ -253,6 +256,7 @@
     "showPassword": "Show password",
     "hidePassword": "Hide password",
     "rememberMe": "Keep me signed in for 30 days",
+    "forgotPasswordLink": "Forgot password?",
     "submitLogin": "Sign in",
     "submitRegister": "Create account",
     "continueWithGoogle": "Continue with Google",
@@ -271,6 +275,37 @@
       "passwordMin": "Password must be at least {{min}} characters.",
       "passwordMax": "Password can't exceed {{max}} characters.",
       "passwordMismatch": "Passwords don't match."
+    },
+    "forgot": {
+      "backToLogin": "Back to sign in",
+      "title": "Forgot password",
+      "description": "Enter your account email and we'll send a password reset link (valid for 30 minutes).",
+      "submit": "Send reset link",
+      "resendCooldown": "Resend in {{seconds}}s",
+      "sentNotice": "If an account exists for that email, we've sent a password reset link. Check your inbox and spam folder."
+    },
+    "reset": {
+      "title": "Set a new password",
+      "description": "Choose a new password for your account.",
+      "newPasswordLabel": "New password",
+      "confirmNewPasswordLabel": "Confirm new password",
+      "sessionsRevokedNote": "After resetting your password, all signed-in devices will be logged out for your security.",
+      "submit": "Save new password",
+      "invalidTitle": "Link is invalid or expired",
+      "invalidDescription": "Password reset links are single-use and expire after 30 minutes. You can request a fresh link below.",
+      "requestNewLink": "Request a new link",
+      "backToLogin": "Back to sign in",
+      "successTitle": "Password updated",
+      "successDescription": "Your new password has been saved. You can sign in right away.",
+      "signInNow": "Sign in now"
+    },
+    "verify": {
+      "loading": "Verifying your email…",
+      "successTitle": "Email verified",
+      "successDescription": "Your email address has been confirmed. Happy trip planning!",
+      "openApp": "Open app",
+      "errorTitle": "Couldn't verify email",
+      "resendHint": "You can open Account settings in the app to request a fresh verification email."
     }
   },
   "account": {
@@ -278,6 +313,12 @@
     "profileSection": "Profile",
     "profileSaved": "Display name updated.",
     "profileError": "Couldn't update display name.",
+    "emailVerifiedBadge": "Email verified",
+    "emailUnverifiedTitle": "Email not verified",
+    "emailUnverifiedHint": "Verify your email so you can easily recover your account if you forget your password.",
+    "resendVerificationButton": "Resend verification email",
+    "resendCooldown": "Resend in {{seconds}}s",
+    "verificationSentNotice": "Verification email sent. Please check your inbox and spam folder.",
     "googleLinkedBadge": "Google linked",
     "passwordSection": "Change password",
     "currentPassword": "Current password",

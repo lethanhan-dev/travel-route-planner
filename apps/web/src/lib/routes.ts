@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type AppRoute = 'root' | 'welcome' | 'privacy' | 'app' | 'shared';
+export type AppRoute = 'root' | 'welcome' | 'privacy' | 'app' | 'shared' | 'reset-password' | 'verify-email';
 
 export const NAVIGATE_EVENT = 'trp:navigate';
 
@@ -19,6 +19,12 @@ export function parseAppRoute(pathname: string): AppRoute {
   }
   if (normalized === '/privacy') {
     return 'privacy';
+  }
+  if (normalized === '/reset-password') {
+    return 'reset-password';
+  }
+  if (normalized === '/verify-email') {
+    return 'verify-email';
   }
   if (normalized === '/s' || normalized.startsWith('/s/')) {
     return 'shared';
@@ -133,7 +139,12 @@ export function navigateTo(path: string, replace = false): void {
   window.dispatchEvent(new Event(NAVIGATE_EVENT));
   const route = parseAppRoute(path);
   if (
-    (route === 'welcome' || route === 'privacy' || route === 'root' || route === 'shared') &&
+    (route === 'welcome' ||
+      route === 'privacy' ||
+      route === 'root' ||
+      route === 'shared' ||
+      route === 'reset-password' ||
+      route === 'verify-email') &&
     !path.includes('#')
   ) {
     window.scrollTo({ top: 0, behavior: 'auto' });

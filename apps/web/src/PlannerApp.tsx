@@ -115,11 +115,13 @@ export function PlannerApp(): React.JSX.Element {
   const [authModal, setAuthModal] = useState<{
     open: boolean;
     mode: 'login' | 'register';
+    initialForgot: boolean;
     reason: 'default' | 'limit';
-  }>({ open: false, mode: 'login', reason: 'default' });
+  }>({ open: false, mode: 'login', initialForgot: false, reason: 'default' });
+  const [authViewForgot, setAuthViewForgot] = useState(false);
   const focusSeqRef = useRef(0);
   const pickSeqRef = useRef(0);
-  const pendingAuthRef = useRef<'login' | 'register' | null | undefined>(undefined);
+  const pendingAuthRef = useRef<'login' | 'register' | 'forgot' | null | undefined>(undefined);
   const pendingTemplateRef = useRef<SampleTripTemplateId | null | undefined>(undefined);
   const templateHandledRef = useRef(false);
   const pendingTripIdRef = useRef<string | null | undefined>(undefined);
@@ -130,10 +132,14 @@ export function PlannerApp(): React.JSX.Element {
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
 
   const openAuthModal = useCallback(
-    (mode: 'login' | 'register' = 'login', reason: 'default' | 'limit' = 'default') => {
+    (
+      mode: 'login' | 'register' = 'login',
+      reason: 'default' | 'limit' = 'default',
+      initialForgot = false,
+    ) => {
       setCreateTripOpen(false);
       setSampleTripsOpen(false);
-      setAuthModal({ open: true, mode, reason });
+      setAuthModal({ open: true, mode, initialForgot, reason });
     },
     [],
   );
@@ -143,14 +149,28 @@ export function PlannerApp(): React.JSX.Element {
   useEffect(() => {
     if (pendingAuthRef.current === undefined) {
       const value = readOneShotQueryParam('auth');
-      pendingAuthRef.current = value === 'login' || value === 'register' ? value : null;
+      pendingAuthRef.current =
+        value === 'login' || value === 'register' || value === 'forgot' ? value : null;
     }
     const mode = pendingAuthRef.current;
-    if ((mode === 'login' || mode === 'register') && isGuest) {
+    if (mode === null || mode === undefined) {
+      return;
+    }
+    if (mode === 'forgot') {
+      if (isGuest) {
+        pendingAuthRef.current = null;
+        openAuthModal('login', 'default', true);
+      } else if (status === 'anonymous') {
+        pendingAuthRef.current = null;
+        setAuthViewForgot(true);
+      }
+      return;
+    }
+    if (isGuest) {
       pendingAuthRef.current = null;
       openAuthModal(mode, 'default');
     }
-  }, [isGuest, openAuthModal]);
+  }, [isGuest, openAuthModal, status]);
 
   useEffect(() => {
     if (pendingTemplateRef.current === undefined) {
@@ -503,7 +523,7 @@ export function PlannerApp(): React.JSX.Element {
   }
 
   if (status === 'anonymous') {
-    return <AuthView />;
+    return <AuthView initialForgot={authViewForgot} />;
   }
 
   const mapPickMode: 'spot' | 'base' | null = mapPickSession
@@ -717,9 +737,12 @@ export function PlannerApp(): React.JSX.Element {
       <AuthModal
         open={authModal.open}
         initialMode={authModal.mode}
+        initialForgot={authModal.initialForgot}
         reason={authModal.reason}
         dirtyTripCount={authModal.open && isGuest ? countDirtyGuestTrips() : 0}
-        onClose={() => setAuthModal((current) => ({ ...current, open: false }))}
+        onClose={() =>
+          setAuthModal((current) => ({ ...current, open: false, initialForgot: false }))
+        }
       />
     </div>
   );

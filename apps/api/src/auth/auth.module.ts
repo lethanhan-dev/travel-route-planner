@@ -6,6 +6,7 @@ import { AuthRateLimitGuard } from './auth-rate-limit.guard.js';
 import { AuthService } from './auth.service.js';
 import { GoogleOAuthService } from './google-oauth.service.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
+import { MailerService } from './mailer.service.js';
 
 @Module({
   imports: [
@@ -23,7 +24,8 @@ import { JwtAuthGuard } from './jwt-auth.guard.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, GoogleOAuthService, JwtAuthGuard, AuthRateLimitGuard],
-  exports: [AuthService, GoogleOAuthService, JwtAuthGuard, AuthRateLimitGuard, JwtModule],
+  providers: [AuthService, GoogleOAuthService, JwtAuthGuard, AuthRateLimitGuard, MailerService],
+  exports: [AuthService, GoogleOAuthService, JwtAuthGuard, AuthRateLimitGuard, JwtModule, MailerService],
 })
 export class AuthModule {}
+

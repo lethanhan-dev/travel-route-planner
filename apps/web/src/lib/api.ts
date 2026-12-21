@@ -152,6 +152,8 @@ export function buildQuery(params: Record<string, string | number | undefined>):
   return query.length > 0 ? `?${query}` : '';
 }
 
+export type AuthLocale = 'vi' | 'en';
+
 export interface AuthCredentials {
   email: string;
   password: string;
@@ -160,6 +162,7 @@ export interface AuthCredentials {
 
 export interface RegisterPayload extends AuthCredentials {
   displayName: string;
+  locale?: AuthLocale;
 }
 
 export interface ChangePasswordPayload {
@@ -276,6 +279,10 @@ export interface ApiClient {
   login: (payload: AuthCredentials) => Promise<AuthResponse>;
   refresh: () => Promise<AuthResponse>;
   authProviders: () => Promise<AuthProvidersResponse>;
+  forgotPassword: (payload: { email: string; locale?: AuthLocale }) => Promise<void>;
+  resetPassword: (payload: { token: string; newPassword: string }) => Promise<void>;
+  verifyEmail: (token: string) => Promise<void>;
+  resendVerification: (locale?: AuthLocale) => Promise<void>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   me: () => Promise<UserProfile>;
@@ -476,6 +483,17 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       request<AuthResponse>('/auth/login', { method: 'POST', body: payload, anonymous: true }),
     refresh,
     authProviders: () => request<AuthProvidersResponse>('/auth/providers', { anonymous: true }),
+    forgotPassword: (payload) =>
+      request<void>('/auth/forgot-password', { method: 'POST', body: payload, anonymous: true }),
+    resetPassword: (payload) =>
+      request<void>('/auth/reset-password', { method: 'POST', body: payload, anonymous: true }),
+    verifyEmail: (token) =>
+      request<void>('/auth/verify-email', { method: 'POST', body: { token }, anonymous: true }),
+    resendVerification: (locale) =>
+      request<void>('/auth/resend-verification', {
+        method: 'POST',
+        body: locale ? { locale } : {},
+      }),
     logout: () => request<void>('/auth/logout', { method: 'POST', anonymous: true }),
     logoutAll: () => request<void>('/auth/logout-all', { method: 'POST' }),
     me: () => request<UserProfile>('/auth/me'),
