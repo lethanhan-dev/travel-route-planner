@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { MessageCode, type Spot } from '@travel-planner/shared';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -28,6 +28,7 @@ export class SpotsService {
         category: dto.category ?? 'other',
         notes: dto.notes?.trim() || null,
         openingHours: dto.openingHours?.trim() || null,
+        isCustomName: dto.isCustomName ?? false,
         visited: dto.visited ?? false,
         manualClusterId: dto.manualClusterId?.trim() || null,
         sortOrder: nextOrder,
@@ -42,7 +43,21 @@ export class SpotsService {
     spotId: string,
     dto: UpdateSpotDto,
   ): Promise<Spot> {
-    await this.requireSpot(user, tripId, spotId);
+    const existing = await this.requireSpot(user, tripId, spotId);
+
+    const locationChanged =
+      (dto.lat !== undefined && dto.lat !== existing.lat) ||
+      (dto.lng !== undefined && dto.lng !== existing.lng);
+    const unlocking = dto.isCustomName === true;
+    if (
+      !existing.isCustomName &&
+      !unlocking &&
+      !locationChanged &&
+      dto.name !== undefined &&
+      dto.name.trim() !== existing.name
+    ) {
+      throw new BadRequestException(MessageCode.VALIDATION_INVALID_INPUT);
+    }
 
     const data: Record<string, unknown> = {};
     if (dto.name !== undefined) {
@@ -62,6 +77,9 @@ export class SpotsService {
     }
     if (dto.openingHours !== undefined) {
       data.openingHours = dto.openingHours?.trim() || null;
+    }
+    if (dto.isCustomName !== undefined) {
+      data.isCustomName = dto.isCustomName;
     }
     if (dto.visited !== undefined) {
       data.visited = dto.visited;
@@ -106,14 +124,15 @@ export class SpotsService {
     user: AuthenticatedUser,
     tripId: string,
     spotId: string,
-  ): Promise<void> {
+  ): Promise<{ id: string; name: string; lat: number; lng: number; isCustomName: boolean }> {
     await this.assertTripOwned(user, tripId);
     const spot = await this.prisma.spot.findFirst({
       where: { id: spotId, tripId },
-      select: { id: true },
+      select: { id: true, name: true, lat: true, lng: true, isCustomName: true },
     });
     if (!spot) {
       throw new NotFoundException(MessageCode.SPOT_NOT_FOUND);
     }
+    return spot;
   }
 }

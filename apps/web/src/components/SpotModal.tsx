@@ -44,6 +44,7 @@ export interface SpotModalProps {
   initialName?: string | null;
   /** Prefills opening hours for a brand-new spot (omnibox/POI pick). */
   initialOpeningHours?: string | null;
+  initialIsCustomName?: boolean;
   onClose: () => void;
   onCreate: (draft: SpotDraft) => Promise<Spot | null>;
   onUpdate: (spotId: string, draft: SpotDraft) => Promise<Spot | null>;
@@ -73,7 +74,10 @@ interface FormState {
   category: SpotCategory;
   notes: string;
   openingHours: string;
+  isCustomName: boolean;
 }
+
+type LookupResult = GeoSearchResult & { isCustomName?: boolean };
 
 function toForm(spot: Spot | null | undefined): FormState {
   return {
@@ -83,6 +87,7 @@ function toForm(spot: Spot | null | undefined): FormState {
     category: normalizeCategory(spot?.category),
     notes: spot?.notes ?? '',
     openingHours: spot?.openingHours ?? '',
+    isCustomName: spot ? spot.isCustomName === true : true,
   };
 }
 
@@ -91,10 +96,11 @@ function toDraftForm(
   name: string | null | undefined,
   fallback: FormState,
   initialOpeningHours: string | null = null,
+  initialIsCustomName = true,
 ): FormState {
   const openingHours = initialOpeningHours ?? fallback.openingHours;
   if (!point) {
-    return { ...fallback, name: name ?? fallback.name, openingHours };
+    return { ...fallback, name: name ?? fallback.name, openingHours, isCustomName: initialIsCustomName };
   }
   return {
     ...fallback,
@@ -102,6 +108,7 @@ function toDraftForm(
     lat: String(point.lat),
     lng: String(point.lng),
     openingHours,
+    isCustomName: initialIsCustomName,
   };
 }
 
@@ -113,6 +120,7 @@ function toBaseForm(baseName: string | null | undefined, base: { lat: number; ln
     category: SpotCategory.LODGING,
     notes: '',
     openingHours: '',
+    isCustomName: true,
   };
 }
 
@@ -131,6 +139,7 @@ export function SpotModal({
   initialPoint = null,
   initialName = null,
   initialOpeningHours = null,
+  initialIsCustomName = true,
   onClose,
   onCreate,
   onUpdate,
@@ -149,7 +158,7 @@ export function SpotModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<GeoSearchResult[]>([]);
+  const [results, setResults] = useState<LookupResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [settledQuery, setSettledQuery] = useState('');
@@ -173,11 +182,11 @@ export function SpotModal({
       return;
     }
     if (mode === 'create') {
-      setForm(toDraftForm(initialPoint, initialName, toForm(null), initialOpeningHours));
+      setForm(toDraftForm(initialPoint, initialName, toForm(null), initialOpeningHours, initialIsCustomName));
       return;
     }
     setForm(toForm(spot));
-  }, [open, mode, spot, baseName, base, initialPoint, initialName, initialOpeningHours]);
+  }, [open, mode, spot, baseName, base, initialPoint, initialName, initialOpeningHours, initialIsCustomName]);
 
   useEffect(() => {
     if (!open || !pickedLocation) {
@@ -192,6 +201,7 @@ export function SpotModal({
       lat: String(pickedLocation.point.lat),
       lng: String(pickedLocation.point.lng),
       name: current.name.trim().length > 0 ? current.name : pickedLocation.initialName || '',
+      isCustomName: true,
     }));
     setQuery('');
     setResults([]);
@@ -239,6 +249,7 @@ export function SpotModal({
           lat: direct.lat,
           lng: direct.lng,
           source: 'photon',
+          isCustomName: !direct.name,
         },
       ]);
       setSettledQuery(trimmed);
@@ -258,6 +269,7 @@ export function SpotModal({
                 lat: resolved.lat,
                 lng: resolved.lng,
                 source: 'photon',
+                isCustomName: !resolved.name,
               },
             ]);
           }
@@ -297,7 +309,7 @@ export function SpotModal({
           )
           .then((found) => {
             if (!cancelled) {
-              setResults(found);
+              setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
             }
           })
           .catch(() => {
@@ -358,9 +370,11 @@ export function SpotModal({
     existingSpots.length > 0
       ? findDuplicateSpot(existingSpots, { name: form.name, lat: parsed.lat, lng: parsed.lng })
       : null;
+  const nameLocked = mode !== 'base' && !form.isCustomName;
 
-  const applyResult = (result: GeoSearchResult): void => {
+  const applyResult = (result: LookupResult): void => {
     const isRawCoordName = parseMapLink(result.name).kind === 'coordinates';
+    const resultIsCustom = result.isCustomName === true || isRawCoordName;
     setForm((current) => ({
       ...current,
       // Adopt the searched name unless the user only picked raw pasted
@@ -374,7 +388,11 @@ export function SpotModal({
       openingHours: !isRawCoordName
         ? (result.openingHours?.trim() || '')
         : current.openingHours,
+      isCustomName: mode === 'base' ? true : resultIsCustom,
     }));
+    if (mode !== 'base' && !resultIsCustom) {
+      setShowManual(false);
+    }
     setResults([]);
     setQuery('');
   };
@@ -408,6 +426,7 @@ export function SpotModal({
           category: form.category,
           notes: form.notes,
           openingHours: form.openingHours.trim() || null,
+          isCustomName: form.isCustomName,
         });
         if (!created) {
           setError(t('spotModal.errors.saveSpotFailed'));
@@ -421,6 +440,7 @@ export function SpotModal({
           category: form.category,
           notes: form.notes,
           openingHours: form.openingHours.trim() || null,
+          isCustomName: form.isCustomName,
         });
         if (!updated) {
           setError(t('spotModal.errors.saveChangesFailed'));
@@ -519,23 +539,47 @@ export function SpotModal({
           onClipboardError={setError}
         />
 
-        <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-slate-700">
-            {mode === 'base' ? t('spotModal.hotelNameLabel') : t('spotModal.spotNameLabel')}
-          </span>
-          <input
-            type="text"
-            required
-            maxLength={160}
-            value={form.name}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              setForm((current) => ({ ...current, name: value }));
-            }}
-            placeholder={mode === 'base' ? t('spotModal.hotelNamePlaceholder') : t('spotModal.spotNamePlaceholder')}
-            className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-          />
-        </label>
+        <div className="block">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-700">
+              {mode === 'base' ? t('spotModal.hotelNameLabel') : t('spotModal.spotNameLabel')}
+            </span>
+            {nameLocked ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                {t('spotModal.fromMapReadOnly')}
+              </span>
+            ) : mode !== 'base' ? (
+              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10.5px] font-semibold text-brand-700">
+                {t('spotModal.customNameBadge')}
+              </span>
+            ) : null}
+          </div>
+          {nameLocked ? (
+            <div
+              role="textbox"
+              aria-readonly="true"
+              aria-label={t('spotModal.spotNameLabel')}
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-100/80 px-3 py-2 text-sm font-medium text-slate-700"
+            >
+              <span className="min-w-0 flex-1 truncate">{form.name}</span>
+              <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+            </div>
+          ) : (
+            <input
+              type="text"
+              required
+              maxLength={160}
+              value={form.name}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setForm((current) => ({ ...current, name: value }));
+              }}
+              placeholder={mode === 'base' ? t('spotModal.hotelNamePlaceholder') : t('spotModal.spotNamePlaceholder')}
+              className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+            />
+          )}
+        </div>
 
         {mode === 'base' ? (
           <div className="grid grid-cols-2 gap-2">
@@ -561,16 +605,22 @@ export function SpotModal({
         ) : (
           <button
             type="button"
+            disabled={nameLocked}
             onClick={() => setShowManual((current) => !current)}
-            aria-expanded={showManual}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50"
+            aria-expanded={showManual && !nameLocked}
+            title={nameLocked ? t('spotModal.fromMapReadOnly') : undefined}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
           >
-            <ChevronDown className={`h-3.5 w-3.5 transition ${showManual ? 'rotate-180' : ''}`} />
+            {nameLocked ? (
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className={`h-3.5 w-3.5 transition ${showManual ? 'rotate-180' : ''}`} />
+            )}
             {t('spotModal.manualCoordsToggle')}
           </button>
         )}
 
-        {showManual ? (
+        {showManual && !nameLocked ? (
           <div>
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
@@ -582,7 +632,11 @@ export function SpotModal({
                   value={form.lat}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
-                    setForm((current) => ({ ...current, lat: value }));
+                    setForm((current) => ({
+                      ...current,
+                      lat: value,
+                      ...(mode !== 'base' ? { isCustomName: true } : {}),
+                    }));
                   }}
                   placeholder="11.9404"
                   className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
@@ -597,7 +651,11 @@ export function SpotModal({
                   value={form.lng}
                   onChange={(event) => {
                     const value = event.currentTarget.value;
-                    setForm((current) => ({ ...current, lng: value }));
+                    setForm((current) => ({
+                      ...current,
+                      lng: value,
+                      ...(mode !== 'base' ? { isCustomName: true } : {}),
+                    }));
                   }}
                   placeholder="108.4419"
                   className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
@@ -644,17 +702,19 @@ export function SpotModal({
                     ? t('spotModal.noCoordsYet')
                     : t('spotModal.noCoordsYetSpot')}
               </p>
-              <button
-                type="button"
-                onClick={() => setShowManual(true)}
-                className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold underline underline-offset-2 transition ${
-                  validCoordinates
-                    ? 'text-emerald-700 decoration-emerald-300 hover:text-emerald-800'
-                    : 'text-slate-600 decoration-slate-300 hover:text-slate-800'
-                }`}
-              >
-                {t('common.edit')}
-              </button>
+              {!nameLocked ? (
+                <button
+                  type="button"
+                  onClick={() => setShowManual(true)}
+                  className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[11px] font-semibold underline underline-offset-2 transition ${
+                    validCoordinates
+                      ? 'text-emerald-700 decoration-emerald-300 hover:text-emerald-800'
+                      : 'text-slate-600 decoration-slate-300 hover:text-slate-800'
+                  }`}
+                >
+                  {t('common.edit')}
+                </button>
+              ) : null}
             </div>
             {validCoordinates && predicted ? (
               <div className="mt-1.5 flex items-center gap-1.5 border-t border-emerald-200/70 pt-1.5 text-[11.5px] text-emerald-800">

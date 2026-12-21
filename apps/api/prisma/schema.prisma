@@ -90,6 +90,7 @@ model Spot {
   notes           String?
   openingHours    String?
   visited         Boolean  @default(false)
+  isCustomName    Boolean  @default(false)
   sortOrder       Int      @default(0)
   manualClusterId String?
   createdAt       DateTime @default(now()) @db.Timestamptz(3)

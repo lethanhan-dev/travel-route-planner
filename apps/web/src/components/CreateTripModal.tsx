@@ -102,6 +102,7 @@ export function CreateTripModal({
         lat: pickedLocation.point.lat,
         lng: pickedLocation.point.lng,
         category: SpotCategory.LANDMARK,
+        isCustomName: true,
       };
       setSpots((current) => mergeStagedSpots(current, [staged]).spots);
     }
@@ -160,12 +161,16 @@ export function CreateTripModal({
         title: trimmedTitle,
         ...(startDate ? { startDate } : {}),
         ...(basePoint ? { baseName: trimmedBase, base: basePoint } : {}),
-        spots: spots.map((spot) => ({
-          name: spot.name,
-          lat: spot.lat,
-          lng: spot.lng,
-          category: spot.category,
-        })),
+        spots: spots.map((spot) => {
+          const trimmedName = spot.name.trim();
+          return {
+            name: trimmedName.length > 0 ? trimmedName : t('mapPicker.defaultPickedName'),
+            lat: spot.lat,
+            lng: spot.lng,
+            category: spot.category,
+            isCustomName: spot.isCustomName === true,
+          };
+        }),
       };
       const created = await onCreate(payload);
       onCreated?.(created);

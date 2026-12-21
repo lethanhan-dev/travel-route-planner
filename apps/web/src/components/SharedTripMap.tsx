@@ -551,7 +551,7 @@ export function SharedTripMap({
         />
 
         {polylines.background.map((entry) => {
-          const fadedBySpot = spotFocus !== null;
+          const fadedBySpot = spotFocus !== null && polylines.highlighted !== null;
           const fadedByCluster = !fadedBySpot && dimmed(entry.clusterKey);
           return (
             <Polyline

@@ -175,6 +175,7 @@ function sanitizeSpot(tripId: string, value: unknown, fallbackIndex: number): Sp
     category: readString(record.category) ?? SpotCategory.OTHER,
     notes: readString(record.notes),
     openingHours: readString(record.openingHours),
+    isCustomName: record.isCustomName === true,
     visited: record.visited === true,
     manualClusterId: readString(record.manualClusterId),
     sortOrder: readNumber(record.sortOrder) ?? fallbackIndex,
@@ -332,6 +333,7 @@ function seedTemplateTrip(
     category: spot.category,
     notes: spot.notes,
     openingHours: spot.openingHours,
+    isCustomName: false,
     visited: false,
     manualClusterId: null,
     sortOrder: index,
@@ -410,6 +412,7 @@ export function saveSharedTripAsGuest(sharedTrip: SharedTrip): Trip {
       category: spot.category,
       notes: spot.notes ?? null,
       openingHours: spot.openingHours ?? null,
+      isCustomName: spot.isCustomName === true,
       visited: false,
       manualClusterId: spot.manualClusterId ?? null,
       sortOrder: spot.sortOrder ?? index,
@@ -551,6 +554,7 @@ function buildImportedSpot(tripId: string, value: unknown, fallbackIndex: number
     category: readString(record.category) ?? SpotCategory.OTHER,
     notes: readString(record.notes),
     openingHours: readString(record.openingHours),
+    isCustomName: record.isCustomName === true,
     visited: record.visited === true,
     manualClusterId: readString(record.manualClusterId),
     sortOrder: readNumber(record.sortOrder) ?? fallbackIndex,
@@ -640,6 +644,7 @@ function buildImportPayload(trip: Trip): unknown {
         category: spot.category,
         notes: spot.notes,
         openingHours: spot.openingHours ?? null,
+        isCustomName: spot.isCustomName === true,
         visited: spot.visited ?? false,
         manualClusterId: spot.manualClusterId,
         sortOrder: spot.sortOrder ?? index,
@@ -826,6 +831,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
           category: spot.category ?? SpotCategory.OTHER,
           notes: spot.notes ?? null,
           openingHours: spot.openingHours ?? null,
+          isCustomName: spot.isCustomName === true,
           visited: spot.visited ?? false,
           manualClusterId: spot.manualClusterId ?? null,
           sortOrder: spot.sortOrder ?? index,
@@ -968,6 +974,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
         category: payload.category ?? SpotCategory.OTHER,
         notes: payload.notes ?? null,
         openingHours: payload.openingHours ?? null,
+        isCustomName: payload.isCustomName === true,
         visited: payload.visited ?? false,
         manualClusterId: payload.manualClusterId ?? null,
         sortOrder: payload.sortOrder ?? trip.spots.length,
@@ -985,6 +992,19 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       const spot = trip.spots.find((entry) => entry.id === spotId);
       if (!spot) {
         throw new ApiError(404, MessageCode.SPOT_NOT_FOUND);
+      }
+      const locationChanged =
+        (payload.lat !== undefined && payload.lat !== spot.lat) ||
+        (payload.lng !== undefined && payload.lng !== spot.lng);
+      const unlocking = payload.isCustomName === true;
+      if (
+        !spot.isCustomName &&
+        !unlocking &&
+        !locationChanged &&
+        payload.name !== undefined &&
+        payload.name.trim() !== spot.name
+      ) {
+        throw new ApiError(400, MessageCode.VALIDATION_INVALID_INPUT);
       }
       if (payload.name !== undefined) {
         spot.name = payload.name.trim();
@@ -1012,6 +1032,11 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       }
       if (payload.sortOrder !== undefined) {
         spot.sortOrder = payload.sortOrder;
+      }
+      if (payload.isCustomName !== undefined) {
+        spot.isCustomName = payload.isCustomName === true;
+      } else {
+        spot.isCustomName = spot.isCustomName === true;
       }
       trip.updatedAt = new Date().toISOString();
       markDirty(state, tripId);

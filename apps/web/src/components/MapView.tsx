@@ -938,6 +938,7 @@ export function MapView({
           category: poi.category,
           notes: poi.address ?? '',
           openingHours: poi.openingHours ?? null,
+          isCustomName: false,
           manualClusterId,
         });
         if (created) {
@@ -1325,7 +1326,7 @@ export function MapView({
         ))}
 
         {polylines.background.map((entry) => {
-          const fadedBySpot = spotFocus !== null;
+          const fadedBySpot = spotFocus !== null && polylines.highlighted !== null;
           const fadedByCluster = !fadedBySpot && dimmed(entry.clusterKey);
           return (
             <Polyline

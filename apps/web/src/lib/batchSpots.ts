@@ -8,6 +8,7 @@ export interface BatchSpotResult {
   name: string;
   lat: number;
   lng: number;
+  isCustomName: boolean;
 }
 
 /** One line that could not be turned into a spot. */
@@ -133,6 +134,7 @@ interface ParsedLine {
   shortlink: string | null;
   searchQuery: string | null;
   reason: MessageCode | null;
+  isCustomName: boolean;
 }
 
 /**
@@ -162,7 +164,7 @@ export async function parseBatchSpots(
     (entry) => entry.point === null && (entry.shortlink !== null || entry.searchQuery !== null),
   );
 
-  const resolvedLookups = new Map<number, { name?: string; point: GeoPoint }>();
+  const resolvedLookups = new Map<number, { name?: string; point: GeoPoint; isCustomName: boolean }>();
   if (pending.length > 0 && (options.resolveShortlink || options.searchPlace)) {
     const resolveShortlink = options.resolveShortlink;
     const searchPlace = options.searchPlace;
@@ -177,6 +179,7 @@ export async function parseBatchSpots(
               resolvedLookups.set(entry.line, {
                 ...(resolved.name ? { name: resolved.name } : {}),
                 point: { lat: resolved.lat, lng: resolved.lng },
+                isCustomName: !resolved.name,
               });
             }
           } else if (entry.searchQuery && searchPlace) {
@@ -185,6 +188,7 @@ export async function parseBatchSpots(
               resolvedLookups.set(entry.line, {
                 name: match.name.trim() || entry.searchQuery,
                 point: { lat: match.lat, lng: match.lng },
+                isCustomName: false,
               });
             }
           }
@@ -205,6 +209,7 @@ export async function parseBatchSpots(
         name: lookedUp?.name ?? entry.name,
         lat: point.lat,
         lng: point.lng,
+        isCustomName: lookedUp?.isCustomName ?? entry.isCustomName,
       });
       continue;
     }
@@ -232,6 +237,7 @@ function parseLine(
     shortlink: null,
     searchQuery: null,
     reason: null,
+    isCustomName: true,
   };
 
   // `name, lat, lng` — the name may itself contain commas.
@@ -241,21 +247,31 @@ function parseLine(
     const lat = Number(match[2]);
     const lng = Number(match[3]);
     if (isFinitePoint(lat, lng)) {
-      return { ...base, name: name.length > 0 ? name : fallbackName, point: { lat, lng } };
+      return {
+        ...base,
+        name: name.length > 0 ? name : fallbackName,
+        point: { lat, lng },
+        isCustomName: true,
+      };
     }
   }
 
   const parsed = parseLink(text);
   if (parsed.kind === 'coordinates') {
-    return { ...base, name: parsed.name ?? fallbackName, point: { lat: parsed.lat, lng: parsed.lng } };
+    return {
+      ...base,
+      name: parsed.name ?? fallbackName,
+      point: { lat: parsed.lat, lng: parsed.lng },
+      isCustomName: !parsed.name,
+    };
   }
   if (parsed.kind === 'shortlink') {
-    return { ...base, shortlink: parsed.url };
+    return { ...base, shortlink: parsed.url, isCustomName: true };
   }
   if (allowPlaceSearch && !/^https?:\/\//i.test(text)) {
-    return { ...base, name: text, searchQuery: text };
+    return { ...base, name: text, searchQuery: text, isCustomName: false };
   }
-  return { ...base, reason: parsed.reason };
+  return { ...base, reason: parsed.reason, isCustomName: true };
 }
 
 function isFinitePoint(lat: number, lng: number): boolean {

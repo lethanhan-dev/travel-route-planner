@@ -36,6 +36,7 @@ export function mapSpot(spot: PrismaSpot): Spot {
     category: spot.category,
     notes: spot.notes,
     openingHours: spot.openingHours,
+    isCustomName: spot.isCustomName,
     visited: spot.visited,
     sortOrder: spot.sortOrder,
     manualClusterId: spot.manualClusterId,
@@ -87,6 +88,7 @@ export function mapSharedSpot(spot: PrismaSpot): SharedSpot {
     category: spot.category,
     notes: spot.notes,
     openingHours: spot.openingHours,
+    isCustomName: spot.isCustomName,
     sortOrder: spot.sortOrder,
     manualClusterId: spot.manualClusterId,
   };

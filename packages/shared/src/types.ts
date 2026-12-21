@@ -46,6 +46,8 @@ export interface Spot {
   notes?: string | null;
   /** Optional opening hours text (e.g. `"07:00 – 22:00"`, `"24/7"`, OSM syntax). */
   openingHours?: string | null;
+  /** True when the spot has no map place name (pinned on map / raw coords) and allows custom name editing. */
+  isCustomName?: boolean;
   /** Whether the user has visited this spot. */
   visited?: boolean;
   /** User pin order inside the trip (used as a stable tie-breaker). */
@@ -61,6 +63,8 @@ export interface SpotInput {
   category?: SpotCategory | string;
   notes?: string | null;
   openingHours?: string | null;
+  /** True when the spot has no map place name (pinned on map / raw coords) and allows custom name editing. */
+  isCustomName?: boolean;
   visited?: boolean;
   manualClusterId?: string | null;
 }

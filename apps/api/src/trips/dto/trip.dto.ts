@@ -88,6 +88,10 @@ export class SpotInputDto {
 
   @IsOptional()
   @IsBoolean()
+  isCustomName?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   visited?: boolean;
 
   @IsOptional()

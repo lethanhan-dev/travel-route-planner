@@ -30,6 +30,7 @@ describe('parseBatchSpots', () => {
     ]);
     expect(result.resolved.map((spot) => spot.line)).toEqual([1, 2, 3]);
     expect(result.resolved[2]).toMatchObject({ lat: 11.94, lng: 108.44 });
+    expect(result.resolved.map((spot) => spot.isCustomName)).toEqual([true, true, true]);
     expect(result.unresolved).toHaveLength(0);
   });
 
@@ -37,7 +38,7 @@ describe('parseBatchSpots', () => {
     const result = await parseBatchSpots('\n\nChợ Đà Lạt, 11.9428, 108.4374\n\n');
 
     expect(result.resolved).toEqual([
-      { line: 3, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374 },
+      { line: 3, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374, isCustomName: true },
     ]);
   });
 
@@ -61,7 +62,7 @@ describe('parseBatchSpots', () => {
 
     expect(resolveShortlink).toHaveBeenCalledTimes(2);
     expect(result.resolved).toEqual([
-      { line: 1, name: 'Spot 1', lat: 11.9, lng: 108.4 },
+      { line: 1, name: 'Spot 1', lat: 11.9, lng: 108.4, isCustomName: true },
     ]);
     expect(result.unresolved.map((entry) => entry.line)).toEqual([2]);
   });
@@ -109,7 +110,7 @@ describe('parseBatchSpots', () => {
 
     expect(searchPlace).toHaveBeenCalledTimes(2);
     expect(result.resolved).toEqual([
-      { line: 1, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374 },
+      { line: 1, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374, isCustomName: false },
     ]);
     expect(result.unresolved.map((entry) => entry.line)).toEqual([2, 3]);
   });
@@ -120,7 +121,7 @@ describe('parseBatchSpots', () => {
     );
 
     expect(result.resolved).toEqual([
-      { line: 1, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374 },
+      { line: 1, name: 'Chợ Đà Lạt', lat: 11.9428, lng: 108.4374, isCustomName: false },
     ]);
     expect(result.unresolved).toHaveLength(0);
   });
@@ -135,7 +136,7 @@ describe('parseBatchSpots', () => {
     const result = await parseBatchSpots('https://maps.app.goo.gl/abc', { resolveShortlink });
 
     expect(result.resolved).toEqual([
-      { line: 1, name: 'Hồ Tuyền Lâm', lat: 11.9, lng: 108.4 },
+      { line: 1, name: 'Hồ Tuyền Lâm', lat: 11.9, lng: 108.4, isCustomName: false },
     ]);
   });
 
@@ -145,7 +146,7 @@ describe('parseBatchSpots', () => {
     const result = await parseBatchSpots('https://maps.app.goo.gl/abc', { resolveShortlink });
 
     expect(result.resolved).toEqual([
-      { line: 1, name: 'Spot 1', lat: 11.9, lng: 108.4 },
+      { line: 1, name: 'Spot 1', lat: 11.9, lng: 108.4, isCustomName: true },
     ]);
   });
 });

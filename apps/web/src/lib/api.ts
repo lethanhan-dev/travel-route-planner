@@ -211,6 +211,7 @@ export interface SpotPayload {
   category?: string;
   notes?: string | null;
   openingHours?: string | null;
+  isCustomName?: boolean;
   visited?: boolean;
   manualClusterId?: string | null;
   sortOrder?: number;

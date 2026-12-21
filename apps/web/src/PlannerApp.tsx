@@ -60,6 +60,7 @@ interface ModalState {
   point: { lat: number; lng: number } | null;
   name: string | null;
   openingHours: string | null;
+  isCustomName: boolean;
 }
 
 const CLOSED_MODAL: ModalState = {
@@ -69,6 +70,7 @@ const CLOSED_MODAL: ModalState = {
   point: null,
   name: null,
   openingHours: null,
+  isCustomName: true,
 };
 
 function useMediaQuery(query: string): boolean {
@@ -263,6 +265,7 @@ export function PlannerApp(): React.JSX.Element {
           point: { lat: point.lat, lng: point.lng },
           name: session.initialName ?? null,
           openingHours: null,
+          isCustomName: true,
         });
         return;
       }
@@ -385,9 +388,18 @@ export function PlannerApp(): React.JSX.Element {
           point: null,
           name: null,
           openingHours: spot.openingHours ?? null,
+          isCustomName: spot.isCustomName === true,
         }),
       onCreateSpot: () =>
-        setModal({ open: true, mode: 'create', spot: null, point: null, name: null, openingHours: null }),
+        setModal({
+          open: true,
+          mode: 'create',
+          spot: null,
+          point: null,
+          name: null,
+          openingHours: null,
+          isCustomName: true,
+        }),
       onCreateSpotFromPick: (pick: OmniboxPick) =>
         setModal({
           open: true,
@@ -396,9 +408,18 @@ export function PlannerApp(): React.JSX.Element {
           point: { lat: pick.lat, lng: pick.lng },
           name: pick.name,
           openingHours: pick.openingHours ?? null,
+          isCustomName: pick.isCustomName,
         }),
       onEditBase: () =>
-        setModal({ open: true, mode: 'base', spot: null, point: null, name: null, openingHours: null }),
+        setModal({
+          open: true,
+          mode: 'base',
+          spot: null,
+          point: null,
+          name: null,
+          openingHours: null,
+          isCustomName: true,
+        }),
       onOpenMaps: (url, warnings) => {
         window.open(url, '_blank', 'noopener,noreferrer');
         if (warnings.length > 0) {
@@ -605,6 +626,7 @@ export function PlannerApp(): React.JSX.Element {
         initialPoint={modal.point}
         initialName={modal.name}
         initialOpeningHours={modal.openingHours}
+        initialIsCustomName={modal.isCustomName}
         layout={isDesktop ? 'desktop' : 'mobile'}
         onClose={closeModal}
         onCreate={planner.createSpot}

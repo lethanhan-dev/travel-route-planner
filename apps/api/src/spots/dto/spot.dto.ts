@@ -42,6 +42,10 @@ export class CreateSpotDto {
 
   @IsOptional()
   @IsBoolean()
+  isCustomName?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   visited?: boolean;
 
   @IsOptional()
@@ -87,6 +91,10 @@ export class UpdateSpotDto {
   @IsString()
   @MaxLength(160)
   openingHours?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isCustomName?: boolean;
 
   @IsOptional()
   @IsBoolean()
