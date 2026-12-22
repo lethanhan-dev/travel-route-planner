@@ -170,6 +170,15 @@ function makeSharedTrip(overrides: Partial<SharedTrip> = {}): SharedTrip {
   };
 }
 
+function seedCleanTripInStorage(trip: Trip): void {
+  clearGuestStorage();
+  const storage = (globalThis as { localStorage: Storage }).localStorage;
+  storage.setItem(
+    GUEST_STORAGE_KEY,
+    JSON.stringify({ version: 1, initialized: true, trips: [trip], dirtyTripIds: [] }),
+  );
+}
+
 beforeEach(() => {
   vi.stubGlobal('localStorage', createMemoryStorage());
   clearGuestStorage();
@@ -179,24 +188,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('loadGuestTrips auto-seed', () => {
-  it('auto-seeds a Da Lat trip on fresh storage without marking it dirty', () => {
+describe('loadGuestTrips (empty fresh state)', () => {
+  it('fresh storage returns an empty guest store without marking anything dirty', () => {
     const trips = loadGuestTrips();
 
-    expect(trips).toHaveLength(1);
-    expect(trips[0]?.title).toBe('Đà Lạt 2N1Đ');
-    expect(trips[0]?.userId).toBe('guest');
-    expect(trips[0]?.spots.length).toBeGreaterThan(0);
+    expect(trips).toEqual([]);
+    expect(countGuestTrips()).toBe(0);
     expect(countDirtyGuestTrips()).toBe(0);
-    expect(getDirtyGuestTrips()).toHaveLength(0);
+    expect(getDirtyGuestTrips()).toEqual([]);
   });
 
-  it('persists the seeded trip to localStorage for the next load', () => {
-    const first = loadGuestTrips();
-    const firstId = first[0]?.id;
-
-    const second = loadGuestTrips();
-    expect(second.map((trip) => trip.id)).toEqual(first.map((trip) => trip.id));
+  it('persists the empty initialized store to localStorage for the next load', () => {
+    expect(loadGuestTrips()).toEqual([]);
 
     const raw = rawGuestStorage();
     expect(raw).not.toBeNull();
@@ -204,29 +207,25 @@ describe('loadGuestTrips auto-seed', () => {
       version: number;
       initialized: boolean;
       trips: Trip[];
+      dirtyTripIds: string[];
     };
-    expect(state.version).toBe(1);
-    expect(state.initialized).toBe(true);
-    expect(state.trips.map((trip) => trip.id)).toEqual([firstId]);
+    expect(state).toEqual({ version: 1, initialized: true, trips: [], dirtyTripIds: [] });
   });
 
-  it('does not resurrect Da Lat after deleting all trips', async () => {
+  it('deleting an explicitly seeded trip returns [] and does not resurrect Da Lat', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trips = await client.listTrips();
-    expect(trips).toHaveLength(1);
+    const seeded = await client.seedTemplate('dalat');
 
-    await client.deleteTrip(trips[0]?.id ?? '');
+    await client.deleteTrip(seeded.id);
     await expect(client.listTrips()).resolves.toEqual([]);
     await expect(client.listTrips()).resolves.toEqual([]);
   });
 
-  it('resets cleanly to a fresh seeded state when the stored JSON is corrupted', () => {
+  it('resets cleanly to an empty state when the stored JSON is corrupted', () => {
     const storage = (globalThis as { localStorage: Storage }).localStorage;
     storage.setItem(GUEST_STORAGE_KEY, '{not-json');
 
-    const trips = loadGuestTrips();
-    expect(trips).toHaveLength(1);
-    expect(trips[0]?.title).toBe('Đà Lạt 2N1Đ');
+    expect(loadGuestTrips()).toEqual([]);
     expect(countDirtyGuestTrips()).toBe(0);
   });
 });
@@ -234,24 +233,28 @@ describe('loadGuestTrips auto-seed', () => {
 describe('dirty tracking and cluster metadata', () => {
   it('marks the trip dirty when editing a spot, changing settings or a cluster', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
+    const trip = await client.seedTemplate('dalat');
+    expect(countDirtyGuestTrips()).toBe(1);
+
+    // Reset to a clean (non-dirty) seeded state to verify dirty marking on edits.
+    seedCleanTripInStorage(trip);
     expect(countDirtyGuestTrips()).toBe(0);
 
-    await client.updateSettings(trip?.id ?? '', { epsKm: 3 });
+    await client.updateSettings(trip.id, { epsKm: 3 });
     expect(countDirtyGuestTrips()).toBe(1);
 
-    const spot = await client.createSpot(trip?.id ?? '', { name: 'Quán cà phê', lat: 11.9, lng: 108.4 });
-    await client.updateSpot(trip?.id ?? '', spot.id, { visited: true });
+    const spot = await client.createSpot(trip.id, { name: 'Quán cà phê', lat: 11.9, lng: 108.4 });
+    await client.updateSpot(trip.id, spot.id, { visited: true });
     expect(countDirtyGuestTrips()).toBe(1);
 
-    await client.renameCluster(trip?.id ?? '', 'cluster-1', 'Khu trung tâm');
+    await client.renameCluster(trip.id, 'cluster-1', 'Khu trung tâm');
     expect(countDirtyGuestTrips()).toBe(1);
   });
 
   it('rename and reorder preserve each sibling field and prune empty rows', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
-    const tripId = trip?.id ?? '';
+    const trip = await client.seedTemplate('dalat');
+    const tripId = trip.id;
     const spots = (await client.getTrip(tripId)).spots;
     const [a, b, c] = spots;
 
@@ -274,8 +277,8 @@ describe('dirty tracking and cluster metadata', () => {
 
   it('deleteSpot scrubs the removed id from customOrder and prunes empty rows', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
-    const tripId = trip?.id ?? '';
+    const trip = await client.seedTemplate('dalat');
+    const tripId = trip.id;
     const spots = (await client.getTrip(tripId)).spots;
     const [a, b] = spots;
 
@@ -305,8 +308,8 @@ describe('dirty tracking and cluster metadata', () => {
 describe('itinerary schedule and startDate', () => {
   it('updateClusterSchedule creates, merges and clears while preserving name and order', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
-    const tripId = trip?.id ?? '';
+    const trip = await client.seedTemplate('dalat');
+    const tripId = trip.id;
     const spots = (await client.getTrip(tripId)).spots;
 
     const created = await client.updateClusterSchedule(tripId, 'cluster-1', {
@@ -346,8 +349,8 @@ describe('itinerary schedule and startDate', () => {
 
   it('removes the meta row when the schedule clears and no name or order remains', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
-    const tripId = trip?.id ?? '';
+    const trip = await client.seedTemplate('dalat');
+    const tripId = trip.id;
 
     await client.updateClusterSchedule(tripId, 'cluster-9', { dayNumber: 1 });
     expect(
@@ -368,8 +371,8 @@ describe('itinerary schedule and startDate', () => {
 
   it('deleteSpot and reorderCluster([]) preserve dayNumber and startTime', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
-    const tripId = trip?.id ?? '';
+    const trip = await client.seedTemplate('dalat');
+    const tripId = trip.id;
     const spots = (await client.getTrip(tripId)).spots;
     const first = spots[0]?.id ?? '';
     const second = spots[1]?.id ?? '';
@@ -449,8 +452,9 @@ describe('guest trip limit and title rules', () => {
     const client = createGuestClient(makeRemoteClient());
     await client.createTrip({ title: 'Chuyến 1' });
     await client.createTrip({ title: 'Chuyến 2' });
+    await client.createTrip({ title: 'Chuyến 3' });
 
-    await expect(client.createTrip({ title: 'Chuyến 3' })).rejects.toBeInstanceOf(GuestTripLimitError);
+    await expect(client.createTrip({ title: 'Chuyến 4' })).rejects.toBeInstanceOf(GuestTripLimitError);
     await expect(client.seedTemplate('saigon')).rejects.toBeInstanceOf(GuestTripLimitError);
     await expect(client.importTrip({ trip: { title: 'Nhập khẩu' } })).rejects.toBeInstanceOf(
       GuestTripLimitError,
@@ -462,8 +466,9 @@ describe('guest trip limit and title rules', () => {
     const client = createGuestClient(makeRemoteClient());
     await client.createTrip({ title: 'A' });
     await client.createTrip({ title: 'B' });
+    await client.createTrip({ title: 'C' });
 
-    const error = await client.createTrip({ title: 'C' }).catch((caught: unknown) => caught);
+    const error = await client.createTrip({ title: 'D' }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GuestTripLimitError);
     expect((error as GuestTripLimitError).limit).toBe(3);
   });
@@ -480,9 +485,10 @@ describe('guest trip limit and title rules', () => {
 
   it('auto-suffixes a duplicate title when seeding a template', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const seeded = await client.seedTemplate('dalat');
+    await client.seedTemplate('dalat');
+    const second = await client.seedTemplate('dalat');
 
-    expect(seeded.title).toBe('Đà Lạt 2N1Đ (2)');
+    expect(second.title).toBe('Đà Lạt 2N1Đ (2)');
   });
 
   it('throws 404 when seeding an unknown template', async () => {
@@ -494,8 +500,8 @@ describe('guest trip limit and title rules', () => {
 
   it('exports JSON and CSV in memory', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0];
-    const tripId = trip?.id ?? '';
+    const trip = await client.seedTemplate('dalat');
+    const tripId = trip.id;
 
     const json = await client.exportTrip(tripId, ExportFormat.JSON);
     expect(json.contentType).toContain('application/json');
@@ -510,14 +516,14 @@ describe('guest trip limit and title rules', () => {
 
 describe('shared trip guest clone', () => {
   it('countGuestTrips reflects seeded and added guest trips', async () => {
-    expect(countGuestTrips()).toBe(1);
+    expect(countGuestTrips()).toBe(0);
     const client = createGuestClient(makeRemoteClient());
     await client.createTrip({ title: 'Chuyến mới' });
-    expect(countGuestTrips()).toBe(2);
+    expect(countGuestTrips()).toBe(1);
   });
 
   it('saveSharedTripAsGuest clones spots with fresh ids, remaps order and persists dirty', () => {
-    expect(countGuestTrips()).toBe(1);
+    expect(countGuestTrips()).toBe(0);
 
     const saved = saveSharedTripAsGuest(makeSharedTrip());
 
@@ -576,7 +582,7 @@ describe('shared trip guest clone', () => {
     });
     expect(saved.clusterMeta.some((meta) => meta.clusterKey === 'cluster-2')).toBe(false);
 
-    expect(countGuestTrips()).toBe(2);
+    expect(countGuestTrips()).toBe(1);
     expect(countDirtyGuestTrips()).toBe(1);
     expect(getDirtyGuestTrips().map((trip) => trip.id)).toEqual([saved.id]);
     expect(loadGuestTrips()[0]?.id).toBe(saved.id);
@@ -588,13 +594,14 @@ describe('shared trip guest clone', () => {
 
     expect(first.title).toBe('Chuyến chia sẻ');
     expect(second.title).toBe('Chuyến chia sẻ (2)');
-    expect(countGuestTrips()).toBe(3);
+    expect(countGuestTrips()).toBe(2);
   });
 
   it('saveSharedTripAsGuest throws GuestTripLimitError when at the limit', async () => {
     const client = createGuestClient(makeRemoteClient());
     await client.createTrip({ title: 'Chuyến 1' });
     await client.createTrip({ title: 'Chuyến 2' });
+    await client.createTrip({ title: 'Chuyến 3' });
     expect(countGuestTrips()).toBe(3);
 
     expect(() => saveSharedTripAsGuest(makeSharedTrip())).toThrow(GuestTripLimitError);
@@ -616,10 +623,9 @@ describe('shared trip guest clone', () => {
 describe('spot isCustomName', () => {
   it('defaults isCustomName to false for seeded and imported spots and preserves it on shared clone', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const seeded = (await client.listTrips())[0];
-    expect(seeded).toBeDefined();
-    expect(seeded!.spots.length).toBeGreaterThan(0);
-    expect(seeded!.spots.every((spot) => spot.isCustomName === false)).toBe(true);
+    const seeded = await client.seedTemplate('dalat');
+    expect(seeded.spots.length).toBeGreaterThan(0);
+    expect(seeded.spots.every((spot) => spot.isCustomName === false)).toBe(true);
 
     const shared = makeSharedTrip({
       spots: [
@@ -644,7 +650,7 @@ describe('spot isCustomName', () => {
 
   it('creates and renames custom spots, rejects locked renames, and allows rename when location changes', async () => {
     const client = createGuestClient(makeRemoteClient());
-    const trip = (await client.listTrips())[0]!;
+    const trip = await client.seedTemplate('dalat');
     const tripId = trip.id;
 
     const custom = await client.createSpot(tripId, {
@@ -726,18 +732,31 @@ describe('private mode fallback', () => {
 
     const client = createGuestClient(makeRemoteClient());
     const trips = await client.listTrips();
-    expect(trips).toHaveLength(1);
+    expect(trips).toHaveLength(0);
 
     const created = await client.createTrip({ title: 'Chuyến offline' });
     expect(created.title).toBe('Chuyến offline');
-    await expect(client.listTrips()).resolves.toHaveLength(2);
+    await expect(client.listTrips()).resolves.toHaveLength(1);
   });
 });
 
 describe('migrateGuestTrips', () => {
-  it('skips the untouched auto-seeded demo trip and clears storage', async () => {
+  it('returns empty result and clears storage on empty fresh storage', async () => {
     const remote = makeRemoteClient();
     loadGuestTrips();
+
+    const result = await migrateGuestTrips(remote);
+
+    expect(result).toEqual({ migratedCount: 0, firstMigratedTripId: null, failedCount: 0 });
+    expect(vi.mocked(remote.importTrip)).not.toHaveBeenCalled();
+    expect(rawGuestStorage()).toBeNull();
+  });
+
+  it('skips a clean non-dirty trip and clears storage', async () => {
+    const remote = makeRemoteClient();
+    const client = createGuestClient(remote);
+    const trip = await client.seedTemplate('dalat');
+    seedCleanTripInStorage(trip);
 
     const result = await migrateGuestTrips(remote);
 
@@ -806,8 +825,11 @@ describe('migrateGuestTrips', () => {
     expect(rawGuestStorage()).not.toBeNull();
   });
 
-  it('does not mark the untouched auto-seeded trip dirty on no-op updateSettings', async () => {
+  it('does not mark a clean non-dirty trip dirty on no-op updateSettings', async () => {
     const client = createGuestClient(makeRemoteClient());
+    const trip = await client.seedTemplate('dalat');
+    seedCleanTripInStorage(trip);
+
     const [demo] = await client.listTrips();
     expect(demo).toBeDefined();
     expect(countDirtyGuestTrips()).toBe(0);

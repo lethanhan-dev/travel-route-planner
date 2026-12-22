@@ -62,7 +62,6 @@ import { GeolocationError, requestCurrentLocation, type UserLocation } from '../
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallback, type PoiBounds } from '../lib/poi';
 import { buildClusterLegSegments, resolveSpotRouteFocus } from '../lib/routeSegments';
-import { Segmented } from './common';
 import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 
@@ -555,7 +554,6 @@ export function MapView({
     clusters,
     allClusters,
     settings,
-    routeMode,
     orderedSpots,
     routeOfCluster,
     routesLoading,
@@ -997,7 +995,7 @@ export function MapView({
     // While real road routes are being computed for updated clusters, suppress
     // stale routes and dashed straight-line fallbacks so the map never flashes
     // straight lines in road-route mode.
-    if (routeMode === 'osrm' && routesLoading) {
+    if (routesLoading) {
       return { background: [] as Array<{ key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean }>, highlighted: null as { key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean } | null };
     }
 
@@ -1008,7 +1006,7 @@ export function MapView({
       const style = styleForClusterKey(cluster.key, allClusters);
       const route = routeOfCluster(cluster.key);
       const ordered = orderedByCluster.get(cluster.key) ?? [];
-      const isRoad = routeMode === 'osrm' && route?.source === 'osrm';
+      const isRoad = route?.source === 'osrm';
       const segments = buildClusterLegSegments(route, base, ordered);
 
       if (segments !== null) {
@@ -1045,7 +1043,7 @@ export function MapView({
     }
 
     return { background, highlighted };
-  }, [clusters, allClusters, routeOfCluster, orderedByCluster, base, routeMode, routesLoading, spotFocus]);
+  }, [clusters, allClusters, routeOfCluster, orderedByCluster, base, routesLoading, spotFocus]);
 
   /** Annular sector wedges describing each outer corridor bucket. */
   const corridorWedges = useMemo(() => {
@@ -1720,7 +1718,7 @@ export function MapView({
               </button>
             ) : null}
             {hasActiveSpotFilter ? (
-              <div className="pointer-events-auto absolute left-3 top-[102px] max-w-[calc(100%-1.5rem)] md:hidden">
+              <div className="pointer-events-auto absolute left-3 top-[54px] max-w-[calc(100%-1.5rem)] md:hidden">
                 <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
                   <Filter className="h-3 w-3 shrink-0 text-brand-600" aria-hidden="true" />
                   <span className="min-w-0 truncate">
@@ -1788,18 +1786,6 @@ export function MapView({
               </div>
             ) : null}
             <div className="pointer-events-auto absolute right-3 top-3 flex flex-col items-end gap-2">
-          <div className="w-[252px] rounded-xl bg-white/95 p-1 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
-            <Segmented
-              ariaLabel={t('map.routeModeAria')}
-              size="sm"
-              value={routeMode}
-              onChange={planner.setRouteMode}
-              options={[
-                { value: 'osrm', label: t('map.routeOsrm') },
-                { value: 'straight', label: t('map.routeStraight') },
-              ]}
-            />
-          </div>
           <div className="flex items-center gap-1.5">
             {base ? (
               <button

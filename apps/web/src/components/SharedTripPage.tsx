@@ -53,8 +53,6 @@ import { EmptyState, LanguageSwitcher, Modal, Segmented, Spinner } from './commo
 
 const DESKTOP_QUERY = '(min-width: 768px)';
 
-type SharedRouteMode = 'osrm' | 'straight';
-
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : window.matchMedia(query).matches,
@@ -316,7 +314,6 @@ export function SharedTripPage(): React.JSX.Element {
   const [notFound, setNotFound] = useState<boolean>(false);
   const [retryCount, setRetryCount] = useState(0);
 
-  const [routeMode, setRouteMode] = useState<SharedRouteMode>('osrm');
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesLoading, setRoutesLoading] = useState(false);
   const [dayFilter, setDayFilter] = useState<DayFilter>('all');
@@ -345,7 +342,6 @@ export function SharedTripPage(): React.JSX.Element {
     setSelectedClusterKey(null);
     setSelectedSpotId(null);
     setFocusSpot(null);
-    setRouteMode('osrm');
   }, [shareToken]);
 
   useEffect(() => {
@@ -520,16 +516,6 @@ export function SharedTripPage(): React.JSX.Element {
     }
     const orderFor = (cluster: Cluster): string[] | undefined => customOrderByKey.get(cluster.key);
 
-    if (routeMode === 'straight') {
-      const next: Record<string, RoutePlan> = {};
-      for (const cluster of current) {
-        next[cluster.key] = buildHaversineRoute(spotsOfCluster(cluster), base, orderFor(cluster));
-      }
-      setRoutes(next);
-      setRoutesLoading(false);
-      return;
-    }
-
     const controller = new AbortController();
     let cancelled = false;
     setRoutesLoading(true);
@@ -605,7 +591,6 @@ export function SharedTripPage(): React.JSX.Element {
     orderedSpots,
     base,
     customOrderByKey,
-    routeMode,
     client,
   ]);
 
@@ -724,19 +709,6 @@ export function SharedTripPage(): React.JSX.Element {
     setSelectedSpotId(null);
     setFocusSpot(null);
   }, []);
-
-  const handleRouteModeChange = useCallback(
-    (mode: SharedRouteMode) => {
-      if (mode === routeMode) {
-        return;
-      }
-      if (mode === 'osrm') {
-        setRoutesLoading(true);
-      }
-      setRouteMode(mode);
-    },
-    [routeMode],
-  );
 
   if (loading || (!sharedTrip && !error && !notFound && shareToken !== null)) {
     return (
@@ -1007,8 +979,6 @@ export function SharedTripPage(): React.JSX.Element {
               orderedSpots={orderedSpots}
               routes={routes}
               routesLoading={routesLoading}
-              routeMode={routeMode}
-              onRouteModeChange={handleRouteModeChange}
               highlightedClusterKey={highlightedClusterKey}
               onSelectCluster={handleSelectClusterFromMap}
               focusCluster={focusCluster}
@@ -1093,8 +1063,6 @@ export function SharedTripPage(): React.JSX.Element {
             orderedSpots={orderedSpots}
             routes={routes}
             routesLoading={routesLoading}
-            routeMode={routeMode}
-            onRouteModeChange={handleRouteModeChange}
             highlightedClusterKey={highlightedClusterKey}
             onSelectCluster={handleSelectClusterFromMap}
             focusCluster={focusCluster}

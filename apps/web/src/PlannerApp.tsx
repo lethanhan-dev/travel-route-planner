@@ -23,12 +23,13 @@ import { SpotModal, type SpotModalMode } from './components/SpotModal';
 import { CreateTripModal } from './components/CreateTripModal';
 import { EditTripModal } from './components/EditTripModal';
 import { ToastBanner, Spinner } from './components/common';
+import { WelcomeChoiceModal } from './components/WelcomeChoiceModal';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
 import { describeApiError } from './lib/api';
 import { requestCurrentLocation, type UserLocation } from './lib/geolocation';
 import { GUEST_MAX_TRIPS, countDirtyGuestTrips } from './lib/guestStore';
-import { consumePendingCloneToken, readOneShotQueryParam } from './lib/routes';
+import { PENDING_CLONE_STORAGE_KEY, consumePendingCloneToken, readOneShotQueryParam } from './lib/routes';
 
 const DESKTOP_QUERY = '(min-width: 768px)';
 const TOAST_TIMEOUT_MS = 4_000;
@@ -112,6 +113,8 @@ export function PlannerApp(): React.JSX.Element {
   const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [sampleTripsOpen, setSampleTripsOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [welcomeChoiceOpen, setWelcomeChoiceOpen] = useState(false);
+  const [pendingOAuthCloneRunning, setPendingOAuthCloneRunning] = useState(false);
   const [authModal, setAuthModal] = useState<{
     open: boolean;
     mode: 'login' | 'register';
@@ -128,6 +131,7 @@ export function PlannerApp(): React.JSX.Element {
   const pendingClonedFlagRef = useRef<string | null | undefined>(undefined);
   const pendingClonedHandledRef = useRef(false);
   const pendingOAuthCloneHandledRef = useRef(false);
+  const welcomeCheckedForStatusRef = useRef<string | null>(null);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
 
@@ -137,6 +141,7 @@ export function PlannerApp(): React.JSX.Element {
       reason: 'default' | 'limit' = 'default',
       initialForgot = false,
     ) => {
+      setWelcomeChoiceOpen(false);
       setCreateTripOpen(false);
       setSampleTripsOpen(false);
       setAuthModal({ open: true, mode, initialForgot, reason });
@@ -237,6 +242,7 @@ export function PlannerApp(): React.JSX.Element {
       return;
     }
     pendingOAuthCloneHandledRef.current = true;
+    setPendingOAuthCloneRunning(true);
     void (async () => {
       try {
         const cloned = await planner.client.cloneSharedTrip(token);
@@ -244,9 +250,61 @@ export function PlannerApp(): React.JSX.Element {
         planner.notify(t('share.clonedToast'), 'success');
       } catch (caught) {
         planner.notify(describeApiError(caught), 'error');
+      } finally {
+        setPendingOAuthCloneRunning(false);
       }
     })();
   }, [status, planner, t]);
+
+  useEffect(() => {
+    if (planner.trips.length > 0) {
+      setWelcomeChoiceOpen(false);
+    }
+  }, [planner.trips.length]);
+
+  useEffect(() => {
+    if (status !== 'guest' && status !== 'authenticated') {
+      return;
+    }
+    if (!planner.loaded || planner.loading || pendingOAuthCloneRunning) {
+      return;
+    }
+    if (welcomeCheckedForStatusRef.current === status) {
+      return;
+    }
+    welcomeCheckedForStatusRef.current = status;
+
+    let hasPendingCloneToken = false;
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_CLONE_STORAGE_KEY);
+      hasPendingCloneToken = typeof raw === 'string' && raw.length > 0;
+    } catch {
+      hasPendingCloneToken = false;
+    }
+
+    if (
+      planner.trips.length === 0 &&
+      pendingTemplateRef.current == null &&
+      !pendingTripIdRef.current &&
+      !hasPendingCloneToken &&
+      !createTripOpen &&
+      !sampleTripsOpen &&
+      !authModal.open &&
+      mapPickSession === null
+    ) {
+      setWelcomeChoiceOpen(true);
+    }
+  }, [
+    status,
+    planner.loaded,
+    planner.loading,
+    planner.trips.length,
+    pendingOAuthCloneRunning,
+    createTripOpen,
+    sampleTripsOpen,
+    authModal.open,
+    mapPickSession,
+  ]);
 
   useEffect(() => {
     if (isGuest && oauthModalError) {
@@ -732,6 +790,19 @@ export function PlannerApp(): React.JSX.Element {
         onUpdateShare={planner.updateTripShare}
         onOpenAuth={openAuthModal}
         onClose={() => setShareModalOpen(false)}
+      />
+
+      <WelcomeChoiceModal
+        open={welcomeChoiceOpen}
+        onLoadSample={() => {
+          setWelcomeChoiceOpen(false);
+          setSampleTripsOpen(true);
+        }}
+        onCreateTrip={() => {
+          setWelcomeChoiceOpen(false);
+          setCreateTripOpen(true);
+        }}
+        onClose={() => setWelcomeChoiceOpen(false)}
       />
 
       <AuthModal

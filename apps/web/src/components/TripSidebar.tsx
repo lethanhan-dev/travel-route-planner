@@ -680,11 +680,39 @@ export function TripSidebar({
           </div>
         ) : clusters.length === 0 ? (
           <div className="min-h-[220px]">
-            <EmptyState
-              icon={<MapIcon className="h-8 w-8" />}
-              title={t('sidebar.emptyTitle')}
-              hint={t('sidebar.emptyHint')}
-            />
+            {trips.length === 0 ? (
+              <EmptyState
+                icon={<MapIcon className="h-8 w-8" />}
+                title={t('onboarding.emptyTitle')}
+                hint={t('onboarding.emptyHint')}
+                action={
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlers.onOpenSampleTrips}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {t('onboarding.loadSampleCta')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlers.onOpenCreateTrip}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t('onboarding.createTripCta')}
+                    </button>
+                  </>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<MapIcon className="h-8 w-8" />}
+                title={t('sidebar.emptyTitle')}
+                hint={t('sidebar.emptyHint')}
+              />
+            )}
           </div>
         ) : listView === 'all' ? (
           <AllSpotsList

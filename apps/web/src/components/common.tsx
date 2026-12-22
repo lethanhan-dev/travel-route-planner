@@ -313,16 +313,21 @@ export function EmptyState({
   icon,
   title,
   hint,
+  action,
 }: {
   icon: ReactNode;
   title: string;
   hint: string;
+  action?: ReactNode;
 }): React.JSX.Element {
   return (
     <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-8 text-center">
       <span className="text-slate-300">{icon}</span>
       <p className="text-sm font-medium text-slate-600">{title}</p>
       <p className="max-w-[26ch] text-xs leading-relaxed text-slate-400">{hint}</p>
+      {action ? (
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">{action}</div>
+      ) : null}
     </div>
   );
 }

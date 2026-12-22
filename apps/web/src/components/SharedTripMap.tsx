@@ -23,7 +23,6 @@ import { baseTone, styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { clusterFocusPoints, computeClusterFocusPadding } from '../lib/mapFocus';
 import { buildClusterLegSegments, resolveSpotRouteFocus } from '../lib/routeSegments';
-import { Segmented } from './common';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -274,8 +273,6 @@ export interface SharedTripMapProps {
   orderedSpots: (cluster: Cluster) => Spot[];
   routes: Record<string, RoutePlan>;
   routesLoading: boolean;
-  routeMode: 'osrm' | 'straight';
-  onRouteModeChange: (mode: 'osrm' | 'straight') => void;
   highlightedClusterKey: string | null;
   onSelectCluster: (clusterKey: string | null) => void;
   focusCluster: { clusterKey: string; seq: number } | null;
@@ -298,8 +295,6 @@ export function SharedTripMap({
   orderedSpots,
   routes,
   routesLoading,
-  routeMode,
-  onRouteModeChange,
   highlightedClusterKey,
   onSelectCluster,
   focusCluster,
@@ -411,7 +406,7 @@ export function SharedTripMap({
   }, [focusSpot, spotById]);
 
   const polylines = useMemo(() => {
-    if (routeMode === 'osrm' && routesLoading) {
+    if (routesLoading) {
       return {
         background: [] as Array<{
           key: string;
@@ -449,7 +444,7 @@ export function SharedTripMap({
       const style = styleForClusterKey(cluster.key, allClusters);
       const route = routes[cluster.key] ?? null;
       const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
-      const isRoad = routeMode === 'osrm' && route?.source === 'osrm';
+      const isRoad = route?.source === 'osrm';
       const segments = buildClusterLegSegments(route, base, ordered);
 
       if (segments !== null) {
@@ -493,7 +488,6 @@ export function SharedTripMap({
     orderedByCluster,
     orderedSpots,
     base,
-    routeMode,
     routesLoading,
     spotFocus,
   ]);
@@ -717,19 +711,6 @@ export function SharedTripMap({
       </MapContainer>
 
       <div className="pointer-events-none absolute inset-0 z-[1000]" aria-label={tripTitle}>
-        <div className="pointer-events-auto absolute right-3 top-3 w-[200px] rounded-xl bg-white/95 p-1 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
-          <Segmented
-            ariaLabel={t('map.routeModeAria')}
-            size="sm"
-            value={routeMode}
-            onChange={onRouteModeChange}
-            options={[
-              { value: 'osrm', label: t('share.routeOsrm') },
-              { value: 'straight', label: t('share.routeStraight') },
-            ]}
-          />
-        </div>
-
         {!(mobileLayout && mobileSheetOpen) ? (
           <div className="pointer-events-auto absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
             <button

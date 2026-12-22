@@ -520,9 +520,6 @@
     "basePopupHeader": "Starting point",
     "distanceFromBase": "From starting point: {{distance}}",
     "openGoogleMaps": "Open Google Maps",
-    "routeModeAria": "Route mode",
-    "routeOsrm": "Road route",
-    "routeStraight": "Straight line",
     "routingLoading": "Calculating routes…",
     "showBase": "Show starting point",
     "hideBase": "Hide starting point",
@@ -720,6 +717,19 @@
     "toastMigrationPartial": "Saved {{migrated}} trip(s); {{failed}} failed to sync and stayed safe locally.",
     "toastMigrationFailed": "Signed in, but guest trips couldn't sync yet — they are still kept safely on this device."
   },
+  "onboarding": {
+    "title": "Start your first trip",
+    "description": "Pick how you'd like to begin — you can add or remove trips anytime.",
+    "loadSampleTitle": "Load a sample trip",
+    "loadSampleDesc": "Browse 8 ready-made itineraries (Da Lat, Saigon, Phu Quoc…) to try the map and grouping right away.",
+    "createTripTitle": "Create your own trip",
+    "createTripDesc": "Start from scratch with your own starting point and places.",
+    "dismiss": "Skip for now",
+    "emptyTitle": "No trips yet",
+    "emptyHint": "Load a sample trip to explore or create your first custom trip.",
+    "loadSampleCta": "Load sample trip",
+    "createTripCta": "Create new trip"
+  },
   "itinerary": {
     "departureDate": "Departure: {{weekday}}, {{date}}",
     "addDepartureDate": "Add departure date",
@@ -819,8 +829,6 @@
     "openGoogleMaps": "Open Google Maps",
     "mapTab": "Map",
     "listTab": "List",
-    "routeOsrm": "Road route",
-    "routeStraight": "Straight line",
     "zoomInAria": "Zoom in",
     "zoomOutAria": "Zoom out",
     "fitAllAria": "Fit all stops"

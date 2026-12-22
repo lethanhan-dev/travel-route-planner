@@ -520,9 +520,6 @@
     "basePopupHeader": "Điểm xuất phát",
     "distanceFromBase": "Cách điểm xuất phát: {{distance}}",
     "openGoogleMaps": "Mở Google Maps",
-    "routeModeAria": "Chế độ đường đi",
-    "routeOsrm": "Đường thực tế",
-    "routeStraight": "Đường thẳng",
     "routingLoading": "Đang vẽ đường…",
     "showBase": "Hiện điểm xuất phát",
     "hideBase": "Ẩn điểm xuất phát",
@@ -720,6 +717,19 @@
     "toastMigrationPartial": "Đã lưu {{migrated}} chuyến đi; còn {{failed}} chuyến chưa đồng bộ được — dữ liệu vẫn giữ an toàn trên máy.",
     "toastMigrationFailed": "Đăng nhập thành công nhưng tạm chưa đồng bộ được chuyến đi Khách — dữ liệu vẫn giữ an toàn trên máy."
   },
+  "onboarding": {
+    "title": "Bắt đầu chuyến đi của bạn",
+    "description": "Chọn cách khởi đầu nhanh — bạn vẫn có thể tạo thêm hoặc xoá bất cứ lúc nào.",
+    "loadSampleTitle": "Nạp chuyến mẫu",
+    "loadSampleDesc": "Xem nhanh 8 lịch trình sẵn có (Đà Lạt, Sài Gòn, Phú Quốc…) để thử bản đồ và chia nhóm ngay.",
+    "createTripTitle": "Tự tạo chuyến đi mới",
+    "createTripDesc": "Bắt đầu từ trang trắng với điểm xuất phát và các địa điểm bạn tự chọn.",
+    "dismiss": "Để sau, tự khám phá",
+    "emptyTitle": "Chưa có chuyến đi nào",
+    "emptyHint": "Nạp một chuyến mẫu để xem thử hoặc tạo chuyến đi đầu tiên của riêng bạn.",
+    "loadSampleCta": "Nạp chuyến mẫu",
+    "createTripCta": "Tạo chuyến mới"
+  },
   "itinerary": {
     "departureDate": "Khởi hành: {{weekday}}, {{date}}",
     "addDepartureDate": "Thêm ngày khởi hành",
@@ -819,8 +829,6 @@
     "openGoogleMaps": "Mở Google Maps",
     "mapTab": "Bản đồ",
     "listTab": "Danh sách",
-    "routeOsrm": "Đường thực tế",
-    "routeStraight": "Đường thẳng",
     "zoomInAria": "Phóng to",
     "zoomOutAria": "Thu nhỏ",
     "fitAllAria": "Xem toàn bộ bản đồ"

@@ -49,8 +49,6 @@ import type { SpotVisitedFilter } from '../lib/spotList';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { GuestTripLimitError, createGuestClient } from '../lib/guestStore';
 
-export type RouteMode = 'osrm' | 'straight';
-
 export interface PlannerSettings {
   algorithm: ClusteringAlgorithm;
   epsKm: number;
@@ -117,7 +115,6 @@ export interface PlannerSnapshot {
   tripDays: TripDaysSummary;
   spotById: Map<string, Spot>;
   settings: PlannerSettings;
-  routeMode: RouteMode;
   routes: Record<string, RoutePlan>;
   routesLoading: boolean;
   categoryFilter: string;
@@ -147,7 +144,6 @@ export interface PlannerActions {
   seedDalat: () => Promise<void>;
   seedTemplate: (templateId: SampleTripTemplateId) => Promise<void>;
   setSettings: (patch: Partial<PlannerSettings>) => void;
-  setRouteMode: (mode: RouteMode) => void;
   setCategoryFilter: (id: string) => void;
   setVisitedFilter: (filter: SpotVisitedFilter) => void;
   setOpenNowOnly: (openNow: boolean) => void;
@@ -299,7 +295,6 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const [trips, setTrips] = useState<Trip[]>([]);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const [settings, setSettingsState] = useState<PlannerSettings>(() => settingsFromTrip(null));
-  const [routeMode, setRouteModeState] = useState<RouteMode>('osrm');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [visitedFilter, setVisitedFilter] = useState<SpotVisitedFilter>('all');
   const [openNowOnly, setOpenNowOnly] = useState(false);
@@ -631,7 +626,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     })
     .join('|');
   const baseKey = base ? `${base.lat.toFixed(5)},${base.lng.toFixed(5)}` : 'none';
-  const routeInputKey = `${routeMode}|${baseKey}|${clusterSignature}`;
+  const routeInputKey = `${baseKey}|${clusterSignature}`;
 
   useEffect(() => {
     const current = clustersRef.current;
@@ -652,17 +647,6 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         .filter((spot): spot is Spot => spot !== undefined);
 
     const orderFor = (cluster: Cluster): string[] | undefined => orderMap.get(cluster.key);
-
-    if (routeMode === 'straight') {
-      const next: Record<string, RoutePlan> = {};
-      for (const cluster of current) {
-        next[cluster.key] = buildHaversineRoute(collect(cluster), anchor, orderFor(cluster));
-      }
-      setRoutes(next);
-      setRoutesKey(routeInputKey);
-      setRoutesLoading(false);
-      return;
-    }
 
     const controller = new AbortController();
     let cancelled = false;
@@ -716,7 +700,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [clusterSignature, routeInputKey, routeMode, baseKey, client]);
+  }, [clusterSignature, routeInputKey, baseKey, client]);
 
   /* ----------------------------------------------------------------- trips */
 
@@ -1682,9 +1666,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     [routes],
   );
 
-  const setRouteMode = useCallback((mode: RouteMode) => setRouteModeState(mode), []);
-
-  const routesStale = allClusters.length > 0 && routeMode === 'osrm' && routesKey !== routeInputKey;
+  const routesStale = allClusters.length > 0 && routesKey !== routeInputKey;
 
   return {
     trips,
@@ -1698,7 +1680,6 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     tripDays,
     spotById,
     settings,
-    routeMode,
     routes,
     routesLoading: routesLoading || routesStale,
     categoryFilter,
@@ -1725,7 +1706,6 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     seedDalat,
     seedTemplate,
     setSettings,
-    setRouteMode,
     setCategoryFilter,
     setVisitedFilter,
     setOpenNowOnly,

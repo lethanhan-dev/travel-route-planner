@@ -812,11 +812,39 @@ export function MobileLayout({
               </button>
             </div>
           ) : clusters.length === 0 ? (
-            <EmptyState
-              icon={<MapIcon className="h-8 w-8" />}
-              title={t('sidebar.emptyTitle')}
-              hint={t('mobile.emptyListHint')}
-            />
+            trips.length === 0 ? (
+              <div className="flex flex-col items-center gap-3">
+                <EmptyState
+                  icon={<MapIcon className="h-8 w-8" />}
+                  title={t('onboarding.emptyTitle')}
+                  hint={t('onboarding.emptyHint')}
+                />
+                <div className="flex w-full max-w-[320px] flex-col gap-2 sm:flex-row sm:justify-center">
+                  <button
+                    type="button"
+                    onClick={() => handlers.onOpenSampleTrips()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-[12px] font-semibold text-white transition hover:bg-brand-700"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    {t('onboarding.loadSampleCta')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlers.onOpenCreateTrip()}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t('onboarding.createTripCta')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <EmptyState
+                icon={<MapIcon className="h-8 w-8" />}
+                title={t('sidebar.emptyTitle')}
+                hint={t('mobile.emptyListHint')}
+              />
+            )
           ) : (
             <div className="pb-4">
               <Segmented<'clusters' | 'all'>

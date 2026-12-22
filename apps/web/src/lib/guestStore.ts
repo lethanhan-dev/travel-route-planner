@@ -369,7 +369,7 @@ function freshState(): GuestStoreState {
   return {
     version: 1,
     initialized: true,
-    trips: [seedTemplateTrip('dalat')],
+    trips: [],
     dirtyTripIds: [],
   };
 }
@@ -730,7 +730,7 @@ export function isGuestStorageAvailable(): boolean {
   }
 }
 
-/** Reads (or auto-seeds) the persisted guest trips, returning fresh clones. */
+/** Reads the persisted guest trips, initializing an empty guest store (no auto-seed) on first load. */
 export function loadGuestTrips(): Trip[] {
   return cloneTrips(loadOrInitState().trips);
 }
