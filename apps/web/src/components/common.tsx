@@ -184,7 +184,7 @@ export function ToastBanner({
     return null;
   }
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[1200] flex justify-center px-4 sm:bottom-8">
+    <div className="pointer-events-none fixed inset-x-0 top-16 z-[1200] flex justify-center px-4 sm:top-auto sm:bottom-8">
       <div
         className="pointer-events-auto flex max-w-md items-start gap-2.5 rounded-2xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-xl ring-1 ring-white/10"
         role="status"

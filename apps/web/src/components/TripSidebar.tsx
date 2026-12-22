@@ -605,20 +605,20 @@ export function TripSidebar({
             </p>
           </div>
         ) : null}
-      </div>
-      <div
-        className={`thin-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-2 ${
-          clustersExpanded ? 'min-h-[220px]' : ''
-        }`}
-      >
         <DayFilterBar
           tripDays={planner.tripDays}
           startDate={activeTrip?.startDate}
           value={planner.dayFilter}
           onChange={planner.setDayFilter}
           variant="desktop"
-          className="mb-2"
+          className="pt-0.5"
         />
+      </div>
+      <div
+        className={`thin-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-2 ${
+          clustersExpanded ? 'min-h-[220px]' : ''
+        }`}
+      >
         {planner.loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">
             <Spinner /> {t('sidebar.loadingTrips')}

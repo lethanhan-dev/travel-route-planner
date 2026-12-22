@@ -126,8 +126,8 @@
     "strip": {
       "fast": "Plan in 10 seconds",
       "noLogin": "No sign-up needed",
-      "nearby": "Find great spots nearby",
-      "googleMaps": "Open Google Maps in one tap"
+      "nearby": "Plan by day & check hours",
+      "googleMaps": "Google Maps & QR sharing"
     },
     "preview": {
       "eyebrow": "Preview",
@@ -145,13 +145,13 @@
       "eyebrow": "How it works",
       "title": "Plan your trip in 4 steps",
       "step1Title": "Add spots",
-      "step1Desc": "Type a place name, paste a Google Maps link, or tap the map.",
+      "step1Desc": "Quickly find places across Vietnam, paste a Google Maps link or coordinates, or drop a pin right on the map.",
       "step2Title": "Group nearby spots",
       "step2Desc": "Nearby spots merge into one leg, so you skip the detours.",
-      "step3Title": "Drag to reorder",
-      "step3Desc": "Rearrange the order and the route recomputes cleanly.",
-      "step4Title": "Open Google Maps",
-      "step4Desc": "One tap starts navigation — you just go."
+      "step3Title": "Plan by day & drag to reorder",
+      "step3Desc": "Assign groups to Day 1..N, set a departure time, and drag to reorder — the route recomputes cleanly.",
+      "step4Title": "Open Maps or share right away",
+      "step4Desc": "One tap opens Google Maps for directions, or create a public link and QR code to send to your travel buddies."
     },
     "compare": {
       "eyebrow": "Before & after",
@@ -173,23 +173,33 @@
     "features": {
       "eyebrow": "Features",
       "title": "Everything to plan a day out, minus the fuss",
-      "f1Title": "Find nearby spots",
-      "f1Desc": "Spot restaurants, cafes, and sights right inside the map view and add them in one tap.",
+      "f1Title": "Find places in Vietnam & explore nearby",
+      "f1Desc": "Quickly find restaurants and sights across Vietnam, paste a Google Maps link, or turn on Explore to add spots around the map in one tap.",
       "f1Chip1": "Food",
       "f1Chip2": "Cafe",
-      "f1Chip3": "Sights",
-      "f2Title": "Check opening hours at a glance",
-      "f2Desc": "See right away which places are open, closing soon, or closed so you avoid wasted trips.",
-      "f2Chip1": "Open now · 07:00 – 22:00",
-      "f3Title": "Try instantly, sync with Google",
-      "f3Desc": "Plan freely on your device without an account. Sign in with Google later and every trip moves with you.",
-      "f3Chip1": "Saved locally → Google sync",
-      "f4Title": "8+ Vietnam templates & JSON/CSV export",
-      "f4Desc": "Start from curated Da Lat, Saigon, Phu Quoc, or Hanoi plans, or export files to share with friends.",
-      "f4Chip1": "Da Lat",
-      "f4Chip2": "Saigon",
-      "f4Chip3": "Phu Quoc",
-      "f4Chip4": "+5"
+      "f1Chip3": "Paste Maps link",
+      "f2Title": "Plan by day & check opening hours",
+      "f2Desc": "Pick a departure date, assign groups to Day 1..N with a departure time, and check whether places are open, closing soon, or closed.",
+      "f2Chip1": "Day 1 · Open now",
+      "f3Title": "Filter spots fast & highlight each leg",
+      "f3Desc": "Filter by category, To visit / Visited, or Open now in sync with the map. Tap a spot to highlight only the leg leading to it.",
+      "f3Chip1": "To visit",
+      "f3Chip2": "Open now",
+      "f3Chip3": "Highlight leg",
+      "f4Title": "Share a public link & QR code",
+      "f4Desc": "Create a view-only link with a QR code to send to friends. Viewers can save a copy to their account or device in one tap.",
+      "f4Chip1": "View-only link",
+      "f4Chip2": "QR code",
+      "f4Chip3": "Save a copy",
+      "f5Title": "6-step tour & 8+ Vietnam templates",
+      "f5Desc": "New here? Load a Da Lat, Saigon, or Phu Quoc sample or start from scratch, with a game-like spotlight guide.",
+      "f5Chip1": "Da Lat",
+      "f5Chip2": "Saigon",
+      "f5Chip3": "Phu Quoc",
+      "f5Chip4": "+5",
+      "f6Title": "Try instantly, sync & export",
+      "f6Desc": "Plan up to 3 trips without an account. Sign in with Google or Email (with password reset) to sync across devices and export JSON/CSV.",
+      "f6Chip1": "Saved locally → Account sync"
     },
     "faq": {
       "eyebrow": "FAQ",
@@ -205,7 +215,9 @@
       "q5": "Can it open Google Maps for navigation?",
       "a5": "Yes. One tap opens Google Maps with your planned route.",
       "q6": "Is Google sign-in safe?",
-      "a6": "Safe. We only use your email and name to create an account — nothing else."
+      "a6": "Safe. We only use your email and name to create an account — nothing else.",
+      "q7": "Can I share my itinerary with friends joining the trip?",
+      "a7": "Yes. Tap Share to create a view-only link and QR code; your travel buddies can open it directly and save their own copy."
     },
     "cta": {
       "title": "Ready to plan your next trip?",

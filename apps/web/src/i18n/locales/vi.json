@@ -126,8 +126,8 @@
     "strip": {
       "fast": "Xếp lịch trong 10 giây",
       "noLogin": "Không cần đăng ký",
-      "nearby": "Tìm quán hay quanh đây",
-      "googleMaps": "Mở Google Maps một chạm"
+      "nearby": "Xếp ngày & xem giờ mở cửa",
+      "googleMaps": "Mở Google Maps & chia sẻ QR"
     },
     "preview": {
       "eyebrow": "Xem thử",
@@ -145,13 +145,13 @@
       "eyebrow": "Cách dùng",
       "title": "4 bước xếp xong lịch đi chơi",
       "step1Title": "Thêm địa điểm",
-      "step1Desc": "Gõ tên quán, dán link Google Maps hoặc chấm ngay trên bản đồ.",
+      "step1Desc": "Tìm nhanh địa điểm Việt Nam, dán link Google Maps, toạ độ hoặc chấm trực tiếp trên bản đồ.",
       "step2Title": "Chia nhóm gần nhau",
       "step2Desc": "Điểm gần nhau tự gộp vào một chặng, khỏi chạy vòng vèo.",
-      "step3Title": "Kéo thả đổi thứ tự",
-      "step3Desc": "Sắp lại thứ tự theo ý thích, đường đi tự tính lại cho gọn.",
-      "step4Title": "Bấm là mở Google Maps đi luôn",
-      "step4Desc": "Một chạm là dẫn đường, bạn chỉ việc đi."
+      "step3Title": "Xếp ngày & kéo thả thứ tự",
+      "step3Desc": "Gán nhóm vào Ngày 1..N, chọn giờ xuất phát và kéo thả đổi thứ tự — đường đi tự tính lại cho gọn.",
+      "step4Title": "Mở Maps hoặc chia sẻ ngay",
+      "step4Desc": "Một chạm mở Google Maps dẫn đường, hoặc tạo link công khai và mã QR gửi bạn đồng hành."
     },
     "compare": {
       "eyebrow": "Trước và sau",
@@ -173,23 +173,33 @@
     "features": {
       "eyebrow": "Tính năng",
       "title": "Mọi thứ để lên lịch đi chơi thật nhẹ nhàng",
-      "f1Title": "Tìm quán hay quanh đây",
-      "f1Desc": "Thấy ngay quán ăn, quán cà phê hay điểm vui chơi ngay trên khung bản đồ và thêm chỉ với một chạm.",
+      "f1Title": "Tìm địa điểm VN & khám phá quanh đây",
+      "f1Desc": "Tìm nhanh quán ăn, điểm du lịch khắp Việt Nam, dán link Google Maps hoặc bật Khám phá để thêm quán quanh bản đồ một chạm.",
       "f1Chip1": "Ăn uống",
       "f1Chip2": "Cà phê",
-      "f1Chip3": "Tham quan",
-      "f2Title": "Xem sẵn giờ đóng / mở cửa",
-      "f2Desc": "Hiển thị rõ điểm nào đang mở, sắp đóng hay đã đóng để bạn yên tâm ghé không bị hụt.",
-      "f2Chip1": "Đang mở cửa · 07:00 – 22:00",
-      "f3Title": "Dùng thử ngay, đồng bộ qua Google",
-      "f3Desc": "Chưa cần tài khoản vẫn lên lịch thoải mái trên máy. Khi đăng nhập Google, toàn bộ chuyến đi tự chuyển sang tài khoản.",
-      "f3Chip1": "Lưu trên máy → Đồng bộ Google",
-      "f4Title": "8+ mẫu tỉnh thành & xuất JSON/CSV",
-      "f4Desc": "Chọn sẵn lịch mẫu Đà Lạt, Sài Gòn, Phú Quốc, Hà Nội… hoặc xuất file gửi bạn bè đi cùng.",
-      "f4Chip1": "Đà Lạt",
-      "f4Chip2": "Sài Gòn",
-      "f4Chip3": "Phú Quốc",
-      "f4Chip4": "+5"
+      "f1Chip3": "Dán link Maps",
+      "f2Title": "Xếp lịch theo ngày & giờ mở cửa",
+      "f2Desc": "Chọn ngày khởi hành, xếp nhóm vào Ngày 1..N kèm giờ xuất phát và đối chiếu trạng thái đang mở, sắp đóng hay đã đóng.",
+      "f2Chip1": "Ngày 1 · Đang mở cửa",
+      "f3Title": "Lọc điểm nhanh & xem rõ từng chặng",
+      "f3Desc": "Lọc theo danh mục, Chưa đi / Đã đi hoặc Đang mở cửa đồng bộ trên bản đồ. Chạm 1 điểm để làm nổi bật riêng chặng đi tới đó.",
+      "f3Chip1": "Chưa đi",
+      "f3Chip2": "Đang mở cửa",
+      "f3Chip3": "Nổi bật chặng",
+      "f4Title": "Chia sẻ link công khai & mã QR",
+      "f4Desc": "Tạo link chỉ xem kèm mã QR gửi bạn bè đi cùng. Người xem có thể lưu bản sao về tài khoản hoặc máy chỉ với một chạm.",
+      "f4Chip1": "Link chỉ xem",
+      "f4Chip2": "Mã QR",
+      "f4Chip3": "Lưu bản sao",
+      "f5Title": "Hướng dẫn 6 bước & 8+ mẫu tỉnh thành",
+      "f5Desc": "Mới vào có thể chọn nạp mẫu Đà Lạt, Sài Gòn, Phú Quốc… hoặc tự tạo mới, kèm hướng dẫn khoanh sáng trực quan kiểu game.",
+      "f5Chip1": "Đà Lạt",
+      "f5Chip2": "Sài Gòn",
+      "f5Chip3": "Phú Quốc",
+      "f5Chip4": "+5",
+      "f6Title": "Dùng thử ngay, đồng bộ & xuất file",
+      "f6Desc": "Lên lịch tới 3 chuyến không cần tài khoản. Đăng nhập Google hoặc Email (có quên mật khẩu) để đồng bộ mọi máy, xuất JSON/CSV.",
+      "f6Chip1": "Lưu trên máy → Đồng bộ tài khoản"
     },
     "faq": {
       "eyebrow": "Câu hỏi thường gặp",
@@ -205,7 +215,9 @@
       "q5": "Có tự mở Google Maps để đi không?",
       "a5": "Có. Bấm nút là mở Google Maps đi luôn theo lộ trình đã xếp.",
       "q6": "Đăng nhập Google có an toàn không?",
-      "a6": "An toàn. Chúng tôi chỉ dùng email và tên để tạo tài khoản, không đụng đến dữ liệu khác."
+      "a6": "An toàn. Chúng tôi chỉ dùng email và tên để tạo tài khoản, không đụng đến dữ liệu khác.",
+      "q7": "Có chia sẻ lịch trình cho bạn đi cùng được không?",
+      "a7": "Có. Bấm Chia sẻ để tạo link chỉ xem và mã QR; bạn đồng hành mở xem trực tiếp và có thể lưu bản sao riêng."
     },
     "cta": {
       "title": "Sẵn sàng xếp lịch đi chơi chưa?",

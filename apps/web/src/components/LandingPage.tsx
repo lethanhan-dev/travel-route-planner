@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
   ArrowUpDown,
+  CalendarDays,
   Check,
   ChevronDown,
-  Clock,
   Compass,
-  FileDown,
+  Filter,
   Layers,
   Map as MapIcon,
   MapPin,
@@ -15,6 +15,8 @@ import {
   Navigation,
   RefreshCw,
   Search,
+  Share2,
+  Sparkles,
   UserCheck,
   Users,
   Utensils,
@@ -134,28 +136,50 @@ export function LandingPage(): React.JSX.Element {
     {
       title: t('landing.features.f2Title'),
       desc: t('landing.features.f2Desc'),
-      icon: <Clock className="h-5 w-5" />,
+      icon: <CalendarDays className="h-5 w-5" />,
       chips: [t('landing.features.f2Chip1')],
       chipKind: 'status',
     },
     {
       title: t('landing.features.f3Title'),
       desc: t('landing.features.f3Desc'),
-      icon: <RefreshCw className="h-5 w-5" />,
-      chips: [t('landing.features.f3Chip1')],
-      chipKind: 'sync',
+      icon: <Filter className="h-5 w-5" />,
+      chips: [
+        t('landing.features.f3Chip1'),
+        t('landing.features.f3Chip2'),
+        t('landing.features.f3Chip3'),
+      ],
+      chipKind: 'pill',
     },
     {
       title: t('landing.features.f4Title'),
       desc: t('landing.features.f4Desc'),
-      icon: <FileDown className="h-5 w-5" />,
+      icon: <Share2 className="h-5 w-5" />,
       chips: [
         t('landing.features.f4Chip1'),
         t('landing.features.f4Chip2'),
         t('landing.features.f4Chip3'),
-        t('landing.features.f4Chip4'),
       ],
       chipKind: 'pill',
+    },
+    {
+      title: t('landing.features.f5Title'),
+      desc: t('landing.features.f5Desc'),
+      icon: <Sparkles className="h-5 w-5" />,
+      chips: [
+        t('landing.features.f5Chip1'),
+        t('landing.features.f5Chip2'),
+        t('landing.features.f5Chip3'),
+        t('landing.features.f5Chip4'),
+      ],
+      chipKind: 'pill',
+    },
+    {
+      title: t('landing.features.f6Title'),
+      desc: t('landing.features.f6Desc'),
+      icon: <RefreshCw className="h-5 w-5" />,
+      chips: [t('landing.features.f6Chip1')],
+      chipKind: 'sync',
     },
   ];
 
@@ -166,6 +190,7 @@ export function LandingPage(): React.JSX.Element {
     { question: t('landing.faq.q4'), answer: t('landing.faq.a4') },
     { question: t('landing.faq.q5'), answer: t('landing.faq.a5') },
     { question: t('landing.faq.q6'), answer: t('landing.faq.a6') },
+    { question: t('landing.faq.q7'), answer: t('landing.faq.a7') },
   ];
 
   return (
@@ -799,7 +824,7 @@ export function LandingPage(): React.JSX.Element {
                 {t('landing.features.title')}
               </h2>
             </div>
-            <div className="mt-8 grid grid-cols-1 gap-4 sm:mt-10 sm:grid-cols-2 sm:gap-5">
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:mt-10 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
               {features.map((feature) => (
                 <div
                   key={feature.title}

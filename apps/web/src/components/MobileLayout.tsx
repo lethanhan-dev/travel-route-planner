@@ -225,7 +225,7 @@ export function MobileLayout({
       {!isFullscreenMap ? (
         <>
           {/* ------------------------------------------------------------ top bar */}
-          <header className="relative z-[1050] flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+          <header className="relative z-[1050] flex items-center gap-1.5 border-b border-slate-200 bg-white px-2.5 py-2">
         <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
           <MapIcon className="h-3.5 w-3.5" />
         </span>
@@ -347,21 +347,37 @@ export function MobileLayout({
                   </button>
                 </>
               ) : null}
+              <div className="my-1 border-t border-slate-100" />
+              {onReplayTour ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTripMenuOpen(false);
+                    onReplayTour();
+                  }}
+                  aria-label={t('tour.replayAria')}
+                  className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  {t('tour.replayTitle')}
+                </button>
+              ) : null}
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <span className="text-xs font-medium text-slate-600">{t('common.languageAria')}</span>
+                <LanguageSwitcher />
+              </div>
               {isGuest ? (
-                <>
-                  <div className="my-1 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTripMenuOpen(false);
-                      navigateTo('/welcome');
-                    }}
-                    className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-                  >
-                    <Info className="h-3.5 w-3.5" />
-                    {t('nav.aboutApp')}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTripMenuOpen(false);
+                    navigateTo('/welcome');
+                  }}
+                  className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                  {t('nav.aboutApp')}
+                </button>
               ) : null}
             </div>
           ) : null}
@@ -384,18 +400,6 @@ export function MobileLayout({
             ) : null}
           </button>
         ) : null}
-        {onReplayTour ? (
-          <button
-            type="button"
-            onClick={onReplayTour}
-            aria-label={t('tour.replayAria')}
-            title={t('tour.replayTitle')}
-            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-brand-700"
-          >
-            <HelpCircle className="h-4 w-4" />
-          </button>
-        ) : null}
-        <LanguageSwitcher />
         {isGuest ? (
           <button
             type="button"
