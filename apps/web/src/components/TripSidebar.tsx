@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Crosshair,
+  HelpCircle,
   LogIn,
   LogOut,
   Map as MapIcon,
@@ -45,6 +46,8 @@ export interface TripSidebarProps {
   highlightedClusterKey?: string | null;
   /** Localized city for the location-aware sample-trip trigger (optional). */
   recommendedCity?: string | null;
+  /** Reopens the interactive onboarding tour. */
+  onReplayTour?: () => void;
 }
 
 export function TripSidebar({
@@ -52,6 +55,7 @@ export function TripSidebar({
   handlers,
   highlightedClusterKey = null,
   recommendedCity = null,
+  onReplayTour,
 }: TripSidebarProps): React.JSX.Element {
   const { t } = useTranslation();
   const { user, logout, isGuest } = useAuth();
@@ -205,6 +209,17 @@ export function TripSidebar({
           </div>
         )}
         <LanguageSwitcher />
+        {onReplayTour ? (
+          <button
+            type="button"
+            onClick={onReplayTour}
+            aria-label={t('tour.replayAria')}
+            title={t('tour.replayTitle')}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-brand-700"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
         {isGuest ? (
           <button
             type="button"
@@ -272,7 +287,7 @@ export function TripSidebar({
         }`}
       >
         <div className="flex items-center gap-1.5">
-          <div ref={tripMenuRef} className="relative min-w-0 flex-1">
+          <div ref={tripMenuRef} data-tour="trip-selector" className="relative min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setTripMenu((current) => !current)}
@@ -363,6 +378,7 @@ export function TripSidebar({
           {activeTrip ? (
             <button
               type="button"
+              data-tour="share-trip"
               onClick={handlers.onShareTrip}
               title={activeTrip.shareToken ? t('share.activeAria') : t('share.menuItem')}
               aria-label={activeTrip.shareToken ? t('share.activeAria') : t('share.button')}
@@ -427,7 +443,7 @@ export function TripSidebar({
           </div>
         ) : null}
 
-        <div className="rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
+        <div data-tour="starting-point" className="rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
           <button
             type="button"
             onClick={() => {
@@ -480,14 +496,16 @@ export function TripSidebar({
           ) : null}
         </div>
 
-        <Omnibox
-          client={planner.client}
-          base={planner.base}
-          onPick={handlers.onCreateSpotFromPick}
-          onCreate={handlers.onCreateSpot}
-          onError={(message) => planner.notify(message, 'error')}
-          onPickOnMap={handlers.onStartMapPickFromOmnibox}
-        />
+        <div data-tour="omnibox">
+          <Omnibox
+            client={planner.client}
+            base={planner.base}
+            onPick={handlers.onCreateSpotFromPick}
+            onCreate={handlers.onCreateSpot}
+            onError={(message) => planner.notify(message, 'error')}
+            onPickOnMap={handlers.onStartMapPickFromOmnibox}
+          />
+        </div>
 
         <SpotFilterBar
           totalSpots={spots.length}
@@ -503,7 +521,7 @@ export function TripSidebar({
           variant="desktop"
         />
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2">
+        <div data-tour="clustering" className="rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-2">
           <button
             type="button"
             onClick={() => setSettingsOpen((current) => !current)}
@@ -724,19 +742,20 @@ export function TripSidebar({
         ) : (
           <div className="space-y-1.5">
             {clusters.map((cluster, index) => (
-              <ClusterCard
-                key={cluster.key}
-                planner={planner}
-                cluster={cluster}
-                defaultOpen={index === 0}
-                highlightedClusterKey={highlightedClusterKey}
-                recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
-                recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
-                onEditSpot={handlers.onEditSpot}
-                onOpenMaps={handlers.onOpenMaps}
-                onFocusCluster={handlers.onFocusCluster}
-                onFocusSpot={handlers.onFocusSpot}
-              />
+              <div key={cluster.key} data-tour={index === 0 ? 'cluster-list' : undefined}>
+                <ClusterCard
+                  planner={planner}
+                  cluster={cluster}
+                  defaultOpen={index === 0}
+                  highlightedClusterKey={highlightedClusterKey}
+                  recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
+                  recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
+                  onEditSpot={handlers.onEditSpot}
+                  onOpenMaps={handlers.onOpenMaps}
+                  onFocusCluster={handlers.onFocusCluster}
+                  onFocusSpot={handlers.onFocusSpot}
+                />
+              </div>
             ))}
           </div>
         )}

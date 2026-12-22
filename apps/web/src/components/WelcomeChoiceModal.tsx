@@ -24,6 +24,7 @@ export function WelcomeChoiceModal({
       description={t('onboarding.description')}
       onClose={onClose}
       widthClass="max-w-lg"
+      closeOnBackdropClick={false}
     >
       <div className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

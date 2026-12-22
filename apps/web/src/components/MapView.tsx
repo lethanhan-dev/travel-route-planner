@@ -1800,6 +1800,7 @@ export function MapView({
             ) : null}
             <button
               type="button"
+              data-tour="explore"
               onClick={() => setExploreEnabled((value) => !value)}
               aria-pressed={exploreEnabled}
               title={t('poi.exploreToggleTitle')}
@@ -1815,6 +1816,7 @@ export function MapView({
             {showMobileClusterToggle ? (
               <button
                 type="button"
+                data-tour="clustering"
                 onClick={onToggleMobileCluster}
                 aria-pressed={mobileClusterOpen}
                 aria-label={t('settings.toggleAria')}

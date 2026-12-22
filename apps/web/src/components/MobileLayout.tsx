@@ -11,6 +11,7 @@ import {
   Clock,
   Crosshair,
   GripVertical,
+  HelpCircle,
   Info,
   List,
   LogIn,
@@ -83,6 +84,8 @@ export interface MobileLayoutProps {
   /** Hides the header, tab bar, and map overlays so the map fills the viewport. */
   mapFullscreen?: boolean;
   map: React.ReactNode;
+  /** Reopens the interactive onboarding tour. */
+  onReplayTour?: () => void;
 }
 
 export function MobileLayout({
@@ -100,6 +103,7 @@ export function MobileLayout({
   recommendedCity = null,
   mapFullscreen = false,
   map,
+  onReplayTour,
 }: MobileLayoutProps): React.JSX.Element {
   const { t } = useTranslation();
   const { user, logout, isGuest } = useAuth();
@@ -225,7 +229,7 @@ export function MobileLayout({
         <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
           <MapIcon className="h-3.5 w-3.5" />
         </span>
-        <div ref={tripMenuRef} className="relative min-w-0 flex-1">
+        <div ref={tripMenuRef} data-tour="trip-selector" className="relative min-w-0 flex-1">
           <button
             type="button"
             onClick={() => {
@@ -365,6 +369,7 @@ export function MobileLayout({
         {activeTrip ? (
           <button
             type="button"
+            data-tour="share-trip"
             onClick={handlers.onShareTrip}
             title={activeTrip.shareToken ? t('share.activeAria') : t('share.menuItem')}
             aria-label={activeTrip.shareToken ? t('share.activeAria') : t('share.button')}
@@ -377,6 +382,17 @@ export function MobileLayout({
                 aria-hidden="true"
               />
             ) : null}
+          </button>
+        ) : null}
+        {onReplayTour ? (
+          <button
+            type="button"
+            onClick={onReplayTour}
+            aria-label={t('tour.replayAria')}
+            title={t('tour.replayTitle')}
+            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-brand-700"
+          >
+            <HelpCircle className="h-4 w-4" />
           </button>
         ) : null}
         <LanguageSwitcher />
@@ -605,7 +621,7 @@ export function MobileLayout({
           ) : null}
         </div>
       <div className={activeTab === 'list' ? 'min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar' : 'hidden'}>
-          <div className="mb-2 rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
+          <div data-tour="starting-point" className="mb-2 rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
             <button
               type="button"
               onClick={() => {
@@ -670,6 +686,7 @@ export function MobileLayout({
 
           <button
             type="button"
+            data-tour="clustering"
             onClick={() => {
               onSheetOpenChange(false);
               onClusterDrawerOpenChange(true);
@@ -697,7 +714,7 @@ export function MobileLayout({
             </span>
           </button>
 
-          <div className="mb-2">
+          <div data-tour="omnibox" className="mb-2">
             <Omnibox
               client={planner.client}
               base={planner.base}
@@ -867,20 +884,21 @@ export function MobileLayout({
                   </div>
                   <div className="space-y-1.5">
                     {clusters.map((cluster, index) => (
-                      <ClusterCard
-                        key={cluster.key}
-                        planner={planner}
-                        cluster={cluster}
-                        variant="mobile"
-                        defaultOpen={index === 0}
-                        highlightedClusterKey={highlightedClusterKey}
-                        recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
-                        recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
-                        onEditSpot={handlers.onEditSpot}
-                        onOpenMaps={handlers.onOpenMaps}
-                        onFocusCluster={handlers.onFocusCluster}
-                        onFocusSpot={handlers.onFocusSpot}
-                      />
+                      <div key={cluster.key} data-tour={index === 0 ? 'cluster-list' : undefined}>
+                        <ClusterCard
+                          planner={planner}
+                          cluster={cluster}
+                          variant="mobile"
+                          defaultOpen={index === 0}
+                          highlightedClusterKey={highlightedClusterKey}
+                          recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
+                          recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
+                          onEditSpot={handlers.onEditSpot}
+                          onOpenMaps={handlers.onOpenMaps}
+                          onFocusCluster={handlers.onFocusCluster}
+                          onFocusSpot={handlers.onFocusSpot}
+                        />
+                      </div>
                     ))}
                   </div>
                 </>

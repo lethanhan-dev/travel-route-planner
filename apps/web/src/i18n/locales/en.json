@@ -832,5 +832,41 @@
     "zoomInAria": "Zoom in",
     "zoomOutAria": "Zoom out",
     "fitAllAria": "Fit all stops"
+  },
+  "tour": {
+    "stepBadge": "Step {{current}} / {{total}}",
+    "back": "Back",
+    "next": "Next →",
+    "done": "Done",
+    "skip": "Skip",
+    "replayAria": "Replay tour",
+    "replayTitle": "Replay guide",
+    "dialogAria": "Quick product tour",
+    "steps": {
+      "tripSelector": {
+        "title": "Pick or create a trip",
+        "description": "Switch between trips, start a new itinerary, or load a sample trip to explore right away."
+      },
+      "startingPoint": {
+        "title": "Set your starting point",
+        "description": "Choose your hotel or current location so the app can calculate distances and draw accurate routes."
+      },
+      "omnibox": {
+        "title": "Search, paste a link, or drop a pin",
+        "description": "Type a restaurant or attraction, paste a Google Maps link or coordinates, or tap directly on the map to add a spot quickly."
+      },
+      "clusterItinerary": {
+        "title": "Group spots, plan days & open Maps",
+        "description": "The app groups nearby spots automatically. Here you can assign Day 1..N, drag to reorder, filter Open now, and open Google Maps in one tap."
+      },
+      "explore": {
+        "title": "Explore places nearby",
+        "description": "Turn on Explore to find restaurants, cafes, and attractions around the area of the map you are viewing."
+      },
+      "shareTrip": {
+        "title": "Share your itinerary",
+        "description": "Create a public link or QR code to send the itinerary to your travel buddies so they can view it and save a copy."
+      }
+    }
   }
 }

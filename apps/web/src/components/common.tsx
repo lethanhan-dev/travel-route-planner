@@ -19,6 +19,8 @@ export interface ModalProps {
   bodyMaxHeightClass?: string;
   /** Keeps the dialog mounted (but hidden) so unsaved inputs are preserved. */
   minimized?: boolean;
+  /** Whether clicking the outside backdrop dismisses the dialog. Defaults to `true`. */
+  closeOnBackdropClick?: boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function Modal({
   widthClass = 'max-w-md',
   bodyMaxHeightClass = 'max-h-[65vh]',
   minimized = false,
+  closeOnBackdropClick = true,
 }: ModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   useEffect(() => {
@@ -58,12 +61,16 @@ export function Modal({
   }
   return (
     <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6">
-      <button
-        type="button"
-        aria-label={t('common.close')}
-        className="absolute inset-0 h-full w-full cursor-default"
-        onClick={onClose}
-      />
+      {closeOnBackdropClick ? (
+        <button
+          type="button"
+          aria-label={t('common.close')}
+          className="absolute inset-0 h-full w-full cursor-default"
+          onClick={onClose}
+        />
+      ) : (
+        <div className="absolute inset-0 h-full w-full" aria-hidden="true" />
+      )}
       <div
         role="dialog"
         aria-modal="true"

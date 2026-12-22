@@ -832,5 +832,41 @@
     "zoomInAria": "Phóng to",
     "zoomOutAria": "Thu nhỏ",
     "fitAllAria": "Xem toàn bộ bản đồ"
+  },
+  "tour": {
+    "stepBadge": "Bước {{current}} / {{total}}",
+    "back": "Quay lại",
+    "next": "Tiếp →",
+    "done": "Hoàn tất",
+    "skip": "Bỏ qua",
+    "replayAria": "Xem lại hướng dẫn",
+    "replayTitle": "Xem lại hướng dẫn",
+    "dialogAria": "Hướng dẫn nhanh cách sử dụng",
+    "steps": {
+      "tripSelector": {
+        "title": "Chọn hoặc tạo chuyến đi",
+        "description": "Chuyển đổi giữa các chuyến đi, tạo lịch trình mới hoặc nạp nhanh chuyến mẫu để trải nghiệm ngay."
+      },
+      "startingPoint": {
+        "title": "Đặt điểm xuất phát",
+        "description": "Chọn khách sạn hoặc vị trí hiện tại để app tính khoảng cách và vẽ đường đi chính xác nhất."
+      },
+      "omnibox": {
+        "title": "Tìm, dán link hoặc chấm bản đồ",
+        "description": "Gõ tên quán ăn, điểm du lịch, dán link Google Maps, toạ độ hoặc chọn chấm trực tiếp trên bản đồ để thêm nhanh."
+      },
+      "clusterItinerary": {
+        "title": "Nhóm điểm, xếp ngày & mở Maps",
+        "description": "App tự chia nhóm các điểm gần nhau. Tại đây bạn có thể xếp Ngày 1..N, kéo thả đổi thứ tự, lọc Đang mở cửa và bấm 1 chạm Mở Google Maps."
+      },
+      "explore": {
+        "title": "Khám phá quán quanh đây",
+        "description": "Bật Khám phá để tìm quán ăn, cà phê và điểm tham quan ngay quanh vùng bản đồ bạn đang xem."
+      },
+      "shareTrip": {
+        "title": "Chia sẻ lịch trình",
+        "description": "Tạo link công khai hoặc mã QR để gửi lịch trình cho bạn đồng hành xem và lưu bản sao."
+      }
+    }
   }
 }

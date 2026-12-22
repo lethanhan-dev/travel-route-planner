@@ -24,11 +24,18 @@ import { CreateTripModal } from './components/CreateTripModal';
 import { EditTripModal } from './components/EditTripModal';
 import { ToastBanner, Spinner } from './components/common';
 import { WelcomeChoiceModal } from './components/WelcomeChoiceModal';
+import { SpotlightTour } from './components/SpotlightTour';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
 import { describeApiError } from './lib/api';
 import { requestCurrentLocation, type UserLocation } from './lib/geolocation';
 import { GUEST_MAX_TRIPS, countDirtyGuestTrips } from './lib/guestStore';
+import {
+  TOUR_STEPS,
+  hasCompletedTour,
+  markTourCompleted,
+  type TourStep,
+} from './lib/onboardingTour';
 import { PENDING_CLONE_STORAGE_KEY, consumePendingCloneToken, readOneShotQueryParam } from './lib/routes';
 
 const DESKTOP_QUERY = '(min-width: 768px)';
@@ -114,6 +121,7 @@ export function PlannerApp(): React.JSX.Element {
   const [sampleTripsOpen, setSampleTripsOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [welcomeChoiceOpen, setWelcomeChoiceOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [pendingOAuthCloneRunning, setPendingOAuthCloneRunning] = useState(false);
   const [authModal, setAuthModal] = useState<{
     open: boolean;
@@ -132,6 +140,7 @@ export function PlannerApp(): React.JSX.Element {
   const pendingClonedHandledRef = useRef(false);
   const pendingOAuthCloneHandledRef = useRef(false);
   const welcomeCheckedForStatusRef = useRef<string | null>(null);
+  const tourAutoCheckedRef = useRef(false);
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
 
@@ -150,6 +159,17 @@ export function PlannerApp(): React.JSX.Element {
   );
 
   const planner = useTripPlanner({ onGuestLimitReached: () => openAuthModal('register', 'limit') });
+
+  const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
+  const anyModalOpen =
+    welcomeChoiceOpen ||
+    createTripOpen ||
+    sampleTripsOpen ||
+    shareModalOpen ||
+    authModal.open ||
+    modal.open ||
+    editingTrip !== null ||
+    mapPickSession !== null;
 
   useEffect(() => {
     if (pendingAuthRef.current === undefined) {
@@ -307,6 +327,40 @@ export function PlannerApp(): React.JSX.Element {
   ]);
 
   useEffect(() => {
+    if (status !== 'guest' && status !== 'authenticated') {
+      return;
+    }
+    if (!planner.loaded || planner.loading || pendingOAuthCloneRunning) {
+      return;
+    }
+    if (tourAutoCheckedRef.current) {
+      return;
+    }
+    if (hasCompletedTour()) {
+      tourAutoCheckedRef.current = true;
+      return;
+    }
+    if (planner.trips.length === 0 || anyModalOpen) {
+      return;
+    }
+    tourAutoCheckedRef.current = true;
+    setTourOpen(true);
+  }, [
+    status,
+    planner.loaded,
+    planner.loading,
+    planner.trips.length,
+    pendingOAuthCloneRunning,
+    anyModalOpen,
+  ]);
+
+  useEffect(() => {
+    if (tourOpen && anyModalOpen) {
+      setTourOpen(false);
+    }
+  }, [tourOpen, anyModalOpen]);
+
+  useEffect(() => {
     if (isGuest && oauthModalError) {
       openAuthModal('login', 'default');
     }
@@ -456,6 +510,40 @@ export function PlannerApp(): React.JSX.Element {
     [userLocation],
   );
 
+  const handlePrepareTourStep = useCallback(
+    (step: TourStep) => {
+      if (isDesktop) {
+        setSidebarCollapsed(false);
+        return;
+      }
+      setMobileMapFullscreen(false);
+      if (step.mobileTab) {
+        setMobileTab(step.mobileTab);
+      }
+      if (step.mobileTab === 'map') {
+        setMobileClusterOpen(false);
+        setMobileSheetOpen(false);
+      }
+    },
+    [isDesktop],
+  );
+
+  const handleCompleteTour = useCallback(() => {
+    markTourCompleted();
+    setTourOpen(false);
+  }, []);
+
+  const handleSkipTour = useCallback(() => {
+    markTourCompleted();
+    setTourOpen(false);
+  }, []);
+
+  const handleReplayTour = useCallback(() => {
+    setSidebarCollapsed(false);
+    setMobileMapFullscreen(false);
+    setTourOpen(true);
+  }, []);
+
   const handlers = useMemo<PlannerHandlers>(
     () => ({
       onEditSpot: (spot) =>
@@ -561,8 +649,6 @@ export function PlannerApp(): React.JSX.Element {
     }
   }, [planner.visibleSpots, selectedSpotId]);
 
-  const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
-
   const recommendedCity =
     recommendedTemplate?.isLocal
       ? i18n.language === 'en'
@@ -642,6 +728,7 @@ export function PlannerApp(): React.JSX.Element {
               handlers={handlers}
               highlightedClusterKey={highlightedClusterKey}
               recommendedCity={recommendedCity}
+              onReplayTour={handleReplayTour}
             />
           </div>
           <main className="relative min-w-0 flex-1">
@@ -680,6 +767,7 @@ export function PlannerApp(): React.JSX.Element {
           recommendedCity={recommendedCity}
           mapFullscreen={mobileMapFullscreen}
           map={map}
+          onReplayTour={handleReplayTour}
         />
       )}
 
@@ -814,6 +902,14 @@ export function PlannerApp(): React.JSX.Element {
         onClose={() =>
           setAuthModal((current) => ({ ...current, open: false, initialForgot: false }))
         }
+      />
+
+      <SpotlightTour
+        open={tourOpen}
+        steps={TOUR_STEPS}
+        onPrepareStep={handlePrepareTourStep}
+        onComplete={handleCompleteTour}
+        onSkip={handleSkipTour}
       />
     </div>
   );
