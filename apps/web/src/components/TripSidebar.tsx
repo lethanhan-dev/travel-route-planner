@@ -567,50 +567,50 @@ export function TripSidebar({
       </div>
 
       {/* --------------------------------------------------------- clusters */}
+      <div className="shrink-0 space-y-1.5 border-b border-slate-100 bg-white px-3 pt-2.5 pb-2">
+        <div className="flex items-center gap-1.5">
+          <div className="min-w-0 flex-1">
+            <Segmented<'clusters' | 'all'>
+              ariaLabel={t('spotsList.viewModeAria')}
+              size="sm"
+              value={listView}
+              onChange={setListView}
+              options={[
+                { value: 'clusters', label: t('spotsList.byClusterTab', { count: clusters.length }) },
+                { value: 'all', label: t('spotsList.allSpotsTab', { count: planner.visibleSpots.length }) },
+              ]}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setClustersExpanded((current) => !current)}
+            aria-label={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
+            title={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            {clustersExpanded ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+        {listView === 'clusters' ? (
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <p className="text-xs font-semibold text-slate-700">
+              {t('sidebar.clustersHeading')}
+            </p>
+            <p className="text-xs font-medium tabular-nums text-slate-500">
+              {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
+            </p>
+          </div>
+        ) : null}
+      </div>
       <div
-        className={`thin-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-2.5 ${
+        className={`thin-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-2 ${
           clustersExpanded ? 'min-h-[220px]' : ''
         }`}
       >
-        <div className="mb-1.5 space-y-1.5">
-          <div className="flex items-center gap-1.5">
-            <div className="min-w-0 flex-1">
-              <Segmented<'clusters' | 'all'>
-                ariaLabel={t('spotsList.viewModeAria')}
-                size="sm"
-                value={listView}
-                onChange={setListView}
-                options={[
-                  { value: 'clusters', label: t('spotsList.byClusterTab', { count: clusters.length }) },
-                  { value: 'all', label: t('spotsList.allSpotsTab', { count: planner.visibleSpots.length }) },
-                ]}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => setClustersExpanded((current) => !current)}
-              aria-label={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
-              title={clustersExpanded ? t('sidebar.collapseClusters') : t('sidebar.expandClusters')}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-            >
-              {clustersExpanded ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
-          {listView === 'clusters' ? (
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <p className="text-xs font-semibold text-slate-700">
-                {t('sidebar.clustersHeading')}
-              </p>
-              <p className="text-xs font-medium tabular-nums text-slate-500">
-                {t('format.clusterCount', { count: clusters.length })} · {formatKm(totalKm)}
-              </p>
-            </div>
-          ) : null}
-        </div>
         <DayFilterBar
           tripDays={planner.tripDays}
           startDate={activeTrip?.startDate}

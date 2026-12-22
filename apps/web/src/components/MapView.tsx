@@ -223,6 +223,91 @@ function buildDraftPickIcon(): L.DivIcon {
 
 /* ------------------------------------------------------------ map plumbing */
 
+/**
+ * A Leaflet map inside a `display: none` container reports a `0 × 0` size;
+ * fitting/flying on it computes zoom 0 or `NaN` coordinates and crashes.
+ */
+function isMapReady(map: L.Map): boolean {
+  const size = map.getSize();
+  return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
+}
+
+/**
+ * Safely focuses a cluster bounds. Returns `false` when the map is hidden so
+ * the caller can defer the action until a `resize` event reports a real size.
+ */
+function flyToClusterBounds(
+  map: L.Map,
+  bounds: L.LatLngBounds,
+  mobileBottomInset: boolean,
+  mobileSheetOpen: boolean,
+): boolean {
+  if (!isMapReady(map)) {
+    return false;
+  }
+  if (!bounds.isValid()) {
+    return true;
+  }
+  map.stop();
+  map.closePopup();
+  if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+    map.flyTo(bounds.getCenter(), Math.max(map.getZoom(), 15), { duration: 0.45 });
+    return true;
+  }
+  const size = map.getSize();
+  const padding = computeClusterFocusPadding(
+    size.y,
+    mobileBottomInset,
+    mobileSheetOpen,
+  );
+  const innerW = size.x - padding.paddingTopLeft[0] - padding.paddingBottomRight[0];
+  const innerH = size.y - padding.paddingTopLeft[1] - padding.paddingBottomRight[1];
+  if (innerW <= 16 || innerH <= 16) {
+    map.setView(bounds.getCenter(), 14, { animate: false });
+    return true;
+  }
+  map.flyToBounds(bounds, {
+    paddingTopLeft: padding.paddingTopLeft,
+    paddingBottomRight: padding.paddingBottomRight,
+    maxZoom: 15,
+    duration: 0.45,
+  });
+  return true;
+}
+
+/**
+ * Flies to a spot and opens its marker popup once movement settles.
+ * Returns a cleanup callback for listeners/timers created by the call.
+ */
+function flyToSpotTarget(
+  map: L.Map,
+  lat: number,
+  lng: number,
+  zoom: number,
+  spotId: string | null,
+  getMarker: (spotId: string) => L.Marker | null,
+): () => void {
+  map.stop();
+  map.flyTo([lat, lng], Math.max(map.getZoom(), zoom), { duration: 0.45 });
+  if (!spotId) {
+    return () => {};
+  }
+  let opened = false;
+  const openMarkerPopup = (): void => {
+    if (opened) {
+      return;
+    }
+    opened = true;
+    getMarker(spotId)?.openPopup();
+  };
+  map.once('moveend', openMarkerPopup);
+  const fallbackTimer = window.setTimeout(openMarkerPopup, 520);
+  return () => {
+    map.off('moveend', openMarkerPopup);
+    window.clearTimeout(fallbackTimer);
+  };
+}
+
 /** Clicking empty canvas clears the focused/highlighted cluster. */
 function MapCanvasClickHandler({
   pickMode,
@@ -380,6 +465,22 @@ function MapViewport({
   const pauseAutoFitRef = useRef(pauseAutoFit);
   pauseAutoFitRef.current = pauseAutoFit;
 
+  const pendingFitRef = useRef(false);
+  const pendingFocusSpotRef = useRef(false);
+  const pendingFocusClusterRef = useRef(false);
+  const focusSpotTargetRef = useRef({
+    lat: focusSpotLat,
+    lng: focusSpotLng,
+    zoom: focusSpotZoom,
+    focusedSpotId,
+  });
+  focusSpotTargetRef.current = {
+    lat: focusSpotLat,
+    lng: focusSpotLng,
+    zoom: focusSpotZoom,
+    focusedSpotId,
+  };
+
   useEffect(() => {
     const sameTrip = lastTripIdRef.current === tripId;
     lastTripIdRef.current = tripId;
@@ -390,6 +491,12 @@ function MapViewport({
     if (pauseAutoFitRef.current && sameTrip) {
       return;
     }
+    map.invalidateSize({ animate: false });
+    if (!isMapReady(map)) {
+      pendingFitRef.current = true;
+      return;
+    }
+    pendingFitRef.current = false;
     const current = pointsRef.current;
     const first = current[0];
     if (!first) {
@@ -407,27 +514,23 @@ function MapViewport({
     if (focusSpotLat === null || focusSpotLng === null) {
       return;
     }
-    map.stop();
-    map.flyTo([focusSpotLat, focusSpotLng], Math.max(map.getZoom(), focusSpotZoom), {
-      duration: 0.45,
-    });
-    if (!focusedSpotId) {
+    if (!Number.isFinite(focusSpotLat) || !Number.isFinite(focusSpotLng)) {
       return;
     }
-    let opened = false;
-    const openMarkerPopup = (): void => {
-      if (opened) {
-        return;
-      }
-      opened = true;
-      getMarkerRef.current(focusedSpotId)?.openPopup();
-    };
-    map.once('moveend', openMarkerPopup);
-    const fallbackTimer = window.setTimeout(openMarkerPopup, 520);
-    return () => {
-      map.off('moveend', openMarkerPopup);
-      window.clearTimeout(fallbackTimer);
-    };
+    map.invalidateSize({ animate: false });
+    if (!isMapReady(map)) {
+      pendingFocusSpotRef.current = true;
+      return;
+    }
+    pendingFocusSpotRef.current = false;
+    return flyToSpotTarget(
+      map,
+      focusSpotLat,
+      focusSpotLng,
+      focusSpotZoom,
+      focusedSpotId,
+      getMarkerRef.current,
+    );
     // `focusSpotSeq` lets a repeated request for the same target re-run the fly.
   }, [focusSpotLat, focusSpotLng, focusSpotSeq, focusSpotZoom, focusedSpotId, map]);
 
@@ -443,21 +546,85 @@ function MapViewport({
     if (!bounds.isValid()) {
       return;
     }
-    const padding = computeClusterFocusPadding(
-      map.getSize().y,
+    map.invalidateSize({ animate: false });
+    if (!isMapReady(map)) {
+      pendingFocusClusterRef.current = true;
+      return;
+    }
+    pendingFocusClusterRef.current = false;
+    flyToClusterBounds(
+      map,
+      bounds,
       mobileBottomInsetRef.current,
       mobileSheetOpenRef.current,
     );
-    map.stop();
-    map.closePopup();
-    map.flyToBounds(bounds, {
-      paddingTopLeft: padding.paddingTopLeft,
-      paddingBottomRight: padding.paddingBottomRight,
-      maxZoom: 15,
-      duration: 0.45,
-    });
     // `focusClusterSeq` lets a repeated request for the same cluster re-run the fly.
   }, [focusClusterKey, focusClusterSeq, map]);
+
+  useEffect(() => {
+    const handleResize = (): void => {
+      if (!isMapReady(map)) {
+        return;
+      }
+      if (pendingFocusSpotRef.current) {
+        pendingFocusSpotRef.current = false;
+        pendingFitRef.current = false;
+        pendingFocusClusterRef.current = false;
+        const target = focusSpotTargetRef.current;
+        if (
+          target.lat !== null &&
+          target.lng !== null &&
+          Number.isFinite(target.lat) &&
+          Number.isFinite(target.lng)
+        ) {
+          flyToSpotTarget(
+            map,
+            target.lat,
+            target.lng,
+            target.zoom,
+            target.focusedSpotId,
+            getMarkerRef.current,
+          );
+        }
+        return;
+      }
+      if (pendingFocusClusterRef.current) {
+        pendingFocusClusterRef.current = false;
+        pendingFitRef.current = false;
+        const clusterPts = focusClusterPointsRef.current;
+        if (clusterPts.length > 0) {
+          const bounds = L.latLngBounds(clusterPts);
+          if (bounds.isValid()) {
+            flyToClusterBounds(
+              map,
+              bounds,
+              mobileBottomInsetRef.current,
+              mobileSheetOpenRef.current,
+            );
+          }
+        }
+        return;
+      }
+      if (pendingFitRef.current) {
+        pendingFitRef.current = false;
+        const current = pointsRef.current;
+        const first = current[0];
+        if (!first) {
+          map.setView(DEFAULT_CENTER, DEFAULT_ZOOM, { animate: false });
+          return;
+        }
+        if (current.length === 1) {
+          map.setView(first, 14, { animate: false });
+          return;
+        }
+        map.fitBounds(L.latLngBounds(current).pad(0.18), { animate: false });
+      }
+    };
+    map.on('resize', handleResize);
+    return () => {
+      map.off('resize', handleResize);
+    };
+  }, [map]);
 
   return null;
 }
@@ -574,6 +741,7 @@ export function MapView({
   const [showBase, setShowBase] = useState(true);
   const markerRefs = useRef(new Map<string, L.Marker | null>());
   const mapRef = useRef<L.Map | null>(null);
+  const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
 
   /* ------------------------------------------------- gps recenter & go-to-base */
   const [internalUserLocation, setInternalUserLocation] = useState<UserLocation | null>(null);
@@ -1115,11 +1283,14 @@ export function MapView({
   const fitAll = useCallback(() => {
     const map = mapRef.current;
     map?.closePopup();
-    if (map && fitPoints.length > 0) {
-      if (fitPoints.length === 1) {
-        map.flyTo(fitPoints[0] as L.LatLngTuple, 14, { duration: 0.45 });
-      } else {
-        map.flyToBounds(L.latLngBounds(fitPoints).pad(0.18), { duration: 0.45 });
+    if (map) {
+      map.invalidateSize({ animate: false });
+      if (isMapReady(map) && fitPoints.length > 0) {
+        if (fitPoints.length === 1) {
+          map.flyTo(fitPoints[0] as L.LatLngTuple, 14, { duration: 0.45 });
+        } else {
+          map.flyToBounds(L.latLngBounds(fitPoints).pad(0.18), { duration: 0.45 });
+        }
       }
     }
     onSelectCluster?.(null);
@@ -1159,6 +1330,7 @@ export function MapView({
 
   const prevDayFilterRef = useRef(dayFilter);
   const prevVisibleSpotSigRef = useRef(visibleSpotSignature);
+  const pendingDayFitRef = useRef<L.LatLngTuple[] | null>(null);
   useEffect(() => {
     if (prevDayFilterRef.current === dayFilter) {
       prevVisibleSpotSigRef.current = visibleSpotSignature;
@@ -1174,6 +1346,13 @@ export function MapView({
     if (!map || dayFitPoints.length === 0) {
       return;
     }
+    map.invalidateSize({ animate: false });
+    if (!isMapReady(map)) {
+      pendingDayFitRef.current = dayFitPoints;
+      onClearFocusCluster?.();
+      return;
+    }
+    pendingDayFitRef.current = null;
     map.stop();
     map.closePopup();
     if (dayFitPoints.length === 1) {
@@ -1183,6 +1362,30 @@ export function MapView({
     }
     onClearFocusCluster?.();
   }, [dayFilter, visibleSpotSignature, dayFitPoints, onClearFocusCluster]);
+
+  useEffect(() => {
+    if (!mapInstance) {
+      return;
+    }
+    const handleResize = (): void => {
+      const pending = pendingDayFitRef.current;
+      if (pending === null || !isMapReady(mapInstance)) {
+        return;
+      }
+      pendingDayFitRef.current = null;
+      mapInstance.stop();
+      mapInstance.closePopup();
+      if (pending.length === 1) {
+        mapInstance.setView(pending[0] as L.LatLngTuple, 14, { animate: false });
+      } else if (pending.length > 1) {
+        mapInstance.fitBounds(L.latLngBounds(pending).pad(0.18), { animate: false });
+      }
+    };
+    mapInstance.on('resize', handleResize);
+    return () => {
+      mapInstance.off('resize', handleResize);
+    };
+  }, [mapInstance]);
 
   const dayLabel =
     dayFilter === 'all'
@@ -1234,6 +1437,7 @@ export function MapView({
         <MapHandle
           onReady={(instance) => {
             mapRef.current = instance;
+            setMapInstance(instance);
           }}
         />
         <MapCanvasClickHandler
