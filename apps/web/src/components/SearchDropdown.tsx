@@ -4,7 +4,7 @@ import { ClipboardPaste, ExternalLink, MapPin, SearchX } from 'lucide-react';
 import { haversineKm, type GeoPoint, type GeoSearchResult } from '@travel-planner/shared';
 import { formatKm } from '../lib/format';
 
-const MIN_QUERY_LENGTH = 2;
+const MIN_QUERY_LENGTH = 3;
 
 export interface SearchDropdownProps {
   results: readonly GeoSearchResult[];
@@ -89,7 +89,7 @@ export function SearchDropdown({
                   <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                     {result.region}
                   </span>
-                ) : base ? (
+                ) : base && !result.pendingDetails ? (
                   <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                     {formatKm(haversineKm(base, result))}
                   </span>

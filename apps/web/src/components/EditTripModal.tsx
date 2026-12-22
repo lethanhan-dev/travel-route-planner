@@ -151,10 +151,15 @@ export function EditTripModal({
   }, [t]);
 
   const pickBase = (result: GeoSearchResult): void => {
-    setBasePoint({ lat: result.lat, lng: result.lng });
-    setBaseName(result.name);
-    setBaseQuery('');
-    baseLookup.clearResults();
+    void baseLookup.resolveResult(result).then((resolved) => {
+      if (!resolved) {
+        return;
+      }
+      setBasePoint({ lat: resolved.lat, lng: resolved.lng });
+      setBaseName(resolved.name);
+      setBaseQuery('');
+      baseLookup.clearResults();
+    });
   };
 
   const clearBase = (): void => {

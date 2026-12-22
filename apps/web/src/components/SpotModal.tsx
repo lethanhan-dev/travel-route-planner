@@ -23,6 +23,7 @@ import { describeApiError } from '../lib/api';
 import { findDuplicateSpot } from '../lib/batchSpots';
 import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
+import { createPlacesSessionToken, resolveSearchResult } from '../lib/placesSession';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
@@ -65,7 +66,7 @@ export interface SpotModalProps {
   onFocusExistingSpot?: (spotId: string) => void;
 }
 
-const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_DEBOUNCE_MS = 450;
 
 interface FormState {
   name: string;
@@ -165,6 +166,7 @@ export function SpotModal({
   const [showManual, setShowManual] = useState(false);
   const [locating, setLocating] = useState(false);
   const lastPickSeqRef = useRef(0);
+  const sessionTokenRef = useRef<string>(createPlacesSessionToken());
 
   const pickedFromMap = mode === 'create' && initialPoint !== null;
 
@@ -293,6 +295,12 @@ export function SpotModal({
     }
 
     if (direct.kind === 'unsupported' && !/^https?:\/\//i.test(trimmed)) {
+      if (trimmed.length < 3) {
+        setResults([]);
+        setSearching(false);
+        setSettledQuery('');
+        return undefined;
+      }
       const controller = new AbortController();
       setSearching(true);
       setSettledQuery('');
@@ -304,6 +312,7 @@ export function SpotModal({
               lat: base?.lat,
               lng: base?.lng,
               limit: 6,
+              sessionToken: sessionTokenRef.current,
             },
             controller.signal,
           )
@@ -373,28 +382,51 @@ export function SpotModal({
   const nameLocked = mode !== 'base' && !form.isCustomName;
 
   const applyResult = (result: LookupResult): void => {
-    const isRawCoordName = parseMapLink(result.name).kind === 'coordinates';
-    const resultIsCustom = result.isCustomName === true || isRawCoordName;
-    setForm((current) => ({
-      ...current,
-      // Adopt the searched name unless the user only picked raw pasted
-      // coordinates / a coordinate-only shortlink and had already typed a name.
-      name:
-        !isRawCoordName || mode === 'base' || current.name.trim().length === 0
-          ? result.name
-          : current.name,
-      lat: String(result.lat),
-      lng: String(result.lng),
-      openingHours: !isRawCoordName
-        ? (result.openingHours?.trim() || '')
-        : current.openingHours,
-      isCustomName: mode === 'base' ? true : resultIsCustom,
-    }));
-    if (mode !== 'base' && !resultIsCustom) {
-      setShowManual(false);
+    const activeToken = sessionTokenRef.current;
+    sessionTokenRef.current = createPlacesSessionToken();
+
+    const commit = (resolved: LookupResult): void => {
+      const isRawCoordName = parseMapLink(resolved.name).kind === 'coordinates';
+      const resultIsCustom = resolved.isCustomName === true || isRawCoordName;
+      setForm((current) => ({
+        ...current,
+        // Adopt the searched name unless the user only picked raw pasted
+        // coordinates / a coordinate-only shortlink and had already typed a name.
+        name:
+          !isRawCoordName || mode === 'base' || current.name.trim().length === 0
+            ? resolved.name
+            : current.name,
+        lat: String(resolved.lat),
+        lng: String(resolved.lng),
+        openingHours: !isRawCoordName
+          ? (resolved.openingHours?.trim() || '')
+          : current.openingHours,
+        isCustomName: mode === 'base' ? true : resultIsCustom,
+      }));
+      if (mode !== 'base' && !resultIsCustom) {
+        setShowManual(false);
+      }
+      setResults([]);
+      setQuery('');
+    };
+
+    if (!result.pendingDetails || !result.placeId) {
+      commit(result);
+      return;
     }
-    setResults([]);
-    setQuery('');
+
+    setResolving(true);
+    setError(null);
+    void resolveSearchResult(client, result, activeToken)
+      .then((resolved) => {
+        commit(resolved);
+      })
+      .catch((caught: unknown) => {
+        setError(describeApiError(caught));
+      })
+      .finally(() => {
+        setResolving(false);
+      });
   };
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {

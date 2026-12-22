@@ -86,6 +86,7 @@ function makeRemoteClient(): ApiClient {
     updateClusterSchedule: vi.fn(),
     resolveLink: vi.fn(),
     searchGeo: vi.fn(),
+    getPlaceDetails: vi.fn(),
     route: vi.fn(),
     listPois: vi.fn(),
   };

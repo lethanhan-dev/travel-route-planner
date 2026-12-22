@@ -786,6 +786,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
     resendVerification: remoteClient.resendVerification,
     resolveLink: remoteClient.resolveLink,
     searchGeo: remoteClient.searchGeo,
+    getPlaceDetails: remoteClient.getPlaceDetails,
     route: remoteClient.route,
     listPois: remoteClient.listPois,
     getSharedTrip: remoteClient.getSharedTrip,
