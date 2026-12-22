@@ -233,7 +233,18 @@ export interface GeoSearchResult {
   /** Concise city/province label such as `"TP.HCM"`, `"Hà Nội"`, `"Lâm Đồng"`. */
   region?: string | null;
   openingHours?: string | null;
-  source: 'goong' | 'photon' | 'nominatim';
+  /** Provider-specific place identifier (VietMap `ref_id` or another provider place ID) used to fetch Place Details. */
+  placeId?: string | null;
+  /** True when coordinates are placeholders until Place Details is resolved. */
+  pendingDetails?: boolean;
+  source: 'vietmap' | 'goong' | 'photon' | 'nominatim';
+}
+
+export interface PlaceDetailsResult {
+  placeId: string;
+  lat: number;
+  lng: number;
+  formattedAddress: string;
 }
 
 export const POI_MAX_BBOX_SPAN_DEG = 0.15;

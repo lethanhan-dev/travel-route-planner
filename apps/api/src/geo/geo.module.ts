@@ -7,6 +7,7 @@ import { HttpClient } from './http-client.js';
 import { LinkResolverService } from './link-resolver.service.js';
 import { PoiService } from './poi.service.js';
 import { RoutingService } from './routing.service.js';
+import { VietmapPlacesService } from './vietmap-places.service.js';
 
 @Module({
   imports: [AuthModule],
@@ -15,10 +16,18 @@ import { RoutingService } from './routing.service.js';
     HttpClient,
     LinkResolverService,
     GeocodingService,
+    VietmapPlacesService,
     RoutingService,
     PoiService,
     GeoRateLimitGuard,
   ],
-  exports: [LinkResolverService, GeocodingService, RoutingService, PoiService, GeoRateLimitGuard],
+  exports: [
+    LinkResolverService,
+    GeocodingService,
+    VietmapPlacesService,
+    RoutingService,
+    PoiService,
+    GeoRateLimitGuard,
+  ],
 })
 export class GeoModule {}

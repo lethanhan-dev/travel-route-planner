@@ -14,6 +14,7 @@ import {
 } from '@travel-planner/shared';
 import { HttpClient } from './http-client.js';
 import { TtlCache } from './ttl-cache.js';
+import { VietmapPlacesService } from './vietmap-places.service.js';
 
 const PHOTON_URL = 'https://photon.komoot.io/api';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
@@ -116,11 +117,12 @@ export class GeocodingService {
   constructor(
     private readonly http: HttpClient,
     @Optional() private readonly config?: ConfigService,
+    @Optional() private readonly vietmapPlaces?: VietmapPlacesService,
   ) {}
 
   async search(
     query: string,
-    options: { lat?: number; lng?: number; limit?: number } = {},
+    options: { lat?: number; lng?: number; limit?: number; sessionToken?: string } = {},
   ): Promise<GeoSearchResult[]> {
     const text = query.trim();
     if (text.length < 2) {
@@ -135,6 +137,18 @@ export class GeocodingService {
     const cached = this.cache.get(cacheKey);
     if (cached) {
       return cached;
+    }
+
+    if (this.vietmapPlaces?.isConfigured()) {
+      const vietmap = await this.vietmapPlaces.autocomplete(text, {
+        lat: bias?.lat,
+        lng: bias?.lng,
+        limit,
+      });
+      if (vietmap.length > 0) {
+        this.cache.set(cacheKey, vietmap);
+        return vietmap;
+      }
     }
 
     const goongKey = this.config?.get<string>('GOONG_API_KEY')?.trim() || '';

@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { Loader2, Plus, Search, X } from 'lucide-react';
 import { parseMapLink, type GeoPoint, type GeoSearchResult } from '@travel-planner/shared';
 import { describeApiError, type ApiClient } from '../lib/api';
+import { createPlacesSessionToken, resolveSearchResult } from '../lib/placesSession';
 import { SearchDropdown } from './SearchDropdown';
 
-const SEARCH_DEBOUNCE_MS = 350;
-const MIN_QUERY_LENGTH = 2;
+const SEARCH_DEBOUNCE_MS = 450;
+const MIN_QUERY_LENGTH = 3;
 
 export interface OmniboxPick {
   name: string;
@@ -50,6 +51,7 @@ export function Omnibox({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const sessionTokenRef = useRef<string>(createPlacesSessionToken());
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent): void => {
@@ -72,7 +74,7 @@ export function Omnibox({
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < MIN_QUERY_LENGTH) {
+    if (trimmed.length < 2) {
       setResults([]);
       setSearching(false);
       setResolving(false);
@@ -143,12 +145,26 @@ export function Omnibox({
       return;
     }
 
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      setResults([]);
+      setSearching(false);
+      setResolving(false);
+      setSettledQuery('');
+      return;
+    }
+
     let cancelled = false;
     setSearching(true);
     setSettledQuery('');
     const timer = window.setTimeout(() => {
       client
-        .searchGeo({ q: trimmed, lat: base?.lat, lng: base?.lng, limit: 6 })
+        .searchGeo({
+          q: trimmed,
+          lat: base?.lat,
+          lng: base?.lng,
+          limit: 6,
+          sessionToken: sessionTokenRef.current,
+        })
         .then((found) => {
           if (!cancelled) {
             setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
@@ -174,18 +190,40 @@ export function Omnibox({
   }, [query, client, base, report, t]);
 
   const choose = (result: OmniboxGeoResult): void => {
-    onPick({
-      name: result.name,
-      lat: result.lat,
-      lng: result.lng,
-      openingHours: result.openingHours ?? null,
-      isCustomName: Boolean(result.isCustomName),
-    });
-    setQuery('');
-    setResults([]);
-    setSettledQuery('');
-    setDropdownOpen(false);
-    inputRef.current?.blur();
+    const activeToken = sessionTokenRef.current;
+    sessionTokenRef.current = createPlacesSessionToken();
+
+    const finishPick = (resolved: OmniboxGeoResult): void => {
+      onPick({
+        name: resolved.name,
+        lat: resolved.lat,
+        lng: resolved.lng,
+        openingHours: resolved.openingHours ?? null,
+        isCustomName: Boolean(resolved.isCustomName),
+      });
+      setQuery('');
+      setResults([]);
+      setSettledQuery('');
+      setDropdownOpen(false);
+      inputRef.current?.blur();
+    };
+
+    if (!result.pendingDetails || !result.placeId) {
+      finishPick(result);
+      return;
+    }
+
+    setResolving(true);
+    void resolveSearchResult(client, result, activeToken)
+      .then((resolved) => {
+        finishPick(resolved);
+      })
+      .catch((caught: unknown) => {
+        report(describeApiError(caught));
+      })
+      .finally(() => {
+        setResolving(false);
+      });
   };
 
   const clear = (): void => {

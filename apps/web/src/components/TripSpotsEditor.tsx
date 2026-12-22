@@ -13,6 +13,7 @@ import { describeApiError } from '../lib/api';
 import { mergeStagedSpots, parseBatchSpots } from '../lib/batchSpots';
 import { SPOT_CATEGORY_OPTIONS } from '../lib/categories';
 import { categoryColor } from '../lib/clusterColors';
+import { createPlacesSessionToken, resolveSearchResult } from '../lib/placesSession';
 import { translateMessage } from '../i18n';
 import { Segmented, Spinner } from './common';
 import { SearchDropdown } from './SearchDropdown';
@@ -32,7 +33,8 @@ export interface StagedTripSpot {
 
 type LookupResult = GeoSearchResult & { isCustomName?: boolean };
 
-const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_DEBOUNCE_MS = 450;
+const MIN_SEARCH_LENGTH = 3;
 const MAX_SPOTS = 100;
 
 let stagedKeySeed = 0;
@@ -55,11 +57,13 @@ export function useGeoLookup(
   busy: boolean;
   settledQuery: string;
   clearResults: () => void;
+  resolveResult: (result: LookupResult) => Promise<LookupResult | null>;
 } {
   const { t } = useTranslation();
   const [results, setResults] = useState<LookupResult[]>([]);
   const [busy, setBusy] = useState(false);
   const [settledQuery, setSettledQuery] = useState('');
+  const sessionTokenRef = useRef<string>(createPlacesSessionToken());
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -131,12 +135,25 @@ export function useGeoLookup(
       return;
     }
 
+    if (trimmed.length < MIN_SEARCH_LENGTH) {
+      setResults([]);
+      setBusy(false);
+      setSettledQuery('');
+      return;
+    }
+
     let cancelled = false;
     setBusy(true);
     setSettledQuery('');
     const timer = window.setTimeout(() => {
       client
-        .searchGeo({ q: trimmed, lat: bias?.lat, lng: bias?.lng, limit: 5 })
+        .searchGeo({
+          q: trimmed,
+          lat: bias?.lat,
+          lng: bias?.lng,
+          limit: 5,
+          sessionToken: sessionTokenRef.current,
+        })
         .then((found) => {
           if (!cancelled) {
             setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
@@ -161,11 +178,32 @@ export function useGeoLookup(
     };
   }, [enabled, query, client, bias, onError, t]);
 
+  const resolveResult = useCallback(
+    async (result: LookupResult): Promise<LookupResult | null> => {
+      const activeToken = sessionTokenRef.current;
+      sessionTokenRef.current = createPlacesSessionToken();
+      if (!result.pendingDetails || !result.placeId) {
+        return result;
+      }
+      setBusy(true);
+      try {
+        return await resolveSearchResult(client, result, activeToken);
+      } catch (caught: unknown) {
+        onError(describeApiError(caught));
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client, onError],
+  );
+
   return {
     results,
     busy,
     settledQuery,
     clearResults: () => setResults([]),
+    resolveResult,
   };
 }
 
@@ -215,13 +253,22 @@ export function TripSpotsEditor({
   );
 
   const searchPlace = useMemo(
-    () => (q: string) =>
-      client
-        .searchGeo({ q, lat: basePoint?.lat, lng: basePoint?.lng, limit: 1 })
-        .then((hits) => {
-          const first = hits[0];
-          return first ? { name: first.name, lat: first.lat, lng: first.lng } : null;
-        }),
+    () => async (q: string) => {
+      const token = createPlacesSessionToken();
+      const hits = await client.searchGeo({
+        q,
+        lat: basePoint?.lat,
+        lng: basePoint?.lng,
+        limit: 1,
+        sessionToken: token,
+      });
+      const first = hits[0];
+      if (!first) {
+        return null;
+      }
+      const resolved = await resolveSearchResult(client, first, token);
+      return { name: resolved.name, lat: resolved.lat, lng: resolved.lng };
+    },
     [client, basePoint],
   );
 
@@ -244,17 +291,22 @@ export function TripSpotsEditor({
   );
 
   const pickSingleSpot = (result: LookupResult): void => {
-    addStaged([
-      toStaged({
-        name: result.name,
-        lat: result.lat,
-        lng: result.lng,
-        isCustomName: result.isCustomName === true,
-      }),
-    ]);
-    setQuery('');
-    lookup.clearResults();
-    setError(null);
+    void lookup.resolveResult(result).then((resolved) => {
+      if (!resolved) {
+        return;
+      }
+      addStaged([
+        toStaged({
+          name: resolved.name,
+          lat: resolved.lat,
+          lng: resolved.lng,
+          isCustomName: resolved.isCustomName === true,
+        }),
+      ]);
+      setQuery('');
+      lookup.clearResults();
+      setError(null);
+    });
   };
 
   const addSingleFromInput = async (): Promise<void> => {

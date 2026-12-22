@@ -484,9 +484,8 @@ export function MobileLayout({
         </>
       ) : null}
 
-      {activeTab === 'map' ? (
-        <div className="relative min-h-0 flex-1">
-          {map}
+      <div className={activeTab === 'map' ? 'relative min-h-0 flex-1' : 'hidden'}>
+        {map}
 
           {!isFullscreenMap ? (
             <>
@@ -605,8 +604,7 @@ export function MobileLayout({
             </>
           ) : null}
         </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar">
+      <div className={activeTab === 'list' ? 'min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar' : 'hidden'}>
           <div className="mb-2 rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
             <button
               type="button"
@@ -899,7 +897,6 @@ export function MobileLayout({
             </div>
           )}
         </div>
-      )}
 
       <ConfirmModal
         open={deleteOpen && activeTrip !== null}

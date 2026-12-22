@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -57,6 +58,22 @@ export class SearchQueryDto {
   @Max(20)
   @Type(() => Number)
   limit?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  sessionToken?: string;
+}
+
+export class PlaceDetailsQueryDto {
+  @IsString()
+  @Matches(/^[A-Za-z0-9_.:=-]{4,512}$/)
+  placeId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  sessionToken?: string;
 }
 
 export class PoiQueryDto {

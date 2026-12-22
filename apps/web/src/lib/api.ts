@@ -7,6 +7,7 @@ import {
   type ClusterMetaEntry,
   type GeoSearchResult,
   type MapPoi,
+  type PlaceDetailsResult,
   type ResolvedMapLink,
   type RoutePlan,
   type SampleTripTemplateId,
@@ -231,6 +232,12 @@ export interface GeoSearchParams {
   lat?: number;
   lng?: number;
   limit?: number;
+  sessionToken?: string;
+}
+
+export interface PlaceDetailsParams {
+  placeId: string;
+  sessionToken?: string;
 }
 
 export interface PoiBboxParams {
@@ -313,6 +320,10 @@ export interface ApiClient {
   ) => Promise<ClusterMetaEntry>;
   resolveLink: (url: string) => Promise<ResolvedMapLink>;
   searchGeo: (params: GeoSearchParams, signal?: AbortSignal) => Promise<GeoSearchResult[]>;
+  getPlaceDetails: (
+    params: PlaceDetailsParams,
+    signal?: AbortSignal,
+  ) => Promise<PlaceDetailsResult>;
   route: (stops: RouteStopPayload[], signal?: AbortSignal) => Promise<RoutePlan>;
   listPois: (params: PoiBboxParams, signal?: AbortSignal) => Promise<MapPoi[]>;
 }
@@ -577,6 +588,11 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       }),
     searchGeo: (params, signal) =>
       request<GeoSearchResult[]>(`/geo/search${buildQuery({ ...params })}`, {
+        signal,
+        anonymous: !getToken(),
+      }),
+    getPlaceDetails: (params, signal) =>
+      request<PlaceDetailsResult>(`/geo/place-details${buildQuery({ ...params })}`, {
         signal,
         anonymous: !getToken(),
       }),
