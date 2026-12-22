@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Clock,
   Crosshair,
+  Globe,
   GripVertical,
   HelpCircle,
   Info,
@@ -363,7 +364,10 @@ export function MobileLayout({
                 </button>
               ) : null}
               <div className="flex items-center justify-between gap-2 px-3 py-1.5">
-                <span className="text-xs font-medium text-slate-600">{t('common.languageAria')}</span>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
+                  <Globe className="h-3.5 w-3.5 shrink-0" />
+                  {t('common.languageAria')}
+                </span>
                 <LanguageSwitcher />
               </div>
               {isGuest ? (
