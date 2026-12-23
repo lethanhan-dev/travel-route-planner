@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import L from 'leaflet';
 import {
   MapContainer,
   Marker,
@@ -11,13 +10,21 @@ import {
   useMap,
   useMapEvents,
 } from 'react-leaflet';
-import { ExternalLink, Maximize2, Minus, Plus } from 'lucide-react';
-import type {
-  Cluster,
-  ClusterScheduleContext,
-  GeoPoint,
-  RoutePlan,
-  Spot,
+import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react';
+import {
+  L,
+  getMapBearing,
+  resetMapNorth,
+  setMapBearing,
+  signedBearingOffsetDeg,
+} from '../lib/leafletRotate';
+import {
+  UNSCHEDULED_DAY_KEY,
+  type Cluster,
+  type ClusterScheduleContext,
+  type GeoPoint,
+  type RoutePlan,
+  type Spot,
 } from '@travel-planner/shared';
 import { baseTone, styleForClusterKey } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
@@ -109,6 +116,29 @@ function buildPolylinePositions(
     points.push([spot.lat, spot.lng]);
   }
   return points;
+}
+
+function SharedMapRotationController({
+  onBearingChange,
+}: {
+  onBearingChange: (bearing: number) => void;
+}): null {
+  const map = useMap();
+  const onBearingChangeRef = useRef(onBearingChange);
+  onBearingChangeRef.current = onBearingChange;
+
+  useEffect(() => {
+    const sync = (): void => {
+      onBearingChangeRef.current(getMapBearing(map));
+    };
+    sync();
+    map.on('rotate', sync);
+    return () => {
+      map.off('rotate', sync);
+    };
+  }, [map]);
+
+  return null;
 }
 
 function MapHandle({ onReady }: { onReady: (map: L.Map) => void }): null {
@@ -309,6 +339,8 @@ export function SharedTripMap({
   const { t } = useTranslation();
   const mapRef = useRef<L.Map | null>(null);
   const markerRefs = useRef(new Map<string, L.Marker | null>());
+  const [mapBearing, setMapBearingState] = useState(0);
+  const isMapRotated = Math.abs(signedBearingOffsetDeg(mapBearing)) > 0.5;
   const baseIcon = useMemo(() => buildBaseIcon(), []);
   const popupBottomInset: [number, number] = mobileLayout ? [16, 190] : [16, 24];
 
@@ -441,6 +473,9 @@ export function SharedTripMap({
     } | null = null;
 
     for (const cluster of clusters) {
+      if (cluster.key === UNSCHEDULED_DAY_KEY) {
+        continue;
+      }
       const style = styleForClusterKey(cluster.key, allClusters);
       const route = routes[cluster.key] ?? null;
       const ordered = orderedByCluster.get(cluster.key) ?? orderedSpots(cluster);
@@ -521,6 +556,12 @@ export function SharedTripMap({
         zoom={DEFAULT_ZOOM}
         scrollWheelZoom
         zoomControl={false}
+        rotate
+        touchRotate
+        touchPitch={false}
+        shiftKeyRotate
+        pitchDrag={false}
+        rotateControl={false}
         className="h-full w-full"
       >
         <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} maxZoom={19} />
@@ -529,6 +570,7 @@ export function SharedTripMap({
             mapRef.current = instance;
           }}
         />
+        <SharedMapRotationController onBearingChange={setMapBearingState} />
         <MapCanvasClickHandler onClear={() => onSelectCluster(null)} />
         <SharedMapViewport
           fitSignature={visibleSpotSignature}
@@ -712,36 +754,89 @@ export function SharedTripMap({
 
       <div className="pointer-events-none absolute inset-0 z-[1000]" aria-label={tripTitle}>
         {!(mobileLayout && mobileSheetOpen) ? (
-          <div className="pointer-events-auto absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
-            <button
-              type="button"
-              onClick={() => mapRef.current?.zoomIn()}
-              title={t('share.zoomInAria')}
-              aria-label={t('share.zoomInAria')}
-              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          <div className="pointer-events-auto absolute bottom-3 right-3 flex flex-col gap-2">
+            <div className="flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
+              <button
+                type="button"
+                onClick={() => mapRef.current?.zoomIn()}
+                title={t('share.zoomInAria')}
+                aria-label={t('share.zoomInAria')}
+                className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              <span className="h-px bg-slate-200" />
+              <button
+                type="button"
+                onClick={() => mapRef.current?.zoomOut()}
+                title={t('share.zoomOutAria')}
+                aria-label={t('share.zoomOutAria')}
+                className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="h-px bg-slate-200" />
+              <button
+                type="button"
+                onClick={fitAll}
+                title={t('share.fitAllAria')}
+                aria-label={t('share.fitAllAria')}
+                className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
+            </div>
+            <div
+              className={`${
+                isMapRotated ? 'flex' : 'hidden md:flex'
+              } flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur`}
             >
-              <Plus className="h-4 w-4" />
-            </button>
-            <span className="h-px bg-slate-200" />
-            <button
-              type="button"
-              onClick={() => mapRef.current?.zoomOut()}
-              title={t('share.zoomOutAria')}
-              aria-label={t('share.zoomOutAria')}
-              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
-            <span className="h-px bg-slate-200" />
-            <button
-              type="button"
-              onClick={fitAll}
-              title={t('share.fitAllAria')}
-              aria-label={t('share.fitAllAria')}
-              className="flex h-9 w-9 items-center justify-center text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-            >
-              <Maximize2 className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={() => resetMapNorth(mapRef.current)}
+                title={isMapRotated ? t('map.resetNorth') : t('map.compassHint')}
+                aria-label={t('map.resetNorth')}
+                className={`flex h-9 w-9 items-center justify-center transition ${
+                  isMapRotated
+                    ? 'text-rose-600 hover:bg-rose-50'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4 transition-transform duration-150"
+                  style={{ transform: `rotate(${-mapBearing}deg)` }}
+                  aria-hidden="true"
+                >
+                  <polygon points="12,3 15,12 9,12" fill="currentColor" className="text-rose-500" />
+                  <polygon points="12,21 15,12 9,12" fill="currentColor" className="text-slate-300" />
+                </svg>
+              </button>
+              <div className="hidden md:flex flex-col">
+                <span className="h-px bg-slate-200" />
+                <div className="flex">
+                  <button
+                    type="button"
+                    onClick={() => setMapBearing(mapRef.current, mapBearing - 30, true)}
+                    title={t('map.rotateLeft')}
+                    aria-label={t('map.rotateLeft')}
+                    className="flex h-7 w-[18px] items-center justify-center text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                  </button>
+                  <span className="w-px bg-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => setMapBearing(mapRef.current, mapBearing + 30, true)}
+                    title={t('map.rotateRight')}
+                    aria-label={t('map.rotateRight')}
+                    className="flex h-7 w-[17px] items-center justify-center text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <RotateCw className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         ) : null}
       </div>

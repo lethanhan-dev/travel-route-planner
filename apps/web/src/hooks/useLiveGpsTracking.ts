@@ -1,6 +1,7 @@
 import { MessageCode } from '@travel-planner/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { watchCurrentLocation, type UserLocation } from '../lib/geolocation';
+import { createGpsSmoother } from '../lib/gpsSmoothing';
 
 export type GpsTrackingMode = 'idle' | 'locating' | 'following' | 'watching';
 
@@ -35,6 +36,7 @@ export function useLiveGpsTracking(options: LiveGpsTrackingOptions = {}): LiveGp
   const watchCleanupRef = useRef<(() => void) | null>(null);
   const watchSeqRef = useRef(0);
   const notifiedTransientErrorRef = useRef(false);
+  const smootherRef = useRef(createGpsSmoother());
   const onLocationChangeRef = useRef(options.onLocationChange);
   onLocationChangeRef.current = options.onLocationChange;
   const onErrorRef = useRef(options.onError);
@@ -46,6 +48,7 @@ export function useLiveGpsTracking(options: LiveGpsTrackingOptions = {}): LiveGp
     watchCleanupRef.current = null;
     cleanup?.();
     hasLiveFixRef.current = false;
+    smootherRef.current.reset();
     setMode('idle');
     setSignalLost(false);
     notifiedTransientErrorRef.current = false;
@@ -63,15 +66,17 @@ export function useLiveGpsTracking(options: LiveGpsTrackingOptions = {}): LiveGp
     setRecenterSeq((value) => value + 1);
     hasLiveFixRef.current = false;
     notifiedTransientErrorRef.current = false;
+    smootherRef.current.reset();
 
     const seq = watchSeqRef.current + 1;
     watchSeqRef.current = seq;
 
     const cleanup = watchCurrentLocation(
-      (nextLocation) => {
+      (rawLocation) => {
         if (watchSeqRef.current !== seq) {
           return;
         }
+        const nextLocation = smootherRef.current.push(rawLocation);
         hasLiveFixRef.current = true;
         locationRef.current = nextLocation;
         setLocation(nextLocation);

@@ -7,6 +7,7 @@ import {
   type SharedTrip,
   type Trip,
 } from '@travel-planner/shared';
+import { buildLegacyMaterializePayload } from '../hooks/useTripPlanner';
 import { type ApiClient } from './api';
 import {
   GUEST_MAX_TRIPS,
@@ -81,6 +82,8 @@ function makeRemoteClient(): ApiClient {
     createSpot: vi.fn(),
     updateSpot: vi.fn(),
     deleteSpot: vi.fn(),
+    batchAssignSpotDays: vi.fn(),
+    deleteTripDay: vi.fn(),
     renameCluster: vi.fn(),
     reorderCluster: vi.fn(),
     updateClusterSchedule: vi.fn(),
@@ -874,6 +877,333 @@ describe('migrateGuestTrips', () => {
       clusterKey: 'cluster-1',
       dayNumber: 2,
       startTime: '08:30',
+    });
+  });
+});
+
+describe('spot day assignments (batchAssignSpotDays)', () => {
+  it('assigns spots with last-write-wins dedupe, persists, marks dirty and validates ids', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({
+      title: 'Batch days',
+      spots: [
+        { name: 'A', lat: 11.9, lng: 108.4 },
+        { name: 'B', lat: 11.95, lng: 108.5 },
+      ],
+    });
+    seedCleanTripInStorage(trip);
+    const [a, b] = trip.spots;
+    expect(a).toBeDefined();
+    expect(b).toBeDefined();
+
+    const updated = await client.batchAssignSpotDays(trip.id, {
+      assignments: [
+        { spotId: a!.id, dayNumber: 1 },
+        { spotId: b!.id, dayNumber: 2 },
+        { spotId: a!.id, dayNumber: 3 },
+      ],
+    });
+
+    expect(updated.spots.find((spot) => spot.id === a!.id)?.dayNumber).toBe(3);
+    expect(updated.spots.find((spot) => spot.id === b!.id)?.dayNumber).toBe(2);
+    const persisted = await client.getTrip(trip.id);
+    expect(persisted.spots.find((spot) => spot.id === a!.id)?.dayNumber).toBe(3);
+    expect(countDirtyGuestTrips()).toBe(1);
+
+    await expect(
+      client.batchAssignSpotDays(trip.id, {
+        assignments: [{ spotId: 'missing-spot', dayNumber: 1 }],
+      }),
+    ).rejects.toMatchObject({ status: 404, message: MessageCode.SPOT_NOT_FOUND });
+    await expect(
+      client.batchAssignSpotDays('missing-trip', { assignments: [] }),
+    ).rejects.toMatchObject({ status: 404, message: MessageCode.TRIP_NOT_FOUND });
+  });
+
+  it('prunes day customOrder, clears legacy cluster days and upserts/prunes day start times', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({
+      title: 'Legacy schedule',
+      spots: [
+        { name: 'A', lat: 11.9, lng: 108.4 },
+        { name: 'B', lat: 11.95, lng: 108.5 },
+        { name: 'C', lat: 11.97, lng: 108.47 },
+      ],
+    });
+    const [a, b, c] = trip.spots;
+    expect(a && b && c).toBeTruthy();
+
+    await client.updateClusterSchedule(trip.id, 'cluster-1', { dayNumber: 1, startTime: '08:00' });
+    await client.reorderCluster(trip.id, 'cluster-1', [a!.id, b!.id]);
+    await client.renameCluster(trip.id, 'cluster-1', 'Khu A');
+    await client.updateClusterSchedule(trip.id, 'cluster-2', { dayNumber: 2 });
+    await client.updateClusterSchedule(trip.id, 'cluster-3', { dayNumber: 3 });
+    await client.reorderCluster(trip.id, 'day-1', [a!.id, b!.id]);
+    await client.updateClusterSchedule(trip.id, 'day-1', { startTime: '07:30' });
+    await client.reorderCluster(trip.id, 'day-2', [a!.id]);
+
+    const updated = await client.batchAssignSpotDays(trip.id, {
+      assignments: [
+        { spotId: a!.id, dayNumber: 3 },
+        { spotId: b!.id, dayNumber: 1 },
+        { spotId: c!.id, dayNumber: 1 },
+      ],
+      clearLegacyClusterDays: true,
+      dayStartTimes: [
+        { dayNumber: 1, startTime: '08:30' },
+        { dayNumber: 3, startTime: '10:00' },
+        { dayNumber: 4, startTime: null },
+      ],
+    });
+
+    expect(updated.spots.find((spot) => spot.id === a!.id)?.dayNumber).toBe(3);
+    expect(updated.spots.find((spot) => spot.id === b!.id)?.dayNumber).toBe(1);
+    expect(updated.spots.find((spot) => spot.id === c!.id)?.dayNumber).toBe(1);
+
+    const dayOne = updated.clusterMeta.find((meta) => meta.clusterKey === 'day-1');
+    expect(dayOne).toMatchObject({ customOrder: [b!.id], startTime: '08:30' });
+    expect(updated.clusterMeta.find((meta) => meta.clusterKey === 'day-2')).toBeUndefined();
+    expect(updated.clusterMeta.find((meta) => meta.clusterKey === 'day-3')).toMatchObject({
+      startTime: '10:00',
+    });
+    expect(updated.clusterMeta.find((meta) => meta.clusterKey === 'day-4')).toBeUndefined();
+
+    const legacyOne = updated.clusterMeta.find((meta) => meta.clusterKey === 'cluster-1');
+    expect(legacyOne).toMatchObject({
+      customName: 'Khu A',
+      customOrder: [a!.id, b!.id],
+      dayNumber: null,
+    });
+    expect(updated.clusterMeta.find((meta) => meta.clusterKey === 'cluster-2')).toBeUndefined();
+    expect(updated.clusterMeta.find((meta) => meta.clusterKey === 'cluster-3')).toBeUndefined();
+  });
+
+  it('materializes legacy cluster days and start times through the shared helper payload', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({
+      title: 'Materialize legacy',
+      spots: [
+        { name: 'A', lat: 11.9, lng: 108.4 },
+        { name: 'B', lat: 11.95, lng: 108.5 },
+        { name: 'C', lat: 11.97, lng: 108.47 },
+      ],
+    });
+    const [a, b, c] = trip.spots;
+    expect(a && b && c).toBeTruthy();
+    await client.updateSpot(trip.id, a!.id, { manualClusterId: 'cluster-1' });
+    await client.updateSpot(trip.id, b!.id, { manualClusterId: 'cluster-1' });
+    await client.updateSpot(trip.id, c!.id, { manualClusterId: 'cluster-2' });
+    const rawLegacy = await client.updateClusterSchedule(trip.id, 'cluster-1', {
+      dayNumber: 2,
+      startTime: '09:00',
+    });
+    expect(rawLegacy.dayNumber).toBe(2);
+    await client.reorderCluster(trip.id, 'cluster-1', [a!.id, b!.id]);
+    await client.renameCluster(trip.id, 'cluster-1', 'Khu B');
+    await client.updateClusterSchedule(trip.id, 'cluster-2', {
+      dayNumber: 1,
+      startTime: '07:45',
+    });
+    const stored = await client.getTrip(trip.id);
+    const legacyPayload = buildLegacyMaterializePayload(stored);
+    expect(legacyPayload).not.toBeNull();
+    expect(legacyPayload?.clearLegacyClusterDays).toBe(true);
+    expect(legacyPayload?.dayStartTimes).toEqual([
+      { dayNumber: 1, startTime: '07:45' },
+      { dayNumber: 2, startTime: '09:00' },
+    ]);
+    expect(legacyPayload?.assignments).toHaveLength(3);
+
+    const materialized = await client.batchAssignSpotDays(
+      trip.id,
+      legacyPayload!,
+    );
+    expect(materialized.spots.find((spot) => spot.id === a!.id)?.dayNumber).toBe(2);
+    expect(materialized.spots.find((spot) => spot.id === b!.id)?.dayNumber).toBe(2);
+    expect(materialized.spots.find((spot) => spot.id === c!.id)?.dayNumber).toBe(1);
+    expect(materialized.clusterMeta.find((meta) => meta.clusterKey === 'day-1')).toMatchObject({
+      startTime: '07:45',
+    });
+    expect(materialized.clusterMeta.find((meta) => meta.clusterKey === 'day-2')).toMatchObject({
+      startTime: '09:00',
+    });
+    expect(materialized.clusterMeta.find((meta) => meta.clusterKey === 'cluster-1')).toMatchObject({
+      customName: 'Khu B',
+      dayNumber: null,
+    });
+    expect(materialized.clusterMeta.find((meta) => meta.clusterKey === 'cluster-2')).toMatchObject({
+      dayNumber: null,
+      startTime: '07:45',
+    });
+    expect(buildLegacyMaterializePayload(materialized)).toBeNull();
+  });
+});
+
+describe('deleteTripDay', () => {
+  it('clears the deleted day, shifts later days down and prunes legacy schedule rows', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({
+      title: 'Delete day',
+      spots: [
+        { name: 'A', lat: 11.9, lng: 108.4 },
+        { name: 'B', lat: 11.95, lng: 108.5 },
+        { name: 'C', lat: 11.97, lng: 108.47 },
+        { name: 'D', lat: 11.99, lng: 108.49 },
+      ],
+    });
+    const [a, b, c, d] = trip.spots;
+    expect(a && b && c && d).toBeTruthy();
+
+    await client.batchAssignSpotDays(trip.id, {
+      assignments: [
+        { spotId: a!.id, dayNumber: 1 },
+        { spotId: b!.id, dayNumber: 2 },
+        { spotId: c!.id, dayNumber: 3 },
+        { spotId: d!.id, dayNumber: 3 },
+      ],
+    });
+    await client.updateClusterSchedule(trip.id, 'day-1', { startTime: '08:00' });
+    await client.updateClusterSchedule(trip.id, 'day-2', { startTime: '09:00' });
+    await client.updateClusterSchedule(trip.id, 'day-3', { startTime: '10:00' });
+    await client.updateClusterSchedule(trip.id, 'cluster-1', { dayNumber: 2 });
+    await client.updateClusterSchedule(trip.id, 'cluster-2', { dayNumber: 3 });
+    await client.updateClusterSchedule(trip.id, 'cluster-3', { dayNumber: 1 });
+    await client.renameCluster(trip.id, 'cluster-3', 'Keep');
+
+    const before = await client.getTrip(trip.id);
+    seedCleanTripInStorage(before);
+    const after = await client.deleteTripDay(trip.id, 2);
+
+    expect(after.spots.find((spot) => spot.id === a!.id)?.dayNumber).toBe(1);
+    expect(after.spots.find((spot) => spot.id === b!.id)?.dayNumber).toBeNull();
+    expect(after.spots.find((spot) => spot.id === c!.id)?.dayNumber).toBe(2);
+    expect(after.spots.find((spot) => spot.id === d!.id)?.dayNumber).toBe(2);
+
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'day-1')).toMatchObject({
+      startTime: '08:00',
+    });
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'day-2')).toMatchObject({
+      startTime: '10:00',
+    });
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'day-3')).toBeUndefined();
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'cluster-1')).toBeUndefined();
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'cluster-2')).toMatchObject({
+      dayNumber: 2,
+    });
+    expect(after.clusterMeta.find((meta) => meta.clusterKey === 'cluster-3')).toMatchObject({
+      customName: 'Keep',
+      dayNumber: 1,
+    });
+    expect(countDirtyGuestTrips()).toBe(1);
+
+    await expect(client.deleteTripDay(trip.id, 0)).rejects.toMatchObject({
+      status: 400,
+      message: MessageCode.VALIDATION_INVALID_INPUT,
+    });
+    await expect(client.deleteTripDay(trip.id, 31)).rejects.toMatchObject({
+      status: 400,
+      message: MessageCode.VALIDATION_INVALID_INPUT,
+    });
+  });
+});
+
+describe('spot dayNumber persistence', () => {
+  it('preserves and sanitizes dayNumber on create, update, import/export and shared clone', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({
+      title: 'Persist days',
+      spots: [
+        { name: 'A', lat: 11.9, lng: 108.4, dayNumber: 2 },
+        { name: 'B', lat: 11.95, lng: 108.5, dayNumber: 99 },
+      ],
+    });
+    expect(trip.spots.find((spot) => spot.name === 'A')?.dayNumber).toBe(2);
+    expect(trip.spots.find((spot) => spot.name === 'B')?.dayNumber).toBeNull();
+
+    const created = await client.createSpot(trip.id, {
+      name: 'C',
+      lat: 11.97,
+      lng: 108.47,
+      dayNumber: 3,
+    });
+    expect(created.dayNumber).toBe(3);
+    const moved = await client.updateSpot(trip.id, created.id, { dayNumber: 1 });
+    expect(moved.dayNumber).toBe(1);
+    const cleared = await client.updateSpot(trip.id, created.id, { dayNumber: null });
+    expect(cleared.dayNumber).toBeNull();
+
+    await client.updateClusterSchedule(trip.id, 'day-1', { startTime: '08:00' });
+    const exported = await client.exportTrip(trip.id, ExportFormat.JSON);
+    const csv = await client.exportTrip(trip.id, ExportFormat.CSV);
+    expect(csv.content).toContain('dayNumber');
+    const imported = await client.importTrip(JSON.parse(exported.content) as unknown);
+    expect(imported.spots.find((spot) => spot.name === 'A')?.dayNumber).toBe(2);
+    expect(imported.clusterMeta.find((meta) => meta.clusterKey === 'day-1')).toMatchObject({
+      startTime: '08:00',
+    });
+
+    const shared = makeSharedTrip({
+      spots: makeSharedTrip().spots.map((spot, index) => ({
+        ...spot,
+        dayNumber: index === 0 ? 2 : null,
+      })),
+    });
+    const cloned = saveSharedTripAsGuest(shared);
+    expect(cloned.spots.find((spot) => spot.name === 'Điểm 1')?.dayNumber).toBe(2);
+    expect(cloned.spots.find((spot) => spot.name === 'Điểm 2')?.dayNumber).toBeNull();
+  });
+
+  it('rejects reserved day cluster keys in manualClusterId on createSpot and updateSpot', async () => {
+    const client = createGuestClient(makeRemoteClient());
+    const trip = await client.createTrip({ title: 'Reserved keys' });
+    const spot = await client.createSpot(trip.id, { name: 'A', lat: 11.9, lng: 108.4 });
+
+    await expect(
+      client.createSpot(trip.id, {
+        name: 'Bad',
+        lat: 11.95,
+        lng: 108.5,
+        manualClusterId: 'day-1',
+      }),
+    ).rejects.toMatchObject({ status: 400, message: MessageCode.VALIDATION_INVALID_INPUT });
+    await expect(
+      client.updateSpot(trip.id, spot.id, { manualClusterId: ' day-unscheduled ' }),
+    ).rejects.toMatchObject({ status: 400, message: MessageCode.VALIDATION_INVALID_INPUT });
+  });
+
+  it('includes spot dayNumber and day cluster metadata in the migration payload', async () => {
+    const remote = makeRemoteClient();
+    const importTrip = vi.mocked(remote.importTrip);
+    importTrip.mockResolvedValue({ id: 'imported-days' } as Trip);
+    const client = createGuestClient(remote);
+    const trip = await client.createTrip({
+      title: 'Migrate day data',
+      spots: [{ name: 'A', lat: 11.9, lng: 108.4 }],
+    });
+    const [spot] = trip.spots;
+    expect(spot).toBeDefined();
+    await client.batchAssignSpotDays(trip.id, {
+      assignments: [{ spotId: spot!.id, dayNumber: 2 }],
+      dayStartTimes: [{ dayNumber: 2, startTime: '08:00' }],
+    });
+
+    const result = await migrateGuestTrips(remote);
+    expect(result.migratedCount).toBe(1);
+
+    interface DayImportPayload {
+      trip: {
+        spots: Array<{ name: string; dayNumber?: number | null }>;
+        clusterMeta: Array<{
+          clusterKey: string;
+          dayNumber?: number | null;
+          startTime?: string | null;
+        }>;
+      };
+    }
+    const payload = importTrip.mock.calls[0]?.[0] as DayImportPayload;
+    expect(payload.trip.spots[0]?.dayNumber).toBe(2);
+    expect(payload.trip.clusterMeta.find((meta) => meta.clusterKey === 'day-2')).toMatchObject({
+      startTime: '08:00',
     });
   });
 });

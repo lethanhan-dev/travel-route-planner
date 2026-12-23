@@ -12,6 +12,8 @@ export interface GeoPoint {
 
 export const OUTLIER_CLUSTER_KEY = 'outliers';
 export const CORE_CLUSTER_KEY = 'core';
+export const DAY_CLUSTER_KEY_PREFIX = 'day-';
+export const UNSCHEDULED_DAY_KEY = 'day-unscheduled';
 export const CLUSTER_KEY_PREFIX = 'cluster-';
 export const OUTLIER_CLUSTER_NAME = 'Điểm lẻ';
 export const CORE_CLUSTER_NAME = 'Gần điểm xuất phát';
@@ -54,6 +56,8 @@ export interface Spot {
   sortOrder: number;
   /** Manual cluster override; wins over the computed cluster key. */
   manualClusterId?: string | null;
+  /** Optional itinerary day (`1..30`) assigned directly to the spot; null/undefined = unscheduled. */
+  dayNumber?: number | null;
 }
 
 export interface SpotInput {
@@ -67,6 +71,8 @@ export interface SpotInput {
   isCustomName?: boolean;
   visited?: boolean;
   manualClusterId?: string | null;
+  /** Optional itinerary day (`1..30`); null/undefined = unscheduled. */
+  dayNumber?: number | null;
 }
 
 export interface TripSettings {

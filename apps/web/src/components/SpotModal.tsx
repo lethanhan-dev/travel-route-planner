@@ -11,8 +11,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  MAX_TRIP_DAYS,
   MessageCode,
   SpotCategory,
+  isValidDayNumber,
   parseMapLink,
   type GeoPoint,
   type GeoSearchResult,
@@ -26,6 +28,7 @@ import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { createPlacesSessionToken, resolveSearchResult } from '../lib/placesSession';
 import { translateMessage } from '../i18n';
 import { Modal, Spinner } from './common';
+import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 import { SearchDropdown } from './SearchDropdown';
 import type { BaseDraft, ClusterPreview, SpotDraft } from '../hooks/useTripPlanner';
@@ -64,6 +67,10 @@ export interface SpotModalProps {
   onPickOnMap?: (query: string) => void;
   existingSpots?: readonly Spot[] | null;
   onFocusExistingSpot?: (spotId: string) => void;
+  days?: readonly number[];
+  startDate?: string | null;
+  initialDayNumber?: number | null;
+  onAddDay?: () => number;
 }
 
 const SEARCH_DEBOUNCE_MS = 450;
@@ -76,6 +83,7 @@ interface FormState {
   notes: string;
   openingHours: string;
   isCustomName: boolean;
+  dayNumber: number | null;
 }
 
 type LookupResult = GeoSearchResult & { isCustomName?: boolean };
@@ -89,6 +97,7 @@ function toForm(spot: Spot | null | undefined): FormState {
     notes: spot?.notes ?? '',
     openingHours: spot?.openingHours ?? '',
     isCustomName: spot ? spot.isCustomName === true : true,
+    dayNumber: isValidDayNumber(spot?.dayNumber) ? spot.dayNumber : null,
   };
 }
 
@@ -122,6 +131,7 @@ function toBaseForm(baseName: string | null | undefined, base: { lat: number; ln
     notes: '',
     openingHours: '',
     isCustomName: true,
+    dayNumber: null,
   };
 }
 
@@ -153,9 +163,14 @@ export function SpotModal({
   onPickOnMap,
   existingSpots = null,
   onFocusExistingSpot,
+  days = [],
+  startDate = null,
+  initialDayNumber = null,
+  onAddDay,
 }: SpotModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const [form, setForm] = useState<FormState>(() => toForm(spot));
+  const [extraDays, setExtraDays] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
@@ -179,6 +194,7 @@ export function SpotModal({
     setResults([]);
     setSettledQuery('');
     setShowManual(false);
+    setExtraDays([]);
     if (mode === 'base') {
       setForm(toBaseForm(baseName, base));
       return;
@@ -187,8 +203,23 @@ export function SpotModal({
       setForm(toDraftForm(initialPoint, initialName, toForm(null), initialOpeningHours, initialIsCustomName));
       return;
     }
-    setForm(toForm(spot));
-  }, [open, mode, spot, baseName, base, initialPoint, initialName, initialOpeningHours, initialIsCustomName]);
+    const resolvedDay = initialDayNumber ?? spot?.dayNumber ?? null;
+    setForm({
+      ...toForm(spot),
+      dayNumber: isValidDayNumber(resolvedDay) ? resolvedDay : null,
+    });
+  }, [
+    open,
+    mode,
+    spot,
+    baseName,
+    base,
+    initialPoint,
+    initialName,
+    initialOpeningHours,
+    initialIsCustomName,
+    initialDayNumber,
+  ]);
 
   useEffect(() => {
     if (!open || !pickedLocation) {
@@ -348,6 +379,40 @@ export function SpotModal({
 
   const parsed = useMemo(() => parseMapLink(`${form.lat},${form.lng}`), [form.lat, form.lng]);
 
+  const dayOptions = useMemo(() => {
+    const set = new Set<number>();
+    for (const day of days) {
+      if (isValidDayNumber(day)) {
+        set.add(day);
+      }
+    }
+    for (const day of extraDays) {
+      if (isValidDayNumber(day)) {
+        set.add(day);
+      }
+    }
+    if (isValidDayNumber(form.dayNumber)) {
+      set.add(form.dayNumber);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [days, extraDays, form.dayNumber]);
+  const maxVisitDay = dayOptions.reduce((max, day) => Math.max(max, day), 0);
+  const canAddVisitDay = maxVisitDay < MAX_TRIP_DAYS;
+
+  const addVisitDay = (): void => {
+    if (!canAddVisitDay) {
+      return;
+    }
+    const next = onAddDay
+      ? onAddDay()
+      : Math.min(MAX_TRIP_DAYS, Math.max(1, maxVisitDay) + 1);
+    if (!isValidDayNumber(next)) {
+      return;
+    }
+    setExtraDays((current) => (current.includes(next) ? current : [...current, next]));
+    setForm((current) => ({ ...current, dayNumber: next }));
+  };
+
   const validCoordinates = parsed.kind === 'coordinates';
   const predicted =
     mode !== 'base' && parsed.kind === 'coordinates' && previewCluster
@@ -459,6 +524,7 @@ export function SpotModal({
           notes: form.notes,
           openingHours: form.openingHours.trim() || null,
           isCustomName: form.isCustomName,
+          dayNumber: form.dayNumber,
         });
         if (!created) {
           setError(t('spotModal.errors.saveSpotFailed'));
@@ -473,6 +539,7 @@ export function SpotModal({
           notes: form.notes,
           openingHours: form.openingHours.trim() || null,
           isCustomName: form.isCustomName,
+          dayNumber: form.dayNumber,
         });
         if (!updated) {
           setError(t('spotModal.errors.saveChangesFailed'));
@@ -803,6 +870,56 @@ export function SpotModal({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        ) : null}
+
+        {mode !== 'base' ? (
+          <div>
+            <span className="mb-1 block text-xs font-semibold text-slate-700">
+              {t('itinerary.visitDayLabel')}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setForm((current) => ({ ...current, dayNumber: null }))}
+                aria-pressed={form.dayNumber === null}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                  form.dayNumber === null
+                    ? 'bg-brand-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {t('itinerary.unscheduled')}
+              </button>
+              {dayOptions.map((day) => {
+                const active = form.dayNumber === day;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => setForm((current) => ({ ...current, dayNumber: day }))}
+                    aria-pressed={active}
+                    title={formatDayChipLabel(day, startDate, 'mobile', t)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? 'bg-brand-600 text-white shadow-sm'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {t('itinerary.dayShortBadge', { day })}
+                  </button>
+                );
+              })}
+              {canAddVisitDay ? (
+                <button
+                  type="button"
+                  onClick={addVisitDay}
+                  className="rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
+                >
+                  {t('itinerary.addDayShort')}
+                </button>
+              ) : null}
             </div>
           </div>
         ) : null}

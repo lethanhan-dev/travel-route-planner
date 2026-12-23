@@ -14,12 +14,14 @@ import {
   MoreVertical,
   Navigation,
   Pencil,
+  Plus,
   RotateCcw,
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import {
   normalizeOpeningHours,
+  parseDayClusterKey,
   type Cluster,
   type MessageRef,
   type RouteStep,
@@ -35,7 +37,12 @@ import {
   type ReorderItemMetric,
 } from '../hooks/usePointerReorder';
 import { translateMessage } from '../i18n';
-import { styleForClusterKey } from '../lib/clusterColors';
+import {
+  dayColorForNumber,
+  dayToneForNumber,
+  styleForClusterKey,
+  withAlpha,
+} from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import {
   formatClockTime,
@@ -46,8 +53,11 @@ import {
   visitedCounter,
 } from '../lib/format';
 import { ClusterScheduleDrawer } from './ClusterScheduleDrawer';
+import { DayCalendarBadge, SpotDayTrigger } from './DayBadge';
+import { DaySpotPickerModal } from './DaySpotPickerModal';
 import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
+import { SpotDayQuickPicker } from './SpotDayQuickPicker';
 
 export type ClusterVariant = 'desktop' | 'mobile';
 
@@ -83,6 +93,33 @@ export function anchorSpotMenu(rect: DOMRect): SpotMenuAnchor {
   };
 }
 
+export interface ClusterDayDistribution {
+  days: Array<{ day: number; count: number }>;
+  unscheduled: number;
+  total: number;
+}
+
+/** Summarizes how a geo cluster's spots are spread across itinerary days. */
+export function clusterDayDistribution(
+  spotIds: readonly string[],
+  effectiveSpotDays: ReadonlyMap<string, number | null>,
+): ClusterDayDistribution {
+  const counts = new Map<number, number>();
+  let unscheduled = 0;
+  for (const spotId of spotIds) {
+    const day = effectiveSpotDays.get(spotId);
+    if (typeof day === 'number') {
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    } else {
+      unscheduled += 1;
+    }
+  }
+  const days = Array.from(counts.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([day, count]) => ({ day, count }));
+  return { days, unscheduled, total: spotIds.length };
+}
+
 function closeOnBackdrop(handler: () => void, label: string): React.JSX.Element {
   return (
     <button
@@ -116,6 +153,15 @@ export function ClusterCard({
   const [moveTarget, setMoveTarget] = useState<Spot | null>(null);
   const [reorderMode, setReorderMode] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [dayPickerOpen, setDayPickerOpen] = useState(false);
+  const [quickPicker, setQuickPicker] = useState<{
+    spot: Spot;
+    anchor: SpotMenuAnchor;
+  } | null>(null);
+  const [geoAssign, setGeoAssign] = useState<{
+    mode: 'all' | 'unscheduledOnly';
+    anchor: SpotMenuAnchor;
+  } | null>(null);
   const [flashRailY, setFlashRailY] = useState<number | null>(null);
   const [settledSpotId, setSettledSpotId] = useState<string | null>(null);
   const lastRailYRef = useRef<number>(0);
@@ -136,10 +182,23 @@ export function ClusterCard({
     }
   }, [isRecent, open]);
 
-  const style = useMemo(
+  const dayKeyParsed = parseDayClusterKey(cluster.key);
+  const isDayCard = typeof dayKeyParsed === 'number';
+  const isUnscheduledCard = dayKeyParsed === 'unscheduled';
+  const isGeoCard = !isDayCard && !isUnscheduledCard;
+  const baseStyle = useMemo(
     () => styleForClusterKey(cluster.key, planner.allClusters),
     [cluster.key, planner.allClusters],
   );
+  const style = isUnscheduledCard
+    ? {
+        ...baseStyle,
+        color: '#64748B',
+        soft: 'rgba(100,116,139,0.12)',
+        text: '#475569',
+        badge: '…',
+      }
+    : baseStyle;
   const spots = useMemo(() => planner.orderedSpots(cluster), [planner, cluster]);
   const route = planner.routeOfCluster(cluster.key);
   const schedule = planner.clusterScheduleOf(cluster.key);
@@ -150,8 +209,93 @@ export function ClusterCard({
   const duration = formatDuration(route?.totalDurationMin ?? null);
   const compact = variant === 'mobile';
   const dimmed = highlightedClusterKey !== null && highlightedClusterKey !== cluster.key;
-  const canReorder = spots.length >= 2 && !planner.hasActiveSpotFilter;
-  const isCustomOrder = planner.hasCustomOrder(cluster);
+  const canReorder =
+    spots.length >= 2 && !planner.hasActiveSpotFilter && !isUnscheduledCard;
+  const isCustomOrder = !isUnscheduledCard && planner.hasCustomOrder(cluster);
+  const distribution = useMemo(
+    () => clusterDayDistribution(cluster.spotIds, planner.effectiveSpotDays),
+    [cluster.spotIds, planner.effectiveSpotDays],
+  );
+  const singleDay =
+    isGeoCard &&
+    distribution.days.length === 1 &&
+    distribution.unscheduled === 0 &&
+    distribution.days[0]
+      ? distribution.days[0].day
+      : null;
+  const allUnscheduledGeo =
+    isGeoCard && distribution.days.length === 0 && distribution.unscheduled > 0;
+  const dayCardTitle = isDayCard
+    ? formatDayChipLabel(dayKeyParsed, startDate, compact ? 'mobile' : 'desktop', t)
+    : null;
+  const unscheduledTitle = isUnscheduledCard
+    ? t('itinerary.unscheduledGroup', { count: spots.length })
+    : null;
+  const headerTitle =
+    dayCardTitle ??
+    unscheduledTitle ??
+    cluster.name;
+  const cardScheduleName = dayCardTitle ?? cluster.name;
+  const headerBadge = isDayCard
+    ? t('itinerary.dayShortBadge', { day: dayKeyParsed })
+    : style.badge;
+  const geoAssignDays = planner.tripDays.days.length > 0 ? planner.tripDays.days : [1];
+  const unscheduledInCluster = distribution.unscheduled;
+  const assignedInCluster = distribution.total - distribution.unscheduled;
+
+  useEffect(() => {
+    if (!geoAssign) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setGeoAssign(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [geoAssign]);
+
+  const openSpotDayPicker = (
+    event: React.MouseEvent<HTMLButtonElement>,
+    spot: Spot,
+  ): void => {
+    event.stopPropagation();
+    ensureFocused();
+    setQuickPicker({ spot, anchor: anchorSpotMenu(event.currentTarget.getBoundingClientRect()) });
+  };
+
+  const openGeoAssign = (event: React.MouseEvent<HTMLButtonElement>): void => {
+    event.stopPropagation();
+    ensureFocused();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 768;
+    setGeoAssign({
+      mode: unscheduledInCluster > 0 ? 'unscheduledOnly' : 'all',
+      anchor: {
+        left: Math.max(8, Math.min(rect.left, viewportWidth - 280)),
+        top: Math.max(8, Math.min(rect.bottom + 4, viewportHeight - 330)),
+      },
+    });
+  };
+
+  const assignClusterDay = (dayNumber: number | null): void => {
+    if (!geoAssign) {
+      return;
+    }
+    void planner.assignClusterToDay(cluster.key, dayNumber, geoAssign.mode);
+    setGeoAssign(null);
+  };
+
+  const addDayAndAssignCluster = (): void => {
+    if (!geoAssign) {
+      return;
+    }
+    const nextDay = planner.addDay();
+    void planner.assignClusterToDay(cluster.key, nextDay, geoAssign.mode);
+    setGeoAssign(null);
+  };
 
   const ensureFocused = (): void => {
     if (dimmed) {
@@ -293,9 +437,9 @@ export function ClusterCard({
 
   return (
     <section
-      className={`overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-opacity ${
-        showDimmed ? 'opacity-45 hover:opacity-90' : ''
-      }`}
+      className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition-opacity ${
+        isUnscheduledCard ? 'border-dashed border-slate-300' : 'border-slate-200'
+      } ${showDimmed ? 'opacity-45 hover:opacity-90' : ''}`}
       style={{ borderLeftColor: style.color, borderLeftWidth: 3 }}
     >
       <header className="flex items-center gap-2 px-2.5 py-2">
@@ -305,26 +449,36 @@ export function ClusterCard({
           aria-expanded={open}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <span
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-            style={{ background: style.color }}
-          >
-            {style.badge}
-          </span>
+          {isDayCard ? (
+            <DayCalendarBadge dayNumber={dayKeyParsed} color={style.color} />
+          ) : (
+            <span
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+              style={{ background: style.color }}
+            >
+              {headerBadge}
+            </span>
+          )}
           <span className="min-w-0 flex-1">
             {renaming ? null : (
               <span className="block truncate text-[13px] font-semibold text-slate-900">
-                {cluster.name}
+                {headerTitle}
               </span>
             )}
             <span className="block truncate text-[11px] text-slate-500">
-              {t('format.spotCount', { count: spots.length })} · {distance} · {duration}
-              {route?.source === 'haversine' ? t('cluster.straightSuffix') : ''}
+              {isUnscheduledCard ? (
+                t('format.spotCount', { count: spots.length })
+              ) : (
+                <>
+                  {t('format.spotCount', { count: spots.length })} · {distance} · {duration}
+                  {route?.source === 'haversine' ? t('cluster.straightSuffix') : ''}
+                </>
+              )}
             </span>
           </span>
         </button>
 
-        {compact && open && spots.length >= 2 ? (
+        {compact && open && spots.length >= 2 && !isUnscheduledCard ? (
           <button
             type="button"
             onClick={(event) => {
@@ -351,7 +505,7 @@ export function ClusterCard({
           </button>
         ) : null}
 
-        {renaming ? (
+        {isDayCard || isUnscheduledCard ? null : renaming ? (
           <input
             autoFocus
             value={draftName}
@@ -411,46 +565,155 @@ export function ClusterCard({
         )}
       </header>
 
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5">
-        <button
-          type="button"
-          onClick={openSchedule}
-          className={`inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-            schedule.dayNumber !== null
-              ? 'bg-brand-50 text-brand-700 hover:bg-brand-100'
-              : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          {schedule.dayNumber !== null ? (
-            <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
-          ) : null}
-          <span className="truncate">
-            {schedule.dayNumber !== null
-              ? formatDayChipLabel(schedule.dayNumber, startDate, 'mobile', t)
-              : t('itinerary.assignDay')}
-          </span>
-          <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
-        </button>
-        {schedule.startTime ? (
-          <button
-            type="button"
-            onClick={openSchedule}
-            className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100"
-          >
-            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="whitespace-nowrap">
-              {t('itinerary.departureTimeLabel', {
-                time: formatClockTime(schedule.startTime, i18n.language),
-              })}
+      {isUnscheduledCard ? null : (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5">
+          {isDayCard ? (
+            <>
+              <button
+                type="button"
+                onClick={openSchedule}
+                className={`inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                  schedule.startTime
+                    ? 'bg-brand-50 text-brand-700 hover:bg-brand-100'
+                    : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {schedule.startTime
+                    ? formatClockTime(schedule.startTime, i18n.language)
+                    : t('itinerary.startTime')}
+                </span>
+                <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  ensureFocused();
+                  setDayPickerOpen(true);
+                }}
+                className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition hover:brightness-95"
+                style={{
+                  backgroundColor: style.soft,
+                  color: style.text,
+                  borderColor: withAlpha(style.color, 0.3),
+                }}
+              >
+                <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {t('itinerary.pickSpots')}
+              </button>
+            </>
+          ) : (
+            <>
+              {allUnscheduledGeo ? (
+                <button
+                  type="button"
+                  onClick={openGeoAssign}
+                  className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100"
+                >
+                  <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t('itinerary.assignDay')}</span>
+                  <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                </button>
+              ) : singleDay !== null ? (
+                (() => {
+                  const singleTone = dayToneForNumber(singleDay);
+                  return (
+                    <button
+                      type="button"
+                      onClick={openGeoAssign}
+                      style={{
+                        backgroundColor: singleTone.soft,
+                        color: singleTone.text,
+                        borderColor: withAlpha(singleTone.color, 0.3),
+                      }}
+                      className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition hover:brightness-95"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: singleTone.color }}
+                      />
+                      <span className="truncate">
+                        {formatDayChipLabel(singleDay, startDate, 'mobile', t)}
+                      </span>
+                      <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </button>
+                  );
+                })()
+              ) : (
+                (() => {
+                  const breakdownTitle = [
+                    ...distribution.days.map((entry) =>
+                      t('itinerary.dayBreakdownItem', { day: entry.day, count: entry.count }),
+                    ),
+                    ...(distribution.unscheduled > 0
+                      ? [
+                          t('itinerary.unscheduledBreakdownItem', {
+                            count: distribution.unscheduled,
+                          }),
+                        ]
+                      : []),
+                  ].join(' · ');
+                  const label =
+                    distribution.unscheduled === 0
+                      ? t('itinerary.daysCountLabel', { count: distribution.days.length })
+                      : t('itinerary.daysCountWithUnscheduled', {
+                          count: distribution.days.length,
+                          unscheduled: distribution.unscheduled,
+                        });
+                  return (
+                    <button
+                      type="button"
+                      onClick={openGeoAssign}
+                      title={breakdownTitle}
+                      className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                      <span
+                        className="inline-flex shrink-0 items-center -space-x-1"
+                        aria-hidden="true"
+                      >
+                        {distribution.days.slice(0, 3).map((entry) => (
+                          <span
+                            key={entry.day}
+                            className="h-2.5 w-2.5 rounded-full ring-[1.5px] ring-white"
+                            style={{ backgroundColor: dayColorForNumber(entry.day) }}
+                          />
+                        ))}
+                      </span>
+                      <span className="truncate">{label}</span>
+                      <ChevronDown
+                        className="h-3 w-3 shrink-0 text-slate-400"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                })()
+              )}
+              {schedule.startTime ? (
+                <button
+                  type="button"
+                  onClick={openSchedule}
+                  className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100"
+                >
+                  <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="whitespace-nowrap">
+                    {t('itinerary.departureTimeLabel', {
+                      time: formatClockTime(schedule.startTime, i18n.language),
+                    })}
+                  </span>
+                </button>
+              ) : null}
+            </>
+          )}
+          {spots.length > 0 && route ? (
+            <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+              {duration} · {distance}
             </span>
-          </button>
-        ) : null}
-        {spots.length > 0 && route ? (
-          <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
-            {duration} · {distance}
-          </span>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      )}
 
       {open ? (
         <div className="border-t border-slate-100">
@@ -474,6 +737,58 @@ export function ClusterCard({
             </div>
           ) : null}
 
+          {isDayCard && spots.length === 0 ? (
+            <div className="space-y-2.5 px-3 py-3">
+              <p className="text-[11.5px] leading-relaxed text-slate-500">
+                {t('itinerary.pickSpotsEmptyHint')}
+              </p>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  ensureFocused();
+                  setDayPickerOpen(true);
+                }}
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('itinerary.pickSpotsForDay', { day: dayKeyParsed })}
+              </button>
+              {planner.fullGeoClusters.length > 0 ? (
+                <div>
+                  <p className="mb-1 text-[10.5px] font-semibold text-slate-500">
+                    {t('itinerary.assignWholeGroup')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {planner.fullGeoClusters.map((geoCluster) => {
+                      const pillStyle = styleForClusterKey(
+                        geoCluster.key,
+                        planner.fullGeoClusters,
+                      );
+                      return (
+                        <button
+                          key={geoCluster.key}
+                          type="button"
+                          onClick={() => void planner.assignClusterToDay(geoCluster.key, dayKeyParsed, 'all')}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                        >
+                          <span
+                            className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+                            style={{ background: pillStyle.soft, color: pillStyle.text }}
+                            aria-hidden="true"
+                          >
+                            {pillStyle.badge}
+                          </span>
+                          <span className="max-w-[120px] truncate">{geoCluster.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+          <>
           <div className="relative">
             <ul
               ref={reorder.listRef}
@@ -563,6 +878,8 @@ export function ClusterCard({
                   : Math.max(0, step.etaMin - (prevStep?.etaMin ?? 0))
                 : 0;
               const showLeg = legKm > 0 && (index > 0 || planner.hasBase);
+              const geoInfo = planner.geoClusterOfSpot(spot.id);
+              const spotDay = planner.effectiveSpotDays.get(spot.id) ?? null;
               const normalizedHours = normalizeOpeningHours(spot.openingHours);
               const hoursDisplay =
                 schedule.startTime && normalizedHours !== '24/7' && normalizedHours !== null
@@ -680,15 +997,29 @@ export function ClusterCard({
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-500">
+                    <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[10.5px] text-slate-500">
                       <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ background: style.color }}
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ background: geoInfo?.color ?? style.color }}
                         aria-hidden="true"
                       />
-                      {categoryLabel(spot.category)}
-                      <span className="text-slate-300">·</span>
-                      {formatDistanceFromBase(spot, planner.base)}
+                      <span className="shrink-0">{categoryLabel(spot.category)}</span>
+                      {isDayCard && geoInfo ? (
+                        <span
+                          className="inline-flex min-w-0 max-w-[96px] shrink items-center gap-1 truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            background: withAlpha(geoInfo.color, 0.12),
+                            color: geoInfo.color,
+                          }}
+                        >
+                          <span className="shrink-0">{geoInfo.badge}</span>
+                          <span className="truncate">{geoInfo.name}</span>
+                        </span>
+                      ) : null}
+                      <span className="shrink-0 text-slate-300">·</span>
+                      <span className="shrink-0">
+                        {formatDistanceFromBase(spot, planner.base)}
+                      </span>
                     </span>
                     {spot.openingHours ? (
                       hoursDisplay ? (
@@ -714,10 +1045,17 @@ export function ClusterCard({
                       )
                     ) : null}
                   </button>
+                  {compact && reorderMode ? null : (
+                    <SpotDayTrigger
+                      dayNumber={spotDay}
+                      variant={compact ? 'mobile' : 'desktop'}
+                      onClick={(event) => openSpotDayPicker(event, spot)}
+                    />
+                  )}
                   {!compact && canReorder ? (
                     <span
                       data-no-drag
-                      className="inline-flex shrink-0 items-center self-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+                      className="hidden shrink-0 items-center self-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs group-hover:inline-flex group-focus-within:inline-flex"
                     >
                       <button
                         type="button"
@@ -774,29 +1112,52 @@ export function ClusterCard({
             ) : null}
           </div>
 
-          <div className={`flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 ${compact ? 'px-2.5 py-2' : 'px-2.5 py-2'}`}>
-            <span className="min-w-0 flex-1 truncate text-[10.5px] font-medium text-slate-500">
-              {counter.label}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                ensureFocused();
-                onOpenMaps(maps.url, maps.warnings);
-              }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:brightness-110"
-              style={{ background: style.color }}
-            >
-              {t('cluster.openGoogleMaps')}
-              <ExternalLink className="h-3 w-3" />
-            </button>
-          </div>
-          {maps.warnings.length > 0 ? (
-            <p className="flex items-start gap-1 border-t border-amber-100 bg-amber-50 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-700">
-              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-              <span>{maps.warnings.map((warning) => translateMessage(warning)).join(' ')}</span>
-            </p>
+          {!isUnscheduledCard ? (
+            <>
+              <div className="border-t border-slate-100 bg-slate-50/60">
+                <div className="h-[3px] w-full bg-slate-200/70" aria-hidden="true">
+                  <div
+                    className="h-full transition-all duration-300"
+                    style={{
+                      width: `${
+                        counter.total > 0
+                          ? Math.round((counter.done / counter.total) * 100)
+                          : 0
+                      }%`,
+                      backgroundColor: style.color,
+                    }}
+                  />
+                </div>
+                <div
+                  className={`flex items-center gap-2 ${compact ? 'px-2.5 py-2' : 'px-2.5 py-2'}`}
+                >
+                  <span className="min-w-0 flex-1 truncate text-[10.5px] font-medium text-slate-500">
+                    {counter.label}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      ensureFocused();
+                      onOpenMaps(maps.url, maps.warnings);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white shadow-sm transition hover:brightness-110"
+                    style={{ background: style.color }}
+                  >
+                    {t('cluster.openGoogleMaps')}
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+              {maps.warnings.length > 0 ? (
+                <p className="flex items-start gap-1 border-t border-amber-100 bg-amber-50 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-700">
+                  <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span>{maps.warnings.map((warning) => translateMessage(warning)).join(' ')}</span>
+                </p>
+              ) : null}
+            </>
           ) : null}
+          </>
+          )}
         </div>
       ) : null}
 
@@ -808,6 +1169,9 @@ export function ClusterCard({
           anchor={menu}
           onEditSpot={onEditSpot}
           onStartNavigation={onStartNavigation}
+          onMoveSpotToDay={(spot, anchor) => {
+            setQuickPicker({ spot, anchor });
+          }}
           onClose={() => {
             setMenu(null);
             setMoveTarget(null);
@@ -815,21 +1179,198 @@ export function ClusterCard({
         />
       ) : null}
 
-      <ClusterScheduleDrawer
-        open={scheduleOpen}
-        clusterName={cluster.name}
-        existingDays={planner.tripDays.days}
-        countsByDay={planner.tripDays.countsByDay}
+      {isDayCard ? (
+        <DaySpotPickerModal
+          open={dayPickerOpen}
+          dayNumber={dayKeyParsed}
+          startDate={startDate}
+          geoClusters={planner.fullGeoClusters}
+          spotById={planner.spotById}
+          effectiveSpotDays={planner.effectiveSpotDays}
+          variant={compact ? 'mobile' : 'desktop'}
+          onSave={planner.assignSpotsToDay}
+          onClose={() => setDayPickerOpen(false)}
+        />
+      ) : null}
+
+      <SpotDayQuickPicker
+        open={quickPicker !== null}
+        spotName={quickPicker?.spot.name ?? ''}
+        currentDay={
+          quickPicker ? (planner.effectiveSpotDays.get(quickPicker.spot.id) ?? null) : null
+        }
+        days={planner.tripDays.days}
         startDate={startDate}
-        dayNumber={schedule.dayNumber}
-        startTime={schedule.startTime}
+        anchor={quickPicker?.anchor ?? null}
         variant={compact ? 'mobile' : 'desktop'}
-        onSave={(patch) => {
-          void planner.updateClusterSchedule(cluster.key, patch);
+        onSelectDay={(dayNumber) => {
+          if (!quickPicker) {
+            return;
+          }
+          void planner.setSpotDay(quickPicker.spot.id, dayNumber);
         }}
-        onDeleteDay={planner.deleteDay}
-        onClose={() => setScheduleOpen(false)}
+        onAddDay={planner.addDay}
+        onClose={() => setQuickPicker(null)}
       />
+
+      {isGeoCard && geoAssign && typeof document !== 'undefined'
+        ? createPortal(
+            <>
+              <button
+                type="button"
+                aria-label={t('common.closeMenu')}
+                onClick={() => setGeoAssign(null)}
+                className="fixed inset-0 z-[1299] cursor-default bg-transparent"
+                style={{ zIndex: 1299 }}
+              />
+              <div
+                role="menu"
+                style={{
+                  position: 'fixed',
+                  left: geoAssign.anchor.left,
+                  top: geoAssign.anchor.top,
+                  zIndex: 1300,
+                }}
+                className="z-[1300] w-[268px] overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xl ring-1 ring-slate-900/5"
+              >
+                <p className="truncate text-[12px] font-semibold text-slate-800">{cluster.name}</p>
+                {distribution.days.length > 0 ? (
+                  <div className="mt-1.5 flex max-h-28 flex-wrap gap-1 overflow-y-auto rounded-lg bg-slate-50 p-1.5 thin-scrollbar">
+                    {distribution.days.map((entry) => {
+                      const entryTone = dayToneForNumber(entry.day);
+                      return (
+                        <span
+                          key={entry.day}
+                          className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold"
+                          style={{
+                            backgroundColor: entryTone.soft,
+                            color: entryTone.text,
+                            borderColor: withAlpha(entryTone.color, 0.25),
+                          }}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: entryTone.color }}
+                            aria-hidden="true"
+                          />
+                          {t('itinerary.dayBreakdownItem', { day: entry.day, count: entry.count })}
+                        </span>
+                      );
+                    })}
+                    {distribution.unscheduled > 0 ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400"
+                          aria-hidden="true"
+                        />
+                        {t('itinerary.unscheduledBreakdownItem', {
+                          count: distribution.unscheduled,
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGeoAssign((current) => (current ? { ...current, mode: 'all' } : current))
+                    }
+                    aria-pressed={geoAssign.mode === 'all'}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                      geoAssign.mode === 'all'
+                        ? 'bg-brand-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {t('itinerary.assignWholeGroup')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={unscheduledInCluster === 0}
+                    onClick={() =>
+                      setGeoAssign((current) =>
+                        current ? { ...current, mode: 'unscheduledOnly' } : current,
+                      )
+                    }
+                    aria-pressed={geoAssign.mode === 'unscheduledOnly'}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition disabled:opacity-40 ${
+                      geoAssign.mode === 'unscheduledOnly'
+                        ? 'bg-brand-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {t('itinerary.assignUnscheduledOnly', { count: unscheduledInCluster })}
+                  </button>
+                </div>
+                <div className="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto thin-scrollbar">
+                  {geoAssignDays.map((day) => (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => assignClusterDay(day)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: dayColorForNumber(day) }}
+                      />
+                      {formatDayChipLabel(day, startDate, 'mobile', t)}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={addDayAndAssignCluster}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    {t('itinerary.addDay')}
+                  </button>
+                  {geoAssign.mode === 'all' && assignedInCluster > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => assignClusterDay(null)}
+                      className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100"
+                    >
+                      {t('itinerary.unscheduled')}
+                    </button>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGeoAssign(null);
+                    setScheduleOpen(true);
+                  }}
+                  className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11.5px] font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('itinerary.startTime')}
+                </button>
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
+
+      {!isUnscheduledCard ? (
+        <ClusterScheduleDrawer
+          open={scheduleOpen}
+          clusterName={cardScheduleName}
+          existingDays={planner.tripDays.days}
+          countsByDay={planner.tripDays.countsByDay}
+          startDate={startDate}
+          dayNumber={schedule.dayNumber}
+          startTime={schedule.startTime}
+          variant={compact ? 'mobile' : 'desktop'}
+          onSave={(patch) => {
+            void planner.updateClusterSchedule(cluster.key, patch);
+          }}
+          onDeleteDay={planner.deleteDay}
+          onClose={() => setScheduleOpen(false)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -841,6 +1382,7 @@ export interface SpotOptionsMenuProps {
   anchor: SpotMenuAnchor;
   onEditSpot: (spot: Spot) => void;
   onStartNavigation?: (spot: Spot, clusterKey: string) => void;
+  onMoveSpotToDay?: (spot: Spot, anchor: SpotMenuAnchor) => void;
   onClose: () => void;
 }
 
@@ -852,6 +1394,7 @@ export function SpotOptionsMenu({
   anchor,
   onEditSpot,
   onStartNavigation,
+  onMoveSpotToDay,
   onClose,
 }: SpotOptionsMenuProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -892,6 +1435,20 @@ export function SpotOptionsMenu({
           <Pencil className="h-3 w-3" />
           {t('cluster.editSpot')}
         </button>
+        {onMoveSpotToDay ? (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onMoveSpotToDay(spot, anchor);
+              onClose();
+            }}
+            className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-medium text-slate-600 transition hover:bg-slate-50"
+          >
+            <CalendarDays className="h-3 w-3" />
+            {t('itinerary.moveSpotToDay')}
+          </button>
+        ) : null}
         <button
           type="button"
           role="menuitem"
@@ -910,10 +1467,10 @@ export function SpotOptionsMenu({
           {t('cluster.moveCluster')}
         </p>
         <div className="max-h-40 overflow-y-auto thin-scrollbar">
-          {planner.clusters
+          {planner.fullGeoClusters
             .filter((candidate) => candidate.key !== currentClusterKey)
             .map((candidate) => {
-              const candidateStyle = styleForClusterKey(candidate.key, planner.allClusters);
+              const candidateStyle = styleForClusterKey(candidate.key, planner.fullGeoClusters);
               return (
                 <button
                   key={candidate.key}

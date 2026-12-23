@@ -1,4 +1,9 @@
-import type { Cluster, ClusterMetaEntry } from './types.js';
+import { centroidOf } from './geo.js';
+import {
+  DAY_CLUSTER_KEY_PREFIX,
+  UNSCHEDULED_DAY_KEY,
+} from './types.js';
+import type { Cluster, ClusterMetaEntry, GeoPoint, Spot } from './types.js';
 
 /** Maximum number of itinerary days supported for a trip. */
 export const MAX_TRIP_DAYS = 30;
@@ -44,6 +49,7 @@ export interface TripDaysSummary {
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const START_TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DAY_CLUSTER_KEY_REGEX = /^day-([1-9]|[12]\d|30)$/;
 
 function pad(value: number, length: number): string {
   return String(value).padStart(length, '0');
@@ -89,6 +95,287 @@ export function isValidDayNumber(value: unknown): value is number {
     value >= 1 &&
     value <= MAX_TRIP_DAYS
   );
+}
+
+/** Builds the reserved cluster key for an itinerary day (`"day-<n>"`). */
+export function dayClusterKey(dayNumber: number): string {
+  return `${DAY_CLUSTER_KEY_PREFIX}${dayNumber}`;
+}
+
+/** True when `key` is a reserved day cluster key (`day-1`..`day-30` or `day-unscheduled`). */
+export function isDayClusterKey(key: string | null | undefined): boolean {
+  if (typeof key !== 'string') {
+    return false;
+  }
+  return key === UNSCHEDULED_DAY_KEY || DAY_CLUSTER_KEY_REGEX.test(key);
+}
+
+/** Parses a reserved day cluster key into its day number or `'unscheduled'`; `null` otherwise. */
+export function parseDayClusterKey(
+  key: string | null | undefined,
+): number | 'unscheduled' | null {
+  if (typeof key !== 'string') {
+    return null;
+  }
+  if (key === UNSCHEDULED_DAY_KEY) {
+    return 'unscheduled';
+  }
+  const match = DAY_CLUSTER_KEY_REGEX.exec(key);
+  if (!match) {
+    return null;
+  }
+  return Number(match[1]);
+}
+
+/** True when at least one spot carries an explicit valid `dayNumber`. */
+export function hasExplicitSpotDays(spots: readonly Spot[]): boolean {
+  return spots.some((spot) => isValidDayNumber(spot.dayNumber));
+}
+
+/**
+ * Resolves the effective itinerary day of every spot.
+ * Explicit `spot.dayNumber` values take precedence; otherwise falls back to the
+ * legacy mapping where a spot's geo cluster key carries the day in `ClusterMeta`.
+ */
+export function resolveEffectiveSpotDays(
+  spots: readonly Spot[],
+  geoClusters: readonly Cluster[],
+  clusterMeta: readonly ClusterMetaEntry[],
+): Map<string, number | null> {
+  const effective = new Map<string, number | null>();
+  if (hasExplicitSpotDays(spots)) {
+    for (const spot of spots) {
+      effective.set(spot.id, isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null);
+    }
+    return effective;
+  }
+
+  const clusterKeyBySpotId = new Map<string, string>();
+  for (const cluster of geoClusters) {
+    for (const spotId of cluster.spotIds) {
+      if (!clusterKeyBySpotId.has(spotId)) {
+        clusterKeyBySpotId.set(spotId, cluster.key);
+      }
+    }
+  }
+  const dayByClusterKey = new Map<string, number | null>();
+  for (const entry of clusterMeta) {
+    dayByClusterKey.set(
+      entry.clusterKey,
+      isValidDayNumber(entry.dayNumber) ? entry.dayNumber : null,
+    );
+  }
+
+  for (const spot of spots) {
+    const clusterKey = clusterKeyBySpotId.get(spot.id);
+    const legacyDay = clusterKey !== undefined ? dayByClusterKey.get(clusterKey) : undefined;
+    effective.set(spot.id, isValidDayNumber(legacyDay) ? legacyDay : null);
+  }
+  return effective;
+}
+
+/**
+ * Resolves the start time for an itinerary day.
+ * Direct `day-<n>` metadata wins; otherwise falls back to the earliest valid
+ * start time among legacy geo-cluster metadata entries assigned to that day.
+ */
+export function resolveDayStartTime(
+  dayNumber: number,
+  clusterMeta: readonly ClusterMetaEntry[],
+  geoClusters?: readonly Cluster[],
+): string | null {
+  const metaByKey = indexClusterMeta(clusterMeta);
+  const directTime = metaByKey.get(dayClusterKey(dayNumber))?.startTime;
+  if (isValidStartTime(directTime)) {
+    return directTime;
+  }
+
+  if (!geoClusters) {
+    return null;
+  }
+
+  const geoKeys = new Set(geoClusters.map((cluster) => cluster.key));
+  let earliest: string | null = null;
+  for (const entry of clusterMeta) {
+    if (isDayClusterKey(entry.clusterKey)) {
+      continue;
+    }
+    if (geoClusters.length > 0 && !geoKeys.has(entry.clusterKey)) {
+      continue;
+    }
+    const entryTime = entry.startTime;
+    if (entry.dayNumber !== dayNumber || !isValidStartTime(entryTime)) {
+      continue;
+    }
+    if (earliest === null || entryTime < earliest) {
+      earliest = entryTime;
+    }
+  }
+  return earliest;
+}
+
+export interface BuildDayClustersOptions {
+  /** Trip start date; keeps Day 1 visible for a trip with spots but no assigned day. */
+  startDate?: string | null;
+  /** Extra day numbers to include even when they have no spots. */
+  extraDays?: readonly number[];
+  /** Whether to append the unscheduled bucket when it has spots (default `true`). */
+  includeUnscheduled?: boolean;
+}
+
+/**
+ * Builds synthetic itinerary-day clusters (`day-<n>`) plus an optional
+ * `day-unscheduled` bucket from the effective spot-day assignment.
+ */
+export function buildDayClusters(
+  spots: readonly Spot[],
+  geoClusters: readonly Cluster[],
+  clusterMeta: readonly ClusterMetaEntry[],
+  options: BuildDayClustersOptions = {},
+): Cluster[] {
+  const effectiveDays = resolveEffectiveSpotDays(spots, geoClusters, clusterMeta);
+  const spotById = new Map(spots.map((spot) => [spot.id, spot]));
+  const spotIdsByDay = new Map<number, string[]>();
+  const unscheduledIds: string[] = [];
+
+  for (const spot of spots) {
+    const day = effectiveDays.get(spot.id) ?? null;
+    if (isValidDayNumber(day)) {
+      spotIdsByDay.set(day, [...(spotIdsByDay.get(day) ?? []), spot.id]);
+    } else {
+      unscheduledIds.push(spot.id);
+    }
+  }
+
+  let maxDay = 0;
+  for (const day of spotIdsByDay.keys()) {
+    maxDay = Math.max(maxDay, day);
+  }
+  for (const extraDay of options.extraDays ?? []) {
+    if (isValidDayNumber(extraDay)) {
+      maxDay = Math.max(maxDay, extraDay);
+    }
+  }
+
+  let days: number[];
+  if (maxDay >= 1) {
+    days = Array.from({ length: maxDay }, (_, index) => index + 1);
+  } else if (spots.length > 0 && isValidIsoDate(options.startDate)) {
+    days = [1];
+  } else {
+    days = [];
+  }
+
+  const toPoints = (spotIds: readonly string[]): GeoPoint[] =>
+    spotIds
+      .map((id) => spotById.get(id))
+      .filter((spot): spot is Spot => spot !== undefined)
+      .map((spot) => ({ lat: spot.lat, lng: spot.lng }));
+
+  const clusters: Cluster[] = days.map((day) => {
+    const spotIds = spotIdsByDay.get(day) ?? [];
+    return {
+      key: dayClusterKey(day),
+      name: `Ngày ${day}`,
+      spotIds: [...spotIds],
+      centroid: centroidOf(toPoints(spotIds)),
+    };
+  });
+
+  if (options.includeUnscheduled !== false && unscheduledIds.length > 0) {
+    clusters.push({
+      key: UNSCHEDULED_DAY_KEY,
+      name: 'Chưa xếp ngày',
+      spotIds: [...unscheduledIds],
+      centroid: centroidOf(toPoints(unscheduledIds)),
+    });
+  }
+
+  return clusters;
+}
+
+/** Filters spots by an itinerary day filter using their effective day map. */
+export function filterSpotsByDay(
+  spots: readonly Spot[],
+  effectiveSpotDays: ReadonlyMap<string, number | null>,
+  dayFilter: DayFilter,
+): Spot[] {
+  if (dayFilter === 'all') {
+    return [...spots];
+  }
+  if (dayFilter === 'unscheduled') {
+    return spots.filter((spot) => (effectiveSpotDays.get(spot.id) ?? null) === null);
+  }
+  return spots.filter((spot) => effectiveSpotDays.get(spot.id) === dayFilter);
+}
+
+/** Filters synthetic day clusters by an itinerary day filter. */
+export function filterDayClustersByDay(
+  dayClusters: readonly Cluster[],
+  dayFilter: DayFilter,
+): Cluster[] {
+  if (dayFilter === 'all') {
+    return [...dayClusters];
+  }
+  if (dayFilter === 'unscheduled') {
+    return dayClusters.filter((cluster) => cluster.key === UNSCHEDULED_DAY_KEY);
+  }
+  const key = dayClusterKey(dayFilter);
+  return dayClusters.filter((cluster) => cluster.key === key);
+}
+
+/**
+ * Summarizes how spots are distributed across itinerary days.
+ * Counts are spot counts (not cluster counts); days stay contiguous from 1.
+ */
+export function listTripDaysFromSpots(
+  spots: readonly Spot[],
+  geoClusters: readonly Cluster[],
+  clusterMeta: readonly ClusterMetaEntry[],
+  options: { startDate?: string | null; extraDays?: readonly number[] } = {},
+): TripDaysSummary {
+  const effectiveDays = resolveEffectiveSpotDays(spots, geoClusters, clusterMeta);
+  const countsByDay: Record<number, number> = {};
+  let unscheduledCount = 0;
+
+  for (const spot of spots) {
+    const day = effectiveDays.get(spot.id) ?? null;
+    if (isValidDayNumber(day)) {
+      countsByDay[day] = (countsByDay[day] ?? 0) + 1;
+    } else {
+      unscheduledCount += 1;
+    }
+  }
+
+  let maxDay = 0;
+  for (const key of Object.keys(countsByDay)) {
+    maxDay = Math.max(maxDay, Number(key));
+  }
+  for (const extraDay of options.extraDays ?? []) {
+    if (isValidDayNumber(extraDay)) {
+      maxDay = Math.max(maxDay, extraDay);
+    }
+  }
+
+  let days: number[];
+  if (maxDay >= 1) {
+    days = Array.from({ length: maxDay }, (_, index) => index + 1);
+    for (const day of days) {
+      countsByDay[day] = countsByDay[day] ?? 0;
+    }
+  } else if (spots.length > 0 && isValidIsoDate(options.startDate)) {
+    days = [1];
+    countsByDay[1] = 0;
+  } else {
+    days = [];
+  }
+
+  return {
+    days,
+    hasUnscheduled: unscheduledCount > 0,
+    countsByDay,
+    unscheduledCount,
+  };
 }
 
 export function isClusterMetaEmpty(

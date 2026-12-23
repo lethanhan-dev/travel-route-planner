@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import L from 'leaflet';
 import {
   Circle,
   MapContainer,
@@ -33,9 +32,18 @@ import {
   Navigation,
   Pencil,
   Plus,
+  RotateCcw,
+  RotateCw,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import {
+  L,
+  getMapBearing,
+  resetMapNorth,
+  setMapBearing,
+  signedBearingOffsetDeg,
+} from '../lib/leafletRotate';
 import {
   ClusteringAlgorithm,
   CORE_CLUSTER_KEY,
@@ -43,6 +51,7 @@ import {
   OUTLIER_CLUSTER_KEY,
   POI_MIN_ZOOM,
   SpotCategory,
+  UNSCHEDULED_DAY_KEY,
   bearingDeg,
   circularMeanBearingDeg,
   destinationPoint,
@@ -381,9 +390,164 @@ function MapCanvasClickHandler({
   return null;
 }
 
+const FOLLOW_PASSIVE_DEADBAND_PX = 14;
+const FOLLOW_PASSIVE_COOLDOWN_MS = 600;
+const GPS_GLIDE_DURATION_MS = 450;
+const GPS_SNAP_DISTANCE_KM = 0.5;
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+/**
+ * Imperatively animates the live GPS dot and accuracy ring at 60fps via
+ * `requestAnimationFrame` so noisy updates glide smoothly instead of jumping.
+ */
+function SmoothGpsLayer({
+  userLocation,
+  accuracyRadius,
+  icon,
+  tooltipLabel,
+  zIndexOffset,
+}: {
+  userLocation: UserLocation | null;
+  accuracyRadius: number | null;
+  icon: L.DivIcon;
+  tooltipLabel: string;
+  zIndexOffset: number;
+}): null {
+  const map = useMap();
+  const markerRef = useRef<L.Marker | null>(null);
+  const circleRef = useRef<L.Circle | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const currentRef = useRef<{ lat: number; lng: number; radius: number } | null>(null);
+
+  useEffect(() => {
+    const cancelFrame = (): void => {
+      if (frameRef.current !== null) {
+        window.cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+    };
+
+    if (!userLocation) {
+      cancelFrame();
+      markerRef.current?.remove();
+      circleRef.current?.remove();
+      markerRef.current = null;
+      circleRef.current = null;
+      currentRef.current = null;
+      return;
+    }
+
+    const targetLat = userLocation.lat;
+    const targetLng = userLocation.lng;
+    const targetRadius = accuracyRadius ?? 20;
+
+    if (!markerRef.current || !circleRef.current) {
+      const circle = L.circle([targetLat, targetLng], {
+        radius: targetRadius,
+        interactive: false,
+        color: '#2563EB',
+        weight: 1,
+        fillColor: '#3B82F6',
+        fillOpacity: 0.14,
+      }).addTo(map);
+      const marker = L.marker([targetLat, targetLng], {
+        icon,
+        zIndexOffset,
+      }).addTo(map);
+      marker.bindTooltip(tooltipLabel, {
+        direction: 'top',
+        offset: [0, -10],
+        opacity: 1,
+        className: 'map-tooltip',
+      });
+      circleRef.current = circle;
+      markerRef.current = marker;
+      currentRef.current = { lat: targetLat, lng: targetLng, radius: targetRadius };
+      return;
+    }
+
+    markerRef.current.setZIndexOffset(zIndexOffset);
+    markerRef.current.setTooltipContent(tooltipLabel);
+
+    const start = currentRef.current ?? { lat: targetLat, lng: targetLng, radius: targetRadius };
+    const distKm = haversineKm(
+      { lat: start.lat, lng: start.lng },
+      { lat: targetLat, lng: targetLng },
+    );
+    if (distKm > GPS_SNAP_DISTANCE_KM) {
+      cancelFrame();
+      markerRef.current.setLatLng([targetLat, targetLng]);
+      circleRef.current.setLatLng([targetLat, targetLng]);
+      circleRef.current.setRadius(targetRadius);
+      currentRef.current = { lat: targetLat, lng: targetLng, radius: targetRadius };
+      return;
+    }
+
+    cancelFrame();
+    const startTime = performance.now();
+    const step = (now: number): void => {
+      const progress = Math.min(1, Math.max(0, (now - startTime) / GPS_GLIDE_DURATION_MS));
+      const eased = easeOutCubic(progress);
+      const lat = start.lat + (targetLat - start.lat) * eased;
+      const lng = start.lng + (targetLng - start.lng) * eased;
+      const radius = start.radius + (targetRadius - start.radius) * eased;
+      markerRef.current?.setLatLng([lat, lng]);
+      circleRef.current?.setLatLng([lat, lng]);
+      circleRef.current?.setRadius(radius);
+      currentRef.current = { lat, lng, radius };
+      if (progress < 1) {
+        frameRef.current = window.requestAnimationFrame(step);
+      } else {
+        frameRef.current = null;
+      }
+    };
+    frameRef.current = window.requestAnimationFrame(step);
+  }, [map, userLocation, accuracyRadius, icon, tooltipLabel, zIndexOffset]);
+
+  useEffect(() => {
+    return () => {
+      if (frameRef.current !== null) {
+        window.cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
+      }
+      markerRef.current?.remove();
+      circleRef.current?.remove();
+      markerRef.current = null;
+      circleRef.current = null;
+      currentRef.current = null;
+    };
+  }, []);
+
+  return null;
+}
+
+/** Reports live map bearing changes from `leaflet-rotate`. */
+function MapRotationController({ onBearingChange }: { onBearingChange: (bearing: number) => void }): null {
+  const map = useMap();
+  const onBearingChangeRef = useRef(onBearingChange);
+  onBearingChangeRef.current = onBearingChange;
+
+  useEffect(() => {
+    const sync = (): void => {
+      onBearingChangeRef.current(getMapBearing(map));
+    };
+    sync();
+    map.on('rotate', sync);
+    return () => {
+      map.off('rotate', sync);
+    };
+  }, [map]);
+
+  return null;
+}
+
 /**
  * Keeps the map centered on the live GPS dot while in Follow mode.
- * Uses `dragstart` (not `movestart`) so programmatic pan/fly never cancels follow.
+ * Uses `dragstart` (not `movestart`) so programmatic pan/fly never cancels follow,
+ * and applies passive deadband + cooldown so minor GPS drift never stutters pans.
  */
 function MapFollowController({
   gpsMode,
@@ -411,6 +575,7 @@ function MapFollowController({
   const lastSeqRef = useRef(-1);
   const hasAutoCenteredRef = useRef(false);
   const lastLatLngRef = useRef<L.LatLng | null>(null);
+  const lastPassivePanAtRef = useRef(0);
   const insetRef = useRef({ mobileBottomInset, runnerVisible });
   insetRef.current = { mobileBottomInset, runnerVisible };
 
@@ -420,6 +585,7 @@ function MapFollowController({
         hasAutoCenteredRef.current = false;
         lastSeqRef.current = -1;
         lastLatLngRef.current = null;
+        lastPassivePanAtRef.current = 0;
       }
       return;
     }
@@ -430,9 +596,12 @@ function MapFollowController({
     const isMobileInset =
       (inset.mobileBottomInset || inset.runnerVisible) && map.getSize().x < 768;
     const yOffset = isMobileInset ? 80 : 0;
+    const bearingRad = (-getMapBearing(map) * Math.PI) / 180;
+    const offsetX = -yOffset * Math.sin(bearingRad);
+    const offsetY = yOffset * Math.cos(bearingRad);
     const zoom = Math.max(map.getZoom(), 15);
     const latLng = L.latLng(userLocation.lat, userLocation.lng);
-    const centerPoint = map.project(latLng, zoom).add(L.point(0, yOffset));
+    const centerPoint = map.project(latLng, zoom).add(L.point(offsetX, offsetY));
     const targetCenter = map.unproject(centerPoint, zoom);
 
     const currentZoom = map.getZoom();
@@ -453,11 +622,18 @@ function MapFollowController({
       lastSeqRef.current = recenterSeq;
       hasAutoCenteredRef.current = true;
       lastLatLngRef.current = latLng;
+      lastPassivePanAtRef.current = performance.now();
       return;
     }
-    if (lastLatLngRef.current === null || !lastLatLngRef.current.equals(latLng)) {
-      map.panTo(targetCenter, { animate: true, duration: 0.35 });
+    const now = performance.now();
+    if (
+      distPx >= FOLLOW_PASSIVE_DEADBAND_PX &&
+      now - lastPassivePanAtRef.current >= FOLLOW_PASSIVE_COOLDOWN_MS &&
+      (lastLatLngRef.current === null || !lastLatLngRef.current.equals(latLng))
+    ) {
+      map.panTo(targetCenter, { animate: true, duration: 0.55 });
       lastLatLngRef.current = latLng;
+      lastPassivePanAtRef.current = now;
     }
   }, [gpsMode, userLocation, recenterSeq, map]);
 
@@ -901,6 +1077,8 @@ export function MapView({
   const markerRefs = useRef(new Map<string, L.Marker | null>());
   const mapRef = useRef<L.Map | null>(null);
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
+  const [mapBearing, setMapBearingState] = useState(0);
+  const isMapRotated = Math.abs(signedBearingOffsetDeg(mapBearing)) > 0.5;
 
   /* ------------------------------------------------- gps recenter & go-to-base */
   const [internalUserLocation, setInternalUserLocation] = useState<UserLocation | null>(null);
@@ -1394,6 +1572,9 @@ export function MapView({
     let highlighted: { key: string; clusterKey: string; positions: L.LatLngTuple[]; color: string; isRoad: boolean } | null = null;
 
     for (const cluster of clusters) {
+      if (cluster.key === UNSCHEDULED_DAY_KEY) {
+        continue;
+      }
       const style = styleForClusterKey(cluster.key, allClusters);
       const route = routeOfCluster(cluster.key);
       const ordered = orderedByCluster.get(cluster.key) ?? [];
@@ -1702,6 +1883,12 @@ export function MapView({
         zoom={DEFAULT_ZOOM}
         scrollWheelZoom
         zoomControl={false}
+        rotate
+        touchRotate
+        touchPitch={false}
+        shiftKeyRotate
+        pitchDrag={false}
+        rotateControl={false}
       >
         <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} maxZoom={19} />
         <MapHandle
@@ -1710,6 +1897,7 @@ export function MapView({
             setMapInstance(instance);
           }}
         />
+        <MapRotationController onBearingChange={setMapBearingState} />
         <MapFollowController
           gpsMode={effectiveGpsMode}
           userLocation={userLocation}
@@ -1938,31 +2126,13 @@ export function MapView({
           </Marker>
         ) : null}
 
-        {userLocation ? (
-          <Circle
-            center={[userLocation.lat, userLocation.lng]}
-            radius={accuracyRadius ?? 20}
-            interactive={false}
-            pathOptions={{
-              color: '#2563EB',
-              weight: 1,
-              fillColor: '#3B82F6',
-              fillOpacity: 0.14,
-            }}
-          />
-        ) : null}
-
-        {userLocation ? (
-          <Marker
-            position={[userLocation.lat, userLocation.lng]}
-            icon={gpsIcon}
-            zIndexOffset={runnerActive ? 560 : 450}
-          >
-            <Tooltip direction="top" offset={[0, -10]} opacity={1} className="map-tooltip">
-              {t('map.youAreHere')}
-            </Tooltip>
-          </Marker>
-        ) : null}
+        <SmoothGpsLayer
+          userLocation={userLocation}
+          accuracyRadius={accuracyRadius}
+          icon={gpsIcon}
+          tooltipLabel={t('map.youAreHere')}
+          zIndexOffset={runnerActive ? 560 : 450}
+        />
 
         {pickMode && draftPick ? (
           <Marker
@@ -2612,6 +2782,58 @@ export function MapView({
             >
               <Maximize2 className="h-4 w-4" />
             </button>
+          </div>
+
+          <div
+            className={`${
+              isMapRotated ? 'flex' : 'hidden md:flex'
+            } flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur`}
+          >
+            <button
+              type="button"
+              onClick={() => resetMapNorth(mapRef.current)}
+              title={isMapRotated ? t('map.resetNorth') : t('map.compassHint')}
+              aria-label={t('map.resetNorth')}
+              className={`flex h-9 w-9 items-center justify-center transition ${
+                isMapRotated
+                  ? 'text-rose-600 hover:bg-rose-50'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 transition-transform duration-150"
+                style={{ transform: `rotate(${-mapBearing}deg)` }}
+                aria-hidden="true"
+              >
+                <polygon points="12,3 15,12 9,12" fill="currentColor" className="text-rose-500" />
+                <polygon points="12,21 15,12 9,12" fill="currentColor" className="text-slate-300" />
+              </svg>
+            </button>
+            <div className="hidden md:flex flex-col">
+              <span className="h-px bg-slate-200" />
+              <div className="flex">
+                <button
+                  type="button"
+                  onClick={() => setMapBearing(mapRef.current, mapBearing - 30, true)}
+                  title={t('map.rotateLeft')}
+                  aria-label={t('map.rotateLeft')}
+                  className="flex h-7 w-[18px] items-center justify-center text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+                <span className="w-px bg-slate-200" />
+                <button
+                  type="button"
+                  onClick={() => setMapBearing(mapRef.current, mapBearing + 30, true)}
+                  title={t('map.rotateRight')}
+                  aria-label={t('map.rotateRight')}
+                  className="flex h-7 w-[17px] items-center justify-center text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <RotateCw className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 

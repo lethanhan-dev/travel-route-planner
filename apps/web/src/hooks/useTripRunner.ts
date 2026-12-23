@@ -76,7 +76,10 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
   const cluster =
     clusterKey === null
       ? null
-      : (planner.allClusters.find((candidate) => candidate.key === clusterKey) ?? null);
+      : (planner.allClusters.find((candidate) => candidate.key === clusterKey) ??
+        planner.allDayClusters.find((candidate) => candidate.key === clusterKey) ??
+        planner.allGeoClusters.find((candidate) => candidate.key === clusterKey) ??
+        null);
   const orderedSpots = cluster ? planner.orderedSpots(cluster) : [];
   const activeSpot =
     state.status === 'active' ? (planner.spotById.get(state.spotId) ?? null) : null;

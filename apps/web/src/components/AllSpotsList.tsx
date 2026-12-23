@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink, MoreVertical, Search, X } from 'lucide-react';
-import type { Cluster, Spot } from '@travel-planner/shared';
+import { filterSpotsByDay, type Cluster, type Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
-import { categoryColor, styleForClusterKey, withAlpha } from '../lib/clusterColors';
+import { categoryColor, withAlpha } from '../lib/clusterColors';
 import { categoryLabel } from '../lib/categories';
 import { filterMasterSpots } from '../lib/spotList';
 import { SpotOptionsMenu, anchorSpotMenu, type SpotMenuAnchor } from './ClusterCard';
+import { SpotDayTrigger } from './DayBadge';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
+import { SpotDayQuickPicker } from './SpotDayQuickPicker';
 
 export interface AllSpotsListProps {
   planner: TripPlanner;
@@ -32,10 +34,22 @@ export function AllSpotsList({
   const [searchQuery, setSearchQuery] = useState('');
   const [menuAnchor, setMenuAnchor] = useState<SpotMenuAnchor | null>(null);
   const [menuSpot, setMenuSpot] = useState<Spot | null>(null);
+  const [quickPicker, setQuickPicker] = useState<{
+    spot: Spot;
+    anchor: SpotMenuAnchor;
+  } | null>(null);
+
+  const dayFilteredSpots = useMemo(
+    () =>
+      planner.dayFilter === 'all'
+        ? planner.visibleSpots
+        : filterSpotsByDay(planner.visibleSpots, planner.effectiveSpotDays, planner.dayFilter),
+    [planner.visibleSpots, planner.effectiveSpotDays, planner.dayFilter],
+  );
 
   const baseSpots = useMemo(
-    () => [...planner.visibleSpots].sort((a, b) => a.sortOrder - b.sortOrder),
-    [planner.visibleSpots],
+    () => [...dayFilteredSpots].sort((a, b) => a.sortOrder - b.sortOrder),
+    [dayFilteredSpots],
   );
 
   const clusterBySpotId = useMemo(() => {
@@ -62,6 +76,7 @@ export function AllSpotsList({
     setSearchQuery('');
     setMenuAnchor(null);
     setMenuSpot(null);
+    setQuickPicker(null);
   }, [planner.activeTripId]);
 
   const resetFilter = (): void => {
@@ -129,10 +144,8 @@ export function AllSpotsList({
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white divide-y divide-slate-100">
           {filteredSpots.map((spot) => {
-            const ownerCluster = clusterBySpotId.get(spot.id);
-            const style = ownerCluster
-              ? styleForClusterKey(ownerCluster.key, planner.allClusters)
-              : null;
+            const geoInfo = planner.geoClusterOfSpot(spot.id);
+            const spotDay = planner.effectiveSpotDays.get(spot.id) ?? null;
             const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
             return (
               <div
@@ -164,13 +177,16 @@ export function AllSpotsList({
                       aria-hidden="true"
                     />
                     <span className="shrink-0">{categoryLabel(spot.category)}</span>
-                    {style && ownerCluster ? (
+                    {geoInfo ? (
                       <span
                         className="inline-flex min-w-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                        style={{ background: withAlpha(style.color, 0.12), color: style.color }}
+                        style={{
+                          background: withAlpha(geoInfo.color, 0.12),
+                          color: geoInfo.color,
+                        }}
                       >
-                        <span className="shrink-0">{style.badge}</span>
-                        <span className="truncate">{ownerCluster.name}</span>
+                        <span className="shrink-0">{geoInfo.badge}</span>
+                        <span className="truncate">{geoInfo.name}</span>
                       </span>
                     ) : null}
                   </span>
@@ -182,6 +198,17 @@ export function AllSpotsList({
                     />
                   ) : null}
                 </button>
+                <SpotDayTrigger
+                  dayNumber={spotDay}
+                  variant={variant}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setQuickPicker({
+                      spot,
+                      anchor: anchorSpotMenu(event.currentTarget.getBoundingClientRect()),
+                    });
+                  }}
+                />
                 <a
                   href={mapsUrl}
                   target="_blank"
@@ -217,6 +244,7 @@ export function AllSpotsList({
               anchor={menuAnchor}
               onEditSpot={onEditSpot}
               onStartNavigation={menuClusterKey ? onStartNavigation : undefined}
+              onMoveSpotToDay={(spot, anchor) => setQuickPicker({ spot, anchor })}
               onClose={() => {
                 setMenuAnchor(null);
                 setMenuSpot(null);
@@ -225,6 +253,26 @@ export function AllSpotsList({
           );
         })()
       ) : null}
+
+      <SpotDayQuickPicker
+        open={quickPicker !== null}
+        spotName={quickPicker?.spot.name ?? ''}
+        currentDay={
+          quickPicker ? (planner.effectiveSpotDays.get(quickPicker.spot.id) ?? null) : null
+        }
+        days={planner.tripDays.days}
+        startDate={planner.activeTrip?.startDate ?? null}
+        anchor={quickPicker?.anchor ?? null}
+        variant={variant}
+        onSelectDay={(dayNumber) => {
+          if (!quickPicker) {
+            return;
+          }
+          void planner.setSpotDay(quickPicker.spot.id, dayNumber);
+        }}
+        onAddDay={planner.addDay}
+        onClose={() => setQuickPicker(null)}
+      />
     </div>
   );
 }

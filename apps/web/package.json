@@ -16,6 +16,7 @@
     "@travel-planner/shared": "workspace:*",
     "i18next": "^27.2.12",
     "leaflet": "^1.9.4",
+    "leaflet-rotate": "^0.6.2",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

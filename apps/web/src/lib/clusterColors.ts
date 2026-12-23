@@ -1,6 +1,8 @@
 import {
   CORE_CLUSTER_KEY,
   OUTLIER_CLUSTER_KEY,
+  UNSCHEDULED_DAY_KEY,
+  parseDayClusterKey,
   type Cluster,
   type SpotCategory,
 } from '@travel-planner/shared';
@@ -12,6 +14,20 @@ export const CLUSTER_PALETTE = [
   '#4F46E5',
   '#0284C7',
   '#DB2777',
+] as const;
+
+/** Ten distinct high-contrast colours used for itinerary days. */
+export const DAY_PALETTE = [
+  '#0D9488',
+  '#EA580C',
+  '#4F46E5',
+  '#0284C7',
+  '#DB2777',
+  '#16A34A',
+  '#D97706',
+  '#9333EA',
+  '#DC2626',
+  '#0891B2',
 ] as const;
 
 /** Neutral slate used for spots that no cluster claimed. */
@@ -54,13 +70,32 @@ function tone(color: string, text: string): ClusterTone {
   return { color, soft: withAlpha(color, 0.12), text };
 }
 
+/** Deterministic day colour: 1-indexed into the 10-colour day palette. */
+export function dayColorForNumber(dayNumber: number): string {
+  if (!Number.isFinite(dayNumber) || dayNumber <= 0) {
+    return DAY_PALETTE[0];
+  }
+  const index = (Math.floor(dayNumber) - 1) % DAY_PALETTE.length;
+  return DAY_PALETTE[index] ?? DAY_PALETTE[0];
+}
+
+/** Soft + solid tone pair for an itinerary day number. */
+export function dayToneForNumber(dayNumber: number): ClusterTone {
+  const color = dayColorForNumber(dayNumber);
+  return tone(color, color);
+}
+
 /** Palette colour for a cluster key; outliers get the neutral slate. */
 export function colorForKey(key: string): string {
-  if (key === OUTLIER_CLUSTER_KEY) {
+  if (key === OUTLIER_CLUSTER_KEY || key === UNSCHEDULED_DAY_KEY) {
     return OUTLIER_COLOR;
   }
   if (key === CORE_CLUSTER_KEY) {
     return CORE_COLOR;
+  }
+  const day = parseDayClusterKey(key);
+  if (typeof day === 'number') {
+    return dayColorForNumber(day);
   }
   const index = clusterIndexForKey(key);
   if (index === null) {
@@ -74,11 +109,15 @@ export function colorForKey(key: string): string {
 
 /**
  * Numeric ordinal encoded in a cluster key.
- * `cluster-1` → 1, `core` → 0, anything unrecognised → `null`.
+ * `cluster-1` → 1, `day-1` → 1, `core` → 0, anything unrecognised → `null`.
  */
 export function clusterIndexForKey(key: string): number | null {
   if (key === CORE_CLUSTER_KEY) {
     return 0;
+  }
+  const day = parseDayClusterKey(key);
+  if (typeof day === 'number') {
+    return day;
   }
   const match = /^cluster-(\d+)$/.exec(key);
   if (!match?.[1]) {
@@ -115,7 +154,7 @@ export interface ClusterStyle extends ClusterTone {
 }
 
 function resolveClusterStyle(key: string, position: number): ClusterStyle {
-  if (key === OUTLIER_CLUSTER_KEY) {
+  if (key === OUTLIER_CLUSTER_KEY || key === UNSCHEDULED_DAY_KEY) {
     return { key, badge: '?', ...toneForKey(OUTLIER_CLUSTER_KEY) };
   }
   const index = clusterIndexForKey(key);
