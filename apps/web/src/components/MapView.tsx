@@ -232,6 +232,44 @@ function isMapReady(map: L.Map): boolean {
   return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
 }
 
+function fitBoundsWithPadding(
+  map: L.Map,
+  bounds: L.LatLngBounds,
+  mobileBottomInset: boolean,
+  mobileSheetOpen: boolean,
+  hasDayBar: boolean,
+  options: { animate: boolean; duration?: number; maxZoom?: number },
+): void {
+  const size = map.getSize();
+  const padding = computeClusterFocusPadding(
+    size.y,
+    mobileBottomInset,
+    mobileSheetOpen,
+    hasDayBar,
+  );
+  const innerW = size.x - padding.paddingTopLeft[0] - padding.paddingBottomRight[0];
+  const innerH = size.y - padding.paddingTopLeft[1] - padding.paddingBottomRight[1];
+  if (innerW <= 16 || innerH <= 16) {
+    map.setView(bounds.getCenter(), 14, { animate: false });
+    return;
+  }
+  if (options.animate) {
+    map.flyToBounds(bounds, {
+      paddingTopLeft: padding.paddingTopLeft,
+      paddingBottomRight: padding.paddingBottomRight,
+      maxZoom: options.maxZoom,
+      duration: options.duration ?? 0.45,
+    });
+    return;
+  }
+  map.fitBounds(bounds, {
+    paddingTopLeft: padding.paddingTopLeft,
+    paddingBottomRight: padding.paddingBottomRight,
+    maxZoom: options.maxZoom,
+    animate: false,
+  });
+}
+
 /**
  * Safely focuses a cluster bounds. Returns `false` when the map is hidden so
  * the caller can defer the action until a `resize` event reports a real size.
@@ -241,6 +279,7 @@ function flyToClusterBounds(
   bounds: L.LatLngBounds,
   mobileBottomInset: boolean,
   mobileSheetOpen: boolean,
+  hasDayBar: boolean,
 ): boolean {
   if (!isMapReady(map)) {
     return false;
@@ -259,6 +298,7 @@ function flyToClusterBounds(
     size.y,
     mobileBottomInset,
     mobileSheetOpen,
+    hasDayBar,
   );
   const innerW = size.x - padding.paddingTopLeft[0] - padding.paddingBottomRight[0];
   const innerH = size.y - padding.paddingTopLeft[1] - padding.paddingBottomRight[1];
@@ -429,6 +469,7 @@ function MapViewport({
   focusClusterPoints,
   mobileBottomInset,
   mobileSheetOpen,
+  mobileHasDayBar,
   getMarker,
 }: {
   fitKey: string;
@@ -445,6 +486,7 @@ function MapViewport({
   focusClusterPoints: L.LatLngTuple[];
   mobileBottomInset: boolean;
   mobileSheetOpen: boolean;
+  mobileHasDayBar: boolean;
   getMarker: (spotId: string) => L.Marker | null;
 }): null {
   const map = useMap();
@@ -458,6 +500,8 @@ function MapViewport({
   mobileBottomInsetRef.current = mobileBottomInset;
   const mobileSheetOpenRef = useRef(mobileSheetOpen);
   mobileSheetOpenRef.current = mobileSheetOpen;
+  const mobileHasDayBarRef = useRef(mobileHasDayBar);
+  mobileHasDayBarRef.current = mobileHasDayBar;
   const skipInitialFitRef = useRef(
     (focusSpotLat !== null && focusSpotLng !== null) || focusClusterKey !== null,
   );
@@ -507,7 +551,14 @@ function MapViewport({
       map.setView(first, 14, { animate: false });
       return;
     }
-    map.fitBounds(L.latLngBounds(current).pad(0.18), { animate: false });
+    fitBoundsWithPadding(
+      map,
+      L.latLngBounds(current).pad(0.08),
+      mobileBottomInsetRef.current,
+      mobileSheetOpenRef.current,
+      mobileHasDayBarRef.current,
+      { animate: false },
+    );
   }, [fitKey, map, tripId]);
 
   useEffect(() => {
@@ -557,6 +608,7 @@ function MapViewport({
       bounds,
       mobileBottomInsetRef.current,
       mobileSheetOpenRef.current,
+      mobileHasDayBarRef.current,
     );
     // `focusClusterSeq` lets a repeated request for the same cluster re-run the fly.
   }, [focusClusterKey, focusClusterSeq, map]);
@@ -600,6 +652,7 @@ function MapViewport({
               bounds,
               mobileBottomInsetRef.current,
               mobileSheetOpenRef.current,
+              mobileHasDayBarRef.current,
             );
           }
         }
@@ -617,7 +670,14 @@ function MapViewport({
           map.setView(first, 14, { animate: false });
           return;
         }
-        map.fitBounds(L.latLngBounds(current).pad(0.18), { animate: false });
+        fitBoundsWithPadding(
+          map,
+          L.latLngBounds(current).pad(0.08),
+          mobileBottomInsetRef.current,
+          mobileSheetOpenRef.current,
+          mobileHasDayBarRef.current,
+          { animate: false },
+        );
       }
     };
     map.on('resize', handleResize);
@@ -839,6 +899,7 @@ export function MapView({
   const poiFilterRef = useRef<HTMLDivElement | null>(null);
 
   const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
+  const hasMobileDayBar = planner.tripDays.days.length > 0;
   const popupBottomInset: [number, number] = mobileBottomInset ? [16, 190] : [16, 24];
 
   /* ------------------------------------------------- transient clustering overlay */
@@ -1289,13 +1350,27 @@ export function MapView({
         if (fitPoints.length === 1) {
           map.flyTo(fitPoints[0] as L.LatLngTuple, 14, { duration: 0.45 });
         } else {
-          map.flyToBounds(L.latLngBounds(fitPoints).pad(0.18), { duration: 0.45 });
+          fitBoundsWithPadding(
+            map,
+            L.latLngBounds(fitPoints).pad(0.08),
+            mobileBottomInset,
+            mobileSheetOpen,
+            hasMobileDayBar,
+            { animate: true, duration: 0.45 },
+          );
         }
       }
     }
     onSelectCluster?.(null);
     onClearFocusCluster?.();
-  }, [fitPoints, onSelectCluster, onClearFocusCluster]);
+  }, [
+    fitPoints,
+    mobileBottomInset,
+    mobileSheetOpen,
+    hasMobileDayBar,
+    onSelectCluster,
+    onClearFocusCluster,
+  ]);
 
   const dayFitPoints = useMemo<L.LatLngTuple[]>(() => {
     const points: L.LatLngTuple[] = [];
@@ -1358,10 +1433,25 @@ export function MapView({
     if (dayFitPoints.length === 1) {
       map.setView(dayFitPoints[0] as L.LatLngTuple, 14, { animate: false });
     } else {
-      map.fitBounds(L.latLngBounds(dayFitPoints).pad(0.18), { animate: false });
+      fitBoundsWithPadding(
+        map,
+        L.latLngBounds(dayFitPoints).pad(0.08),
+        mobileBottomInset,
+        mobileSheetOpen,
+        hasMobileDayBar,
+        { animate: false },
+      );
     }
     onClearFocusCluster?.();
-  }, [dayFilter, visibleSpotSignature, dayFitPoints, onClearFocusCluster]);
+  }, [
+    dayFilter,
+    visibleSpotSignature,
+    dayFitPoints,
+    mobileBottomInset,
+    mobileSheetOpen,
+    hasMobileDayBar,
+    onClearFocusCluster,
+  ]);
 
   useEffect(() => {
     if (!mapInstance) {
@@ -1378,14 +1468,21 @@ export function MapView({
       if (pending.length === 1) {
         mapInstance.setView(pending[0] as L.LatLngTuple, 14, { animate: false });
       } else if (pending.length > 1) {
-        mapInstance.fitBounds(L.latLngBounds(pending).pad(0.18), { animate: false });
+        fitBoundsWithPadding(
+          mapInstance,
+          L.latLngBounds(pending).pad(0.08),
+          mobileBottomInset,
+          mobileSheetOpen,
+          hasMobileDayBar,
+          { animate: false },
+        );
       }
     };
     mapInstance.on('resize', handleResize);
     return () => {
       mapInstance.off('resize', handleResize);
     };
-  }, [mapInstance]);
+  }, [mapInstance, mobileBottomInset, mobileSheetOpen, hasMobileDayBar]);
 
   const dayLabel =
     dayFilter === 'all'
@@ -1425,6 +1522,12 @@ export function MapView({
     <div
       className={`relative h-full w-full ${
         pickMode ? '[&_.leaflet-container]:cursor-crosshair!' : ''
+      } ${
+        mobileBottomInset && clusters.length > 0
+          ? `${hasMobileDayBar ? 'map-mobile-attr--days' : 'map-mobile-attr--sheet'} ${
+              hideBottomControls ? 'map-mobile-attr--hidden' : ''
+            }`
+          : ''
       } ${className}`}
     >
       <MapContainer
@@ -1463,6 +1566,7 @@ export function MapView({
           focusClusterPoints={focusClusterCoords}
           mobileBottomInset={mobileBottomInset}
           mobileSheetOpen={mobileSheetOpen}
+          mobileHasDayBar={hasMobileDayBar}
           getMarker={(spotId) => markerRefs.current.get(spotId) ?? null}
         />
         {exploreEnabled ? (
@@ -2165,7 +2269,11 @@ export function MapView({
         )}
 
         <div className={`absolute ${
-          planner.tripDays.days.length > 0 ? 'bottom-[13.5rem]' : 'bottom-[10.5rem]'
+          mobileFullscreen
+            ? 'bottom-5'
+            : hasMobileDayBar
+              ? 'bottom-[13.5rem]'
+              : 'bottom-[10.5rem]'
         } left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
           hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
         }`}>

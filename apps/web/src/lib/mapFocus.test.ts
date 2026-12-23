@@ -58,7 +58,21 @@ describe('computeClusterFocusPadding (mobile)', () => {
   it('uses the smaller bottom inset while the sheet is closed', () => {
     expect(computeClusterFocusPadding(740, true, false)).toEqual({
       paddingTopLeft: [24, 96],
-      paddingBottomRight: [24, 120],
+      paddingBottomRight: [24, 176],
+    });
+  });
+
+  it('reserves the extra day bar inset while the sheet is closed', () => {
+    expect(computeClusterFocusPadding(740, true, false, true)).toEqual({
+      paddingTopLeft: [24, 96],
+      paddingBottomRight: [24, 224],
+    });
+  });
+
+  it('reserves the extra day bar inset while the sheet is open', () => {
+    expect(computeClusterFocusPadding(740, true, true, true)).toEqual({
+      paddingTopLeft: [24, 96],
+      paddingBottomRight: [24, 310],
     });
   });
 
@@ -72,8 +86,10 @@ describe('computeClusterFocusPadding (mobile)', () => {
   it('keeps the total vertical padding below the map height for positive heights', () => {
     for (const mapHeight of [740, 500, 240, 200, 320]) {
       for (const sheetOpen of [true, false]) {
-        const padding = computeClusterFocusPadding(mapHeight, true, sheetOpen);
-        expect(padding.paddingTopLeft[1] + padding.paddingBottomRight[1]).toBeLessThan(mapHeight);
+        for (const hasDayBar of [true, false]) {
+          const padding = computeClusterFocusPadding(mapHeight, true, sheetOpen, hasDayBar);
+          expect(padding.paddingTopLeft[1] + padding.paddingBottomRight[1]).toBeLessThan(mapHeight);
+        }
       }
     }
   });

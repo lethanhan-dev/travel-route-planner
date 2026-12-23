@@ -704,7 +704,7 @@ export function PlannerApp(): React.JSX.Element {
       hideBottomControls={
         !isDesktop &&
         mobileTab === 'map' &&
-        (mobileSheetOpen || mobileClusterOpen || mapPickSession !== null || mobileMapFullscreen)
+        (mobileSheetOpen || mobileClusterOpen || mapPickSession !== null)
       }
       mobileBottomInset={!isDesktop && !isMobileFullscreen}
       mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen && !isMobileFullscreen}

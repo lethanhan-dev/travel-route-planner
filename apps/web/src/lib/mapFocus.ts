@@ -9,6 +9,7 @@ export function computeClusterFocusPadding(
   mapHeight: number,
   mobileBottomInset: boolean,
   mobileSheetOpen: boolean,
+  hasDayBar = false,
 ): MapFocusPadding {
   const safeHeight = Number.isFinite(mapHeight) && mapHeight > 0 ? mapHeight : 0;
 
@@ -26,7 +27,13 @@ export function computeClusterFocusPadding(
 
   const x = 24;
   const desiredTop = 96;
-  const desiredBottom = mobileSheetOpen ? 290 : 120;
+  const desiredBottom = mobileSheetOpen
+    ? hasDayBar
+      ? 310
+      : 290
+    : hasDayBar
+      ? 224
+      : 176;
   if (safeHeight === 0) {
     return { paddingTopLeft: [x, 0], paddingBottomRight: [x, 0] };
   }

@@ -80,6 +80,31 @@
   background: rgba(255, 255, 255, 0.78);
 }
 
+@media (max-width: 767px) {
+  .map-mobile-attr--sheet .leaflet-bottom.leaflet-right {
+    bottom: 10.35rem;
+    right: 4.25rem;
+  }
+
+  .map-mobile-attr--days .leaflet-bottom.leaflet-right {
+    bottom: 13.35rem;
+    right: 4.25rem;
+  }
+
+  .map-mobile-attr--sheet .leaflet-control-attribution,
+  .map-mobile-attr--days .leaflet-control-attribution {
+    margin: 0;
+    border-radius: 6px;
+    padding: 1px 6px;
+  }
+
+  .map-mobile-attr--hidden .leaflet-bottom.leaflet-right {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+  }
+}
+
 .map-pin {
   background: transparent;
   border: none;
