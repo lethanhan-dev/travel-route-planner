@@ -53,7 +53,7 @@ describe('i18n', () => {
       writable: true,
     });
     Object.defineProperty(globalThis, 'document', {
-      value: { documentElement: { lang: DEFAULT_LOCALE } },
+      value: { documentElement: { lang: DEFAULT_LOCALE }, title: '' },
       configurable: true,
       writable: true,
     });
@@ -98,11 +98,13 @@ describe('i18n', () => {
     expect(i18n.language).toBe('en');
     expect(globalThis.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('en');
     expect(globalThis.document.documentElement.lang).toBe('en');
+    expect(globalThis.document.title).toBe('Travel Route Planner');
 
     setAppLocale('vi');
     expect(getAppLocale()).toBe('vi');
     expect(globalThis.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('vi');
     expect(globalThis.document.documentElement.lang).toBe('vi');
+    expect(globalThis.document.title).toBe('Xếp Chuyến Đi');
   });
 
   it('translates MessageCodes and interpolates MessageRef parameters across locales', () => {

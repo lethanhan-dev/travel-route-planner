@@ -32,8 +32,11 @@ function readStoredLocale(): AppLocale {
 }
 
 function syncDocumentLang(locale: AppLocale): void {
-  if (typeof globalThis.document !== 'undefined' && globalThis.document.documentElement) {
-    globalThis.document.documentElement.lang = locale;
+  if (typeof globalThis.document !== 'undefined') {
+    if (globalThis.document.documentElement) {
+      globalThis.document.documentElement.lang = locale;
+    }
+    globalThis.document.title = resources[locale].translation.common.appName;
   }
 }
 

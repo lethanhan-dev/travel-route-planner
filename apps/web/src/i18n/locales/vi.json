@@ -64,7 +64,7 @@
     "UNKNOWN_ERROR": "Đã có lỗi xảy ra, thử lại sau nhé."
   },
   "common": {
-    "appName": "Travel Route Planner",
+    "appName": "Xếp Chuyến Đi",
     "close": "Đóng",
     "closeDialog": "Đóng hộp thoại",
     "closeMenu": "Đóng menu",
@@ -89,7 +89,7 @@
   },
   "landing": {
     "meta": {
-      "brand": "Travel Route Planner"
+      "brand": "Xếp Chuyến Đi"
     },
     "nav": {
       "howItWorks": "Cách dùng",
@@ -157,9 +157,9 @@
       "eyebrow": "Trước và sau",
       "title": "Hết cảnh chạy vòng vèo",
       "beforeLabel": "Cách thường làm",
-      "afterLabel": "Với Travel Route Planner",
+      "afterLabel": "Với Xếp Chuyến Đi",
       "beforeVisualTitle": "Cách thường làm — chạy vòng vèo",
-      "afterVisualTitle": "Với Travel Route Planner — đi gọn từng khu",
+      "afterVisualTitle": "Với Xếp Chuyến Đi — đi gọn từng khu",
       "afterVisualBadge": "Gọn đường · Đỡ chạy ngược",
       "item1Before": "Mở Maps, ghim từng điểm rồi tự đoán đường",
       "item1After": "Điểm gần nhau tự chia nhóm",
@@ -230,7 +230,7 @@
     "footer": {
       "privacy": "Chính sách quyền riêng tư",
       "backToTop": "Về đầu trang",
-      "copyright": "© 2026 Travel Route Planner."
+      "copyright": "© 2026 Xếp Chuyến Đi."
     }
   },
   "privacy": {

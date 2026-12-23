@@ -102,6 +102,12 @@ describe('MailerService', () => {
     expect(body.text).toContain('An <Nguyen>');
     expect(body.text).toContain('https://app.example.com/reset-password?token=abc&x=1');
     expect(body.text).toContain('30 phút');
+    expect(body.subject).toContain('Xếp Chuyến Đi');
+    expect(body.html).toContain('Xếp Chuyến Đi');
+    expect(body.text).toContain('Xếp Chuyến Đi');
+    expect(body.subject).not.toContain('Travel Route Planner');
+    expect(body.html).not.toContain('Travel Route Planner');
+    expect(body.text).not.toContain('Travel Route Planner');
   });
 
   it('sends an English verification email via Resend', async () => {
@@ -132,6 +138,7 @@ describe('MailerService', () => {
       text: string;
     };
     expect(body.subject).toBe('Verify your Travel Route Planner email');
+    expect(body.html).toContain('Travel Route Planner');
     expect(body.html).toContain('Alex &quot;A&quot;');
     expect(body.html).toContain('24 hours');
     expect(body.html).toContain('Verify email');

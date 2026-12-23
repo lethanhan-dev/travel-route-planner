@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const REQUEST_TIMEOUT_MS = 8_000;
-const DEFAULT_MAIL_FROM = 'Travel Route Planner <onboarding@resend.dev>';
+const DEFAULT_MAIL_FROM = 'Xếp Chuyến Đi <onboarding@resend.dev>';
 const DEFAULT_FRONTEND_ORIGIN = 'http://localhost:5173';
 
 export type MailLocale = 'vi' | 'en';
@@ -175,11 +175,11 @@ function buildPasswordResetTemplate(params: PasswordResetEmailParams): MailTempl
     return { subject, html, text };
   }
 
-  const subject = 'Đặt lại mật khẩu Travel Route Planner';
+  const subject = 'Đặt lại mật khẩu Xếp Chuyến Đi';
   const text = [
     `Chào ${params.displayName},`,
     '',
-    'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Travel Route Planner của bạn.',
+    'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Xếp Chuyến Đi của bạn.',
     'Hãy dùng liên kết bên dưới để tạo mật khẩu mới. Liên kết này sẽ hết hạn sau 30 phút.',
     '',
     params.resetUrl,
@@ -191,7 +191,7 @@ function buildPasswordResetTemplate(params: PasswordResetEmailParams): MailTempl
     preheader: 'Đặt lại mật khẩu của bạn. Liên kết hết hạn sau 30 phút.',
     title: 'Đặt lại mật khẩu',
     greeting: `Chào ${safeName},`,
-    body: 'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Travel Route Planner của bạn. Nhấn nút bên dưới để tạo mật khẩu mới.',
+    body: 'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Xếp Chuyến Đi của bạn. Nhấn nút bên dưới để tạo mật khẩu mới.',
     ctaLabel: 'Đặt lại mật khẩu',
     ctaUrl: safeUrl,
     footnote:
@@ -234,11 +234,11 @@ function buildEmailVerificationTemplate(
     return { subject, html, text };
   }
 
-  const subject = 'Xác thực email Travel Route Planner';
+  const subject = 'Xác thực email Xếp Chuyến Đi';
   const text = [
     `Chào ${params.displayName},`,
     '',
-    'Vui lòng xác nhận địa chỉ email để hoàn tất thiết lập tài khoản Travel Route Planner của bạn.',
+    'Vui lòng xác nhận địa chỉ email để hoàn tất thiết lập tài khoản Xếp Chuyến Đi của bạn.',
     'Liên kết này sẽ hết hạn sau 24 giờ.',
     '',
     params.verifyUrl,
@@ -250,7 +250,7 @@ function buildEmailVerificationTemplate(
     preheader: 'Xác nhận địa chỉ email của bạn. Liên kết hết hạn sau 24 giờ.',
     title: 'Xác thực email',
     greeting: `Chào ${safeName},`,
-    body: 'Vui lòng xác nhận địa chỉ email để hoàn tất thiết lập tài khoản Travel Route Planner của bạn.',
+    body: 'Vui lòng xác nhận địa chỉ email để hoàn tất thiết lập tài khoản Xếp Chuyến Đi của bạn.',
     ctaLabel: 'Xác thực email',
     ctaUrl: safeUrl,
     footnote:
@@ -285,7 +285,7 @@ function wrapEmailHtml(input: {
         <td align="center">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border-radius:12px;padding:32px 24px;">
             <tr>
-              <td style="font-size:14px;line-height:20px;color:#0d9488;font-weight:700;letter-spacing:0.02em;">Travel Route Planner</td>
+              <td style="font-size:14px;line-height:20px;color:#0d9488;font-weight:700;letter-spacing:0.02em;">${input.lang === 'vi' ? 'Xếp Chuyến Đi' : 'Travel Route Planner'}</td>
             </tr>
             <tr>
               <td style="padding-top:20px;font-size:24px;line-height:32px;font-weight:700;color:#111827;">${escapeHtml(input.title)}</td>
