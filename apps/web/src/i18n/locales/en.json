@@ -880,5 +880,25 @@
         "description": "Create a public link or QR code to send the itinerary to your travel buddies so they can view it and save a copy."
       }
     }
+  },
+  "navigation": {
+    "startGoing": "Start going",
+    "goingBadge": "On the way · Stop {{index}}/{{total}}",
+    "stop": "End",
+    "arrived": "Arrived",
+    "remaining": "{{distance}} left · ~{{duration}} (from your location)",
+    "remainingEstimated": "~{{distance}} left · ~{{duration}} (estimated)",
+    "locatingGps": "Finding GPS…",
+    "signalLost": "Reconnecting GPS…",
+    "updatingRoute": "Updating route…",
+    "completedTitle": "Group completed!",
+    "completedSubtitle": "You've visited all {{count}} stops in this group.",
+    "gpsStartTooltip": "Start live GPS tracking",
+    "gpsFollowingTooltip": "Following your location — click to stop GPS",
+    "gpsWatchingTooltip": "Tracking location — click to re-center",
+    "gpsLocatingTooltip": "Locating GPS — click to cancel",
+    "toggleStopsAria": "Show or hide stops in this group",
+    "currentStopBadge": "Current",
+    "stopsInGroup": "Stops in {{name}}"
   }
 }

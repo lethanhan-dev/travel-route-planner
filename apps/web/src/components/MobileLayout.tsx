@@ -32,6 +32,7 @@ import {
 import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner/shared';
 import type { Cluster, MessageRef, Spot } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
+import type { TripRunnerController } from '../hooks/useTripRunner';
 import {
   computeRailY,
   reorderArray,
@@ -62,6 +63,7 @@ import { DayFilterBar, formatDayChipLabel } from './DayFilterBar';
 import { DepartureDatePicker } from './DepartureDatePicker';
 import { Omnibox } from './Omnibox';
 import { ConfirmModal, EmptyState, LanguageSwitcher, Segmented, Spinner } from './common';
+import { TripRunnerBar } from './TripRunnerBar';
 import type { PlannerHandlers } from './planHandlers';
 
 type MobileTab = 'map' | 'list';
@@ -84,6 +86,7 @@ export interface MobileLayoutProps {
   recommendedCity?: string | null;
   /** Hides the header, tab bar, and map overlays so the map fills the viewport. */
   mapFullscreen?: boolean;
+  tripRunner?: TripRunnerController;
   map: React.ReactNode;
   /** Reopens the interactive onboarding tour. */
   onReplayTour?: () => void;
@@ -103,6 +106,7 @@ export function MobileLayout({
   highlightedClusterKey = null,
   recommendedCity = null,
   mapFullscreen = false,
+  tripRunner,
   map,
   onReplayTour,
 }: MobileLayoutProps): React.JSX.Element {
@@ -188,6 +192,7 @@ export function MobileLayout({
   const quickAssignTargetDay =
     typeof planner.dayFilter === 'number' ? planner.dayFilter : null;
   const isFullscreenMap = activeTab === 'map' && mapFullscreen;
+  const runnerVisible = tripRunner !== undefined && tripRunner.status !== 'idle';
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -511,7 +516,11 @@ export function MobileLayout({
       <div className={activeTab === 'map' ? 'relative min-h-0 flex-1' : 'hidden'}>
         {map}
 
-          {!isFullscreenMap ? (
+          {runnerVisible && tripRunner ? (
+            <TripRunnerBar runner={tripRunner} variant="mobile" />
+          ) : null}
+
+          {!isFullscreenMap && !runnerVisible ? (
             <>
               {!sheetOpen && !clusterDrawerOpen ? (
                 <button
@@ -564,6 +573,7 @@ export function MobileLayout({
                   onSelectCluster={handlers.onFocusCluster}
                   onOpenMaps={handlers.onOpenMaps}
                   onEditSpot={handlers.onEditSpot}
+                  onStartNavigation={handlers.onStartNavigation}
                   onFocusSpot={(spotId) => {
                     onSheetOpenChange(false);
                     handlers.onFocusSpot(spotId);
@@ -907,6 +917,7 @@ export function MobileLayout({
                           onOpenMaps={handlers.onOpenMaps}
                           onFocusCluster={handlers.onFocusCluster}
                           onFocusSpot={handlers.onFocusSpot}
+                          onStartNavigation={handlers.onStartNavigation}
                         />
                       </div>
                     ))}
@@ -919,6 +930,7 @@ export function MobileLayout({
                     variant="mobile"
                     onEditSpot={handlers.onEditSpot}
                     onFocusSpot={handlers.onFocusSpot}
+                    onStartNavigation={handlers.onStartNavigation}
                   />
                 </div>
               )}
@@ -958,6 +970,7 @@ interface ClusterSheetProps {
   onSelectCluster: (clusterKey: string) => void;
   onOpenMaps: (url: string, warnings: readonly MessageRef[]) => void;
   onEditSpot: (spot: Spot) => void;
+  onStartNavigation?: (spot: Spot, clusterKey: string) => void;
   onFocusSpot: (spotId: string) => void;
 }
 
@@ -969,6 +982,7 @@ function ClusterSheet({
   onSelectCluster,
   onOpenMaps,
   onEditSpot,
+  onStartNavigation,
   onFocusSpot,
 }: ClusterSheetProps): React.JSX.Element {
   const { t, i18n } = useTranslation();
@@ -1434,6 +1448,7 @@ function ClusterSheet({
             currentClusterKey={cluster.key}
             anchor={menuAnchor}
             onEditSpot={onEditSpot}
+            onStartNavigation={onStartNavigation}
             onClose={() => {
               setMenuAnchor(null);
               setMenuSpot(null);

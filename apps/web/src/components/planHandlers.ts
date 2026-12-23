@@ -25,6 +25,8 @@ export interface PlannerHandlers {
   onOpenAuth: (mode?: 'login' | 'register', reason?: 'default' | 'limit') => void;
   /** Starts a map pick session seeded from the omnibox search query. */
   onStartMapPickFromOmnibox?: (initialName?: string) => void;
+  /** Starts live GPS navigation (Trip Runner) toward a spot inside a cluster. */
+  onStartNavigation?: (spot: Spot, clusterKey: string) => void;
 }
 
 /** Opens a Google Maps URL, surfacing waypoint warnings through the toast. */

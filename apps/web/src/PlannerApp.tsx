@@ -12,6 +12,8 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
+import { useLiveGpsTracking } from './hooks/useLiveGpsTracking';
+import { useTripRunner } from './hooks/useTripRunner';
 import { AuthView } from './components/AuthView';
 import { AuthModal } from './components/AuthModal';
 import { MapView, type MapFocusCluster, type MapFocusSpot } from './components/MapView';
@@ -28,7 +30,7 @@ import { SpotlightTour } from './components/SpotlightTour';
 import type { PlannerHandlers } from './components/planHandlers';
 import type { OmniboxPick } from './components/Omnibox';
 import { describeApiError } from './lib/api';
-import { requestCurrentLocation, type UserLocation } from './lib/geolocation';
+import { requestCurrentLocation } from './lib/geolocation';
 import { GUEST_MAX_TRIPS, countDirtyGuestTrips } from './lib/guestStore';
 import {
   TOUR_STEPS,
@@ -117,7 +119,6 @@ export function PlannerApp(): React.JSX.Element {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mapPickSession, setMapPickSession] = useState<MapPickSession | null>(null);
   const [pickedLocation, setPickedLocation] = useState<PickedMapLocation | null>(null);
-  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
   const [sampleTripsOpen, setSampleTripsOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [welcomeChoiceOpen, setWelcomeChoiceOpen] = useState(false);
@@ -159,6 +160,13 @@ export function PlannerApp(): React.JSX.Element {
   );
 
   const planner = useTripPlanner({ onGuestLimitReached: () => openAuthModal('register', 'limit') });
+
+  const gps = useLiveGpsTracking({
+    onError: (code) => planner.notify(translateMessage(code), 'error'),
+  });
+  const userLocation = gps.location;
+  const setSeedLocation = gps.setSeedLocation;
+  const tripRunner = useTripRunner(planner, gps);
 
   const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
   const anyModalOpen =
@@ -412,14 +420,20 @@ export function PlannerApp(): React.JSX.Element {
     [mapPickSession],
   );
 
-  const startMapPick = useCallback((target: MapPickTarget, initialName?: string) => {
-    const trimmed = initialName?.trim();
-    setMapPickSession({ target, ...(trimmed ? { initialName: trimmed } : {}) });
-    setMobileSheetOpen(false);
-    setMobileClusterOpen(false);
-    setMobileTab('map');
-    setMobileMapFullscreen(false);
-  }, []);
+  const startMapPick = useCallback(
+    (target: MapPickTarget, initialName?: string) => {
+      if (tripRunner.status !== 'idle') {
+        tripRunner.stop();
+      }
+      const trimmed = initialName?.trim();
+      setMapPickSession({ target, ...(trimmed ? { initialName: trimmed } : {}) });
+      setMobileSheetOpen(false);
+      setMobileClusterOpen(false);
+      setMobileTab('map');
+      setMobileMapFullscreen(false);
+    },
+    [tripRunner.status, tripRunner.stop],
+  );
 
   const handleMobileFullscreenChange = useCallback((next: boolean) => {
     setMobileMapFullscreen(next);
@@ -484,7 +498,7 @@ export function PlannerApp(): React.JSX.Element {
         requestCurrentLocation()
           .then((location) => {
             if (!cancelled) {
-              setUserLocation(location);
+              setSeedLocation(location);
             }
           })
           .catch(() => {
@@ -497,7 +511,7 @@ export function PlannerApp(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
-  }, [status]);
+  }, [status, setSeedLocation]);
 
   useEffect(() => {
     if (status === 'authenticated') {
@@ -543,6 +557,8 @@ export function PlannerApp(): React.JSX.Element {
     setMobileMapFullscreen(false);
     setTourOpen(true);
   }, []);
+
+  const startRunnerSpot = tripRunner.startSpot;
 
   const handlers = useMemo<PlannerHandlers>(
     () => ({
@@ -624,8 +640,19 @@ export function PlannerApp(): React.JSX.Element {
       onEditTrip: (trip) => setEditingTripId(trip.id),
       onShareTrip: () => setShareModalOpen(true),
       onStartMapPickFromOmnibox: (initialName) => startMapPick('omnibox', initialName),
+      onStartNavigation: (spot, clusterKey) => {
+        setSelectedSpotId(null);
+        setFocusSpot(null);
+        setFocusCluster(null);
+        setMobileSheetOpen(false);
+        setMobileClusterOpen(false);
+        if (!isDesktop) {
+          setMobileTab('map');
+        }
+        startRunnerSpot(spot, clusterKey);
+      },
     }),
-    [planner, handleFocusSpot, startMapPick, isGuest, openAuthModal],
+    [planner, handleFocusSpot, startMapPick, isGuest, openAuthModal, isDesktop, startRunnerSpot],
   );
 
   const clearClusterFocus = useCallback(() => {
@@ -706,10 +733,16 @@ export function PlannerApp(): React.JSX.Element {
         mobileTab === 'map' &&
         (mobileSheetOpen || mobileClusterOpen || mapPickSession !== null)
       }
-      mobileBottomInset={!isDesktop && !isMobileFullscreen}
+      mobileBottomInset={!isDesktop && (!isMobileFullscreen || tripRunner.status !== 'idle')}
       mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen && !isMobileFullscreen}
       userLocation={userLocation}
-      onUserLocationChange={setUserLocation}
+      onUserLocationChange={setSeedLocation}
+      gpsMode={gps.mode}
+      gpsRecenterSeq={gps.recenterSeq}
+      onToggleGps={gps.toggleGpsButton}
+      onReleaseFollow={gps.releaseFollow}
+      tripRunner={tripRunner}
+      onStartNavigation={handlers.onStartNavigation}
     />
   );
 
@@ -766,6 +799,7 @@ export function PlannerApp(): React.JSX.Element {
           highlightedClusterKey={highlightedClusterKey}
           recommendedCity={recommendedCity}
           mapFullscreen={mobileMapFullscreen}
+          tripRunner={tripRunner}
           map={map}
           onReplayTour={handleReplayTour}
         />
@@ -859,7 +893,7 @@ export function PlannerApp(): React.JSX.Element {
         open={sampleTripsOpen}
         layout={isDesktop ? 'desktop' : 'mobile'}
         userLocation={userLocation}
-        onUserLocationChange={setUserLocation}
+        onUserLocationChange={setSeedLocation}
         busy={planner.saving}
         onSelectTemplate={async (id) => {
           await planner.seedTemplate(id);

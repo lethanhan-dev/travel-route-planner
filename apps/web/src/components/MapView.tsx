@@ -30,6 +30,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Navigation,
   Pencil,
   Plus,
   SlidersHorizontal,
@@ -53,6 +54,8 @@ import {
   type Spot,
 } from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
+import type { GpsTrackingMode } from '../hooks/useLiveGpsTracking';
+import type { TripRunnerController } from '../hooks/useTripRunner';
 import { i18n, translateMessage } from '../i18n';
 import { describeApiError } from '../lib/api';
 import { OUTLIER_COLOR, baseTone, styleForClusterKey, withAlpha } from '../lib/clusterColors';
@@ -64,6 +67,7 @@ import { clampPoiBbox, filterExistingPois, findNearestCluster, loadPoisWithFallb
 import { buildClusterLegSegments, resolveSpotRouteFocus } from '../lib/routeSegments';
 import { formatDayChipLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
+import { TripRunnerBar } from './TripRunnerBar';
 
 const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
 const OSM_ATTRIBUTION =
@@ -374,6 +378,89 @@ function MapCanvasClickHandler({
       onClearFocus();
     },
   });
+  return null;
+}
+
+/**
+ * Keeps the map centered on the live GPS dot while in Follow mode.
+ * Uses `dragstart` (not `movestart`) so programmatic pan/fly never cancels follow.
+ */
+function MapFollowController({
+  gpsMode,
+  userLocation,
+  recenterSeq,
+  mobileBottomInset,
+  runnerVisible,
+  onReleaseFollow,
+}: {
+  gpsMode: GpsTrackingMode;
+  userLocation: UserLocation | null;
+  recenterSeq: number;
+  mobileBottomInset: boolean;
+  runnerVisible: boolean;
+  onReleaseFollow?: () => void;
+}): null {
+  const map = useMap();
+  const onReleaseFollowRef = useRef(onReleaseFollow);
+  onReleaseFollowRef.current = onReleaseFollow;
+  useMapEvents({
+    dragstart() {
+      onReleaseFollowRef.current?.();
+    },
+  });
+  const lastSeqRef = useRef(-1);
+  const hasAutoCenteredRef = useRef(false);
+  const lastLatLngRef = useRef<L.LatLng | null>(null);
+  const insetRef = useRef({ mobileBottomInset, runnerVisible });
+  insetRef.current = { mobileBottomInset, runnerVisible };
+
+  useEffect(() => {
+    if (gpsMode !== 'following') {
+      if (gpsMode === 'idle') {
+        hasAutoCenteredRef.current = false;
+        lastSeqRef.current = -1;
+        lastLatLngRef.current = null;
+      }
+      return;
+    }
+    if (!userLocation || !isMapReady(map)) {
+      return;
+    }
+    const inset = insetRef.current;
+    const isMobileInset =
+      (inset.mobileBottomInset || inset.runnerVisible) && map.getSize().x < 768;
+    const yOffset = isMobileInset ? 80 : 0;
+    const zoom = Math.max(map.getZoom(), 15);
+    const latLng = L.latLng(userLocation.lat, userLocation.lng);
+    const centerPoint = map.project(latLng, zoom).add(L.point(0, yOffset));
+    const targetCenter = map.unproject(centerPoint, zoom);
+
+    const currentZoom = map.getZoom();
+    const distPx = map
+      .project(map.getCenter(), zoom)
+      .distanceTo(map.project(targetCenter, zoom));
+    const explicitRecenter =
+      recenterSeq !== lastSeqRef.current || !hasAutoCenteredRef.current;
+    if (explicitRecenter) {
+      if (distPx >= 4 || Math.abs(currentZoom - zoom) >= 0.01) {
+        map.stop();
+        if (Math.abs(currentZoom - zoom) < 0.01) {
+          map.panTo(targetCenter, { animate: true, duration: 0.35 });
+        } else {
+          map.flyTo(targetCenter, zoom, { duration: 0.45 });
+        }
+      }
+      lastSeqRef.current = recenterSeq;
+      hasAutoCenteredRef.current = true;
+      lastLatLngRef.current = latLng;
+      return;
+    }
+    if (lastLatLngRef.current === null || !lastLatLngRef.current.equals(latLng)) {
+      map.panTo(targetCenter, { animate: true, duration: 0.35 });
+      lastLatLngRef.current = latLng;
+    }
+  }, [gpsMode, userLocation, recenterSeq, map]);
+
   return null;
 }
 
@@ -744,6 +831,12 @@ export interface MapViewProps {
   selectedSpotId?: string | null;
   onSelectSpot?: (spotId: string, clusterKey: string) => void;
   onClearSpotIfSelected?: (spotId: string) => void;
+  gpsMode?: GpsTrackingMode;
+  gpsRecenterSeq?: number;
+  onToggleGps?: () => void;
+  onReleaseFollow?: () => void;
+  tripRunner?: TripRunnerController;
+  onStartNavigation?: (spot: Spot, clusterKey: string) => void;
   className?: string;
 }
 
@@ -772,6 +865,12 @@ export function MapView({
   selectedSpotId = null,
   onSelectSpot,
   onClearSpotIfSelected,
+  gpsMode,
+  gpsRecenterSeq = 0,
+  onToggleGps,
+  onReleaseFollow,
+  tripRunner,
+  onStartNavigation,
   className = '',
 }: MapViewProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -807,6 +906,26 @@ export function MapView({
   const [internalUserLocation, setInternalUserLocation] = useState<UserLocation | null>(null);
   const [locatingUser, setLocatingUser] = useState(false);
   const userLocation = controlledUserLocation ?? internalUserLocation;
+  const effectiveGpsMode: GpsTrackingMode =
+    gpsMode ?? (locatingUser ? 'locating' : 'idle');
+  const gpsTooltip =
+    effectiveGpsMode === 'following'
+      ? t('navigation.gpsFollowingTooltip')
+      : effectiveGpsMode === 'watching'
+        ? t('navigation.gpsWatchingTooltip')
+        : effectiveGpsMode === 'locating'
+          ? t('navigation.gpsLocatingTooltip')
+          : t('navigation.gpsStartTooltip');
+  const gpsButtonTone =
+    effectiveGpsMode === 'following'
+      ? 'bg-sky-600 text-white shadow-sm hover:bg-sky-700'
+      : effectiveGpsMode === 'watching'
+        ? 'bg-sky-100 text-sky-700 hover:bg-sky-200'
+        : effectiveGpsMode === 'locating'
+          ? 'bg-sky-50 text-sky-600'
+          : userLocation !== null
+            ? 'bg-sky-50 text-sky-600 hover:bg-sky-100'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900';
 
   /* ------------------------------------------------------- pin-on-map picker */
   const [draftPick, setDraftPick] = useState<GeoPoint | null>(null);
@@ -844,12 +963,27 @@ export function MapView({
     if (!base) {
       return;
     }
+    onReleaseFollow?.();
     setShowBase(true);
     const map = mapRef.current;
     if (map) {
-      map.flyTo([base.lat, base.lng], Math.max(map.getZoom(), 15), { duration: 0.45 });
+      map.stop();
+      const latLng = L.latLng(base.lat, base.lng);
+      const currentZoom = map.getZoom();
+      const targetZoom = Math.max(currentZoom, 15);
+      const distPx = map
+        .project(map.getCenter(), targetZoom)
+        .distanceTo(map.project(latLng, targetZoom));
+      if (distPx < 4 && Math.abs(currentZoom - targetZoom) < 0.01) {
+        return;
+      }
+      if (Math.abs(currentZoom - targetZoom) < 0.01) {
+        map.panTo(latLng, { animate: true, duration: 0.35 });
+      } else {
+        map.flyTo(latLng, targetZoom, { duration: 0.45 });
+      }
     }
-  }, [base]);
+  }, [base, onReleaseFollow]);
 
   const handleDraftPick = useCallback((point: GeoPoint) => {
     setDraftPick(point);
@@ -901,6 +1035,34 @@ export function MapView({
   const isCorridor = settings.algorithm === ClusteringAlgorithm.CORRIDOR;
   const hasMobileDayBar = planner.tripDays.days.length > 0;
   const popupBottomInset: [number, number] = mobileBottomInset ? [16, 190] : [16, 24];
+  const runnerActiveSpot = tripRunner?.status === 'active' ? tripRunner.activeSpot : null;
+  const runnerActive = runnerActiveSpot !== null;
+  const runnerVisible = tripRunner !== undefined && tripRunner.status !== 'idle';
+  const liveRunnerRoute = useMemo<{
+    positions: L.LatLngTuple[];
+    isRoad: boolean;
+  } | null>(() => {
+    if (!runnerActiveSpot || !userLocation) {
+      return null;
+    }
+    const route = tripRunner?.route ?? null;
+    if (route && route.source === 'osrm' && route.geometry.length >= 2) {
+      return {
+        positions: route.geometry.map(([lat, lng]) => [lat, lng] as L.LatLngTuple),
+        isRoad: true,
+      };
+    }
+    if (!tripRunner?.routeFailed && route === null) {
+      return null;
+    }
+    return {
+      positions: [
+        [userLocation.lat, userLocation.lng],
+        [runnerActiveSpot.lat, runnerActiveSpot.lng],
+      ],
+      isRoad: false,
+    };
+  }, [runnerActiveSpot, userLocation, tripRunner?.route, tripRunner?.routeFailed]);
 
   /* ------------------------------------------------- transient clustering overlay */
   const [overlayVisible, setOverlayVisible] = useState(false);
@@ -1342,11 +1504,13 @@ export function MapView({
   );
 
   const fitAll = useCallback(() => {
+    onReleaseFollow?.();
     const map = mapRef.current;
     map?.closePopup();
     if (map) {
       map.invalidateSize({ animate: false });
       if (isMapReady(map) && fitPoints.length > 0) {
+        map.stop();
         if (fitPoints.length === 1) {
           map.flyTo(fitPoints[0] as L.LatLngTuple, 14, { duration: 0.45 });
         } else {
@@ -1370,6 +1534,7 @@ export function MapView({
     hasMobileDayBar,
     onSelectCluster,
     onClearFocusCluster,
+    onReleaseFollow,
   ]);
 
   const dayFitPoints = useMemo<L.LatLngTuple[]>(() => {
@@ -1523,11 +1688,13 @@ export function MapView({
       className={`relative h-full w-full ${
         pickMode ? '[&_.leaflet-container]:cursor-crosshair!' : ''
       } ${
-        mobileBottomInset && clusters.length > 0
-          ? `${hasMobileDayBar ? 'map-mobile-attr--days' : 'map-mobile-attr--sheet'} ${
-              hideBottomControls ? 'map-mobile-attr--hidden' : ''
-            }`
-          : ''
+        runnerVisible
+          ? `map-mobile-attr--runner ${hideBottomControls ? 'map-mobile-attr--hidden' : ''}`
+          : mobileBottomInset && clusters.length > 0
+            ? `${hasMobileDayBar ? 'map-mobile-attr--days' : 'map-mobile-attr--sheet'} ${
+                hideBottomControls ? 'map-mobile-attr--hidden' : ''
+              }`
+            : ''
       } ${className}`}
     >
       <MapContainer
@@ -1542,6 +1709,14 @@ export function MapView({
             mapRef.current = instance;
             setMapInstance(instance);
           }}
+        />
+        <MapFollowController
+          gpsMode={effectiveGpsMode}
+          userLocation={userLocation}
+          recenterSeq={gpsRecenterSeq}
+          mobileBottomInset={mobileBottomInset}
+          runnerVisible={runnerVisible}
+          onReleaseFollow={onReleaseFollow}
         />
         <MapCanvasClickHandler
           pickMode={pickMode}
@@ -1640,8 +1815,24 @@ export function MapView({
               positions={entry.positions}
               pathOptions={{
                 color: entry.color,
-                weight: fadedBySpot ? (entry.isRoad ? 3.5 : 3) : entry.isRoad ? 5 : 4,
-                opacity: fadedBySpot ? 0.16 : fadedByCluster ? 0.24 : entry.isRoad ? 0.92 : 0.72,
+                weight: runnerActive
+                  ? 3
+                  : fadedBySpot
+                    ? entry.isRoad
+                      ? 3.5
+                      : 3
+                    : entry.isRoad
+                      ? 5
+                      : 4,
+                opacity: runnerActive
+                  ? 0.14
+                  : fadedBySpot
+                    ? 0.16
+                    : fadedByCluster
+                      ? 0.24
+                      : entry.isRoad
+                        ? 0.92
+                        : 0.72,
                 dashArray: entry.isRoad ? undefined : STRAIGHT_DASH,
                 lineCap: 'round',
                 lineJoin: 'round',
@@ -1657,8 +1848,8 @@ export function MapView({
               interactive={false}
               pathOptions={{
                 color: '#ffffff',
-                weight: polylines.highlighted.isRoad ? 9 : 8,
-                opacity: 0.9,
+                weight: runnerActive ? 3 : polylines.highlighted.isRoad ? 9 : 8,
+                opacity: runnerActive ? 0 : 0.9,
                 dashArray: polylines.highlighted.isRoad ? undefined : STRAIGHT_DASH,
                 lineCap: 'round',
                 lineJoin: 'round',
@@ -1669,9 +1860,39 @@ export function MapView({
               positions={polylines.highlighted.positions}
               pathOptions={{
                 color: polylines.highlighted.color,
-                weight: polylines.highlighted.isRoad ? 6 : 5,
-                opacity: 1,
+                weight: runnerActive ? 3 : polylines.highlighted.isRoad ? 6 : 5,
+                opacity: runnerActive ? 0.14 : 1,
                 dashArray: polylines.highlighted.isRoad ? undefined : STRAIGHT_DASH,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+          </>
+        ) : null}
+
+        {liveRunnerRoute ? (
+          <>
+            <Polyline
+              key="live-runner-route-casing"
+              positions={liveRunnerRoute.positions}
+              interactive={false}
+              pathOptions={{
+                color: '#ffffff',
+                weight: 9,
+                opacity: 0.92,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
+            />
+            <Polyline
+              key="live-runner-route"
+              positions={liveRunnerRoute.positions}
+              interactive={false}
+              pathOptions={{
+                color: '#0D9488',
+                weight: 5.5,
+                opacity: 1,
+                dashArray: liveRunnerRoute.isRoad ? undefined : STRAIGHT_DASH,
                 lineCap: 'round',
                 lineJoin: 'round',
               }}
@@ -1683,8 +1904,8 @@ export function MapView({
           <Marker
             position={[base.lat, base.lng]}
             icon={baseIcon}
-            opacity={spotFocus ? (spotFocus.highlightBase ? 1 : 0.35) : 1}
-            zIndexOffset={spotFocus?.highlightBase ? 420 : 250}
+            opacity={runnerActive ? 0.3 : spotFocus ? (spotFocus.highlightBase ? 1 : 0.35) : 1}
+            zIndexOffset={runnerActive ? 0 : spotFocus?.highlightBase ? 420 : 250}
           >
             <Tooltip direction="top" offset={[0, -14]} opacity={1} className="map-tooltip">
               {activeTrip?.baseName ?? t('common.base')}
@@ -1732,7 +1953,11 @@ export function MapView({
         ) : null}
 
         {userLocation ? (
-          <Marker position={[userLocation.lat, userLocation.lng]} icon={gpsIcon} zIndexOffset={450}>
+          <Marker
+            position={[userLocation.lat, userLocation.lng]}
+            icon={gpsIcon}
+            zIndexOffset={runnerActive ? 560 : 450}
+          >
             <Tooltip direction="top" offset={[0, -10]} opacity={1} className="map-tooltip">
               {t('map.youAreHere')}
             </Tooltip>
@@ -1768,6 +1993,7 @@ export function MapView({
           return ordered.map((spot, index) => {
             const isSelected = spotFocus?.spotId === spot.id;
             const isVivid = spotFocus !== null ? spotFocus.vividSpotIds.has(spot.id) : !faded;
+            const isRunnerTarget = runnerActiveSpot?.id === spot.id;
             return (
             <Marker
               key={`spot-${spot.id}`}
@@ -1776,8 +2002,34 @@ export function MapView({
                 spotIcons.get(spot.id) ??
                 getCachedSpotIcon(index + 1, style.color, spot.visited === true, isSelected)
               }
-              zIndexOffset={isSelected ? 520 : spotFocus !== null ? (isVivid ? 440 : 0) : faded ? 0 : 300 + index}
-              opacity={spotFocus !== null ? (isVivid ? 1 : 0.32) : faded ? 0.4 : 1}
+              zIndexOffset={
+                runnerActive
+                  ? isRunnerTarget
+                    ? 540
+                    : 0
+                  : isSelected
+                    ? 520
+                    : spotFocus !== null
+                      ? isVivid
+                        ? 440
+                        : 0
+                      : faded
+                        ? 0
+                        : 300 + index
+              }
+              opacity={
+                runnerActive
+                  ? isRunnerTarget
+                    ? 1
+                    : 0.32
+                  : spotFocus !== null
+                    ? isVivid
+                      ? 1
+                      : 0.32
+                    : faded
+                      ? 0.4
+                      : 1
+              }
               ref={(instance) => {
                 markerRefs.current.set(spot.id, instance);
               }}
@@ -1833,7 +2085,7 @@ export function MapView({
                     <Building2 className="h-3 w-3" />
                     {t('map.distanceFromBase', { distance: formatDistanceFromBase(spot, base) })}
                   </span>
-                  <div className="mt-2.5 flex items-center gap-2 border-t border-slate-100 pt-2">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
                     <a
                       href={googleMapsSpotUrl(spot)}
                       target="_blank"
@@ -1843,6 +2095,19 @@ export function MapView({
                       {t('map.openGoogleMaps')}
                       <ExternalLink className="h-3 w-3" />
                     </a>
+                    {onStartNavigation ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          mapRef.current?.closePopup();
+                          onStartNavigation(spot, cluster.key);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2 py-1 text-[11px] font-semibold text-white transition hover:bg-brand-700"
+                      >
+                        <Navigation className="h-3 w-3" />
+                        {t('navigation.startGoing')}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => onEditSpot(spot)}
@@ -2269,28 +2534,33 @@ export function MapView({
         )}
 
         <div className={`absolute ${
-          mobileFullscreen
-            ? 'bottom-5'
-            : hasMobileDayBar
-              ? 'bottom-[13.5rem]'
-              : 'bottom-[10.5rem]'
+          runnerVisible
+            ? 'bottom-[11rem]'
+            : mobileFullscreen
+              ? 'bottom-5'
+              : hasMobileDayBar
+                ? 'bottom-[13.5rem]'
+                : 'bottom-[10.5rem]'
         } left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
           hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
         }`}>
           <div className="flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
             <button
               type="button"
-              onClick={locateMe}
-              disabled={locatingUser}
-              title={t('map.myLocation')}
-              aria-label={t('map.myLocation')}
-              className={`flex h-9 w-9 items-center justify-center transition ${
-                userLocation !== null
-                  ? 'bg-sky-100 text-sky-600'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
+              onClick={() => {
+                if (onToggleGps) {
+                  onToggleGps();
+                  return;
+                }
+                locateMe();
+              }}
+              disabled={onToggleGps ? false : locatingUser}
+              title={gpsTooltip}
+              aria-label={gpsTooltip}
+              aria-pressed={effectiveGpsMode !== 'idle'}
+              className={`flex h-9 w-9 items-center justify-center transition ${gpsButtonTone}`}
             >
-              {locatingUser ? (
+              {effectiveGpsMode === 'locating' ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
                 <LocateFixed className="h-4 w-4" />
@@ -2344,6 +2614,12 @@ export function MapView({
             </button>
           </div>
         </div>
+
+        {tripRunner && runnerVisible ? (
+          <div className="hidden md:block">
+            <TripRunnerBar runner={tripRunner} variant="desktop" />
+          </div>
+        ) : null}
 
         {pickMode ? (
           <div className="pointer-events-auto absolute inset-x-0 bottom-5 z-[1010] flex justify-center px-3 md:inset-x-auto md:bottom-auto md:left-1/2 md:top-4 md:-translate-x-1/2 md:px-0">

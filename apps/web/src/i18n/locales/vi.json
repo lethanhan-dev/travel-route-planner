@@ -880,5 +880,25 @@
         "description": "Tạo link công khai hoặc mã QR để gửi lịch trình cho bạn đồng hành xem và lưu bản sao."
       }
     }
+  },
+  "navigation": {
+    "startGoing": "Bắt đầu đi",
+    "goingBadge": "Đang đi · Điểm {{index}}/{{total}}",
+    "stop": "Kết thúc",
+    "arrived": "Đã tới",
+    "remaining": "Còn {{distance}} · ~{{duration}} (từ vị trí hiện tại)",
+    "remainingEstimated": "Còn ~{{distance}} · ~{{duration}} (ước tính)",
+    "locatingGps": "Đang định vị GPS…",
+    "signalLost": "Đang tìm lại tín hiệu GPS…",
+    "updatingRoute": "Đang tính đường…",
+    "completedTitle": "Hoàn thành nhóm!",
+    "completedSubtitle": "Bạn đã đi hết {{count}} điểm trong nhóm này.",
+    "gpsStartTooltip": "Bật theo dõi vị trí (GPS)",
+    "gpsFollowingTooltip": "Đang bám vị trí — bấm để tắt GPS",
+    "gpsWatchingTooltip": "Đang theo dõi vị trí — bấm để bám lại",
+    "gpsLocatingTooltip": "Đang định vị GPS — bấm để hủy",
+    "toggleStopsAria": "Xem hoặc ẩn danh sách điểm trong nhóm",
+    "currentStopBadge": "Đang đi",
+    "stopsInGroup": "Các điểm trong nhóm {{name}}"
   }
 }

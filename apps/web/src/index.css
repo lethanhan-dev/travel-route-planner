@@ -98,6 +98,17 @@
     padding: 1px 6px;
   }
 
+  .map-mobile-attr--runner .leaflet-bottom.leaflet-right {
+    bottom: 10.6rem;
+    right: 0.75rem;
+  }
+
+  .map-mobile-attr--runner .leaflet-control-attribution {
+    margin: 0;
+    border-radius: 6px;
+    padding: 1px 6px;
+  }
+
   .map-mobile-attr--hidden .leaflet-bottom.leaflet-right {
     opacity: 0;
     pointer-events: none;

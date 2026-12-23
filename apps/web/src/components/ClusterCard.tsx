@@ -12,6 +12,7 @@ import {
   ExternalLink,
   GripVertical,
   MoreVertical,
+  Navigation,
   Pencil,
   RotateCcw,
   Trash2,
@@ -65,6 +66,7 @@ export interface ClusterCardProps {
   onFocusCluster?: (clusterKey: string) => void;
   /** Pans the map to the spot and opens its popup. */
   onFocusSpot?: (spotId: string) => void;
+  onStartNavigation?: (spot: Spot, clusterKey: string) => void;
 }
 
 export interface SpotMenuAnchor {
@@ -74,7 +76,7 @@ export interface SpotMenuAnchor {
 
 /** Computes a fixed viewport anchor for the spot `⋮` menu, keeping it inside the screen. */
 export function anchorSpotMenu(rect: DOMRect): SpotMenuAnchor {
-  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 220 : rect.bottom + 4;
+  const maxTop = typeof window !== 'undefined' ? window.innerHeight - 250 : rect.bottom + 4;
   return {
     left: Math.max(8, rect.right - 188),
     top: Math.max(8, Math.min(rect.bottom + 4, maxTop)),
@@ -104,6 +106,7 @@ export function ClusterCard({
   onOpenMaps,
   onFocusCluster,
   onFocusSpot,
+  onStartNavigation,
 }: ClusterCardProps): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
@@ -804,6 +807,7 @@ export function ClusterCard({
           currentClusterKey={cluster.key}
           anchor={menu}
           onEditSpot={onEditSpot}
+          onStartNavigation={onStartNavigation}
           onClose={() => {
             setMenu(null);
             setMoveTarget(null);
@@ -836,6 +840,7 @@ export interface SpotOptionsMenuProps {
   currentClusterKey: string;
   anchor: SpotMenuAnchor;
   onEditSpot: (spot: Spot) => void;
+  onStartNavigation?: (spot: Spot, clusterKey: string) => void;
   onClose: () => void;
 }
 
@@ -846,6 +851,7 @@ export function SpotOptionsMenu({
   currentClusterKey,
   anchor,
   onEditSpot,
+  onStartNavigation,
   onClose,
 }: SpotOptionsMenuProps): React.JSX.Element {
   const { t } = useTranslation();
@@ -860,6 +866,20 @@ export function SpotOptionsMenu({
         <p className="truncate px-2.5 py-1 text-[11px] font-semibold text-slate-700">
           {spot.name}
         </p>
+        {onStartNavigation ? (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onStartNavigation(spot, currentClusterKey);
+              onClose();
+            }}
+            className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left text-[12px] font-semibold text-brand-700 transition hover:bg-brand-50"
+          >
+            <Navigation className="h-3 w-3" />
+            {t('navigation.startGoing')}
+          </button>
+        ) : null}
         <button
           type="button"
           role="menuitem"

@@ -14,6 +14,7 @@ export interface AllSpotsListProps {
   variant?: 'desktop' | 'mobile';
   onEditSpot: (spot: Spot) => void;
   onFocusSpot: (spotId: string) => void;
+  onStartNavigation?: (spot: Spot, clusterKey: string) => void;
 }
 
 /**
@@ -25,6 +26,7 @@ export function AllSpotsList({
   variant = 'desktop',
   onEditSpot,
   onFocusSpot,
+  onStartNavigation,
 }: AllSpotsListProps): React.JSX.Element {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
@@ -205,17 +207,23 @@ export function AllSpotsList({
       )}
 
       {menuAnchor && menuSpot ? (
-        <SpotOptionsMenu
-          planner={planner}
-          spot={menuSpot}
-          currentClusterKey={clusterBySpotId.get(menuSpot.id)?.key ?? ''}
-          anchor={menuAnchor}
-          onEditSpot={onEditSpot}
-          onClose={() => {
-            setMenuAnchor(null);
-            setMenuSpot(null);
-          }}
-        />
+        (() => {
+          const menuClusterKey = clusterBySpotId.get(menuSpot.id)?.key ?? '';
+          return (
+            <SpotOptionsMenu
+              planner={planner}
+              spot={menuSpot}
+              currentClusterKey={menuClusterKey}
+              anchor={menuAnchor}
+              onEditSpot={onEditSpot}
+              onStartNavigation={menuClusterKey ? onStartNavigation : undefined}
+              onClose={() => {
+                setMenuAnchor(null);
+                setMenuSpot(null);
+              }}
+            />
+          );
+        })()
       ) : null}
     </div>
   );

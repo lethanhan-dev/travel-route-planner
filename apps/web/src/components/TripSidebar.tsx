@@ -738,6 +738,7 @@ export function TripSidebar({
             variant="desktop"
             onEditSpot={handlers.onEditSpot}
             onFocusSpot={handlers.onFocusSpot}
+            onStartNavigation={handlers.onStartNavigation}
           />
         ) : (
           <div className="space-y-1.5">
@@ -754,6 +755,7 @@ export function TripSidebar({
                   onOpenMaps={handlers.onOpenMaps}
                   onFocusCluster={handlers.onFocusCluster}
                   onFocusSpot={handlers.onFocusSpot}
+                  onStartNavigation={handlers.onStartNavigation}
                 />
               </div>
             ))}
