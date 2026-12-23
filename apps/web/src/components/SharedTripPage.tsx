@@ -35,9 +35,11 @@ import {
   type TripDaysSummary,
 } from '@travel-planner/shared';
 import { useAuth } from '../contexts/AuthContext';
+import type { AppLocale } from '../i18n';
 import { ApiError, describeApiError } from '../lib/api';
 import { styleForClusterKey } from '../lib/clusterColors';
 import { formatClockTime, formatDuration, formatKm } from '../lib/format';
+import { localizeCluster, localizeSharedTrip } from '../lib/localizeContent';
 import {
   GUEST_MAX_TRIPS,
   GuestTripLimitError,
@@ -301,14 +303,19 @@ export function SharedClusterCard({
 }
 
 export function SharedTripPage(): React.JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale: AppLocale = i18n.language === 'en' ? 'en' : 'vi';
   const { status, client } = useAuth();
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
   const shareToken = parseShareToken(
     typeof window === 'undefined' ? '' : window.location.pathname,
   );
 
-  const [sharedTrip, setSharedTrip] = useState<SharedTrip | null>(null);
+  const [rawSharedTrip, setRawSharedTrip] = useState<SharedTrip | null>(null);
+  const sharedTrip = useMemo(
+    () => (rawSharedTrip ? localizeSharedTrip(rawSharedTrip, locale) : null),
+    [rawSharedTrip, locale],
+  );
   const [loading, setLoading] = useState<boolean>(() => shareToken !== null);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState<boolean>(false);
@@ -348,7 +355,7 @@ export function SharedTripPage(): React.JSX.Element {
     if (!shareToken) {
       setLoading(false);
       setNotFound(true);
-      setSharedTrip(null);
+      setRawSharedTrip(null);
       setError(null);
       return;
     }
@@ -357,12 +364,12 @@ export function SharedTripPage(): React.JSX.Element {
     setLoading(true);
     setError(null);
     setNotFound(false);
-    setSharedTrip(null);
+    setRawSharedTrip(null);
     client
       .getSharedTrip(shareToken, controller.signal)
       .then((trip) => {
         if (!cancelled) {
-          setSharedTrip(trip);
+          setRawSharedTrip(trip);
         }
       })
       .catch((caught: unknown) => {
@@ -374,7 +381,7 @@ export function SharedTripPage(): React.JSX.Element {
         }
         if (caught instanceof ApiError && caught.status === 404) {
           setNotFound(true);
-          setSharedTrip(null);
+          setRawSharedTrip(null);
           setError(null);
           return;
         }
@@ -432,9 +439,11 @@ export function SharedTripPage(): React.JSX.Element {
   const allClusters = useMemo<Cluster[]>(
     () =>
       sharedTrip && clusteringOptions
-        ? clusterSpots(spots, base, clusteringOptions, clusterMeta)
+        ? clusterSpots(spots, base, clusteringOptions, clusterMeta).map((cluster) =>
+            localizeCluster(cluster, locale),
+          )
         : [],
-    [sharedTrip, clusteringOptions, spots, base, clusterMeta],
+    [sharedTrip, clusteringOptions, spots, base, clusterMeta, locale],
   );
 
   const tripDays = useMemo<TripDaysSummary>(
@@ -644,12 +653,12 @@ export function SharedTripPage(): React.JSX.Element {
   };
 
   const handleSaveAsGuest = (): void => {
-    if (!sharedTrip) {
+    if (!rawSharedTrip) {
       return;
     }
     try {
       setPendingCloneToken(null);
-      const saved = saveSharedTripAsGuest(sharedTrip);
+      const saved = saveSharedTripAsGuest(rawSharedTrip);
       setCloneModalOpen(false);
       navigateTo(`/app?trip=${encodeURIComponent(saved.id)}&cloned=1`);
     } catch (caught) {

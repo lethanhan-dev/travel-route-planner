@@ -308,16 +308,19 @@ export type SampleTripTemplateId =
 
 export interface SampleTripSpot {
   name: string;
+  nameEn: string;
   lat: number;
   lng: number;
   category: SpotCategory;
   notes: string;
+  notesEn: string;
   openingHours: string;
 }
 
 export interface SampleTripCluster {
   key: string;
   name: string;
+  nameEn: string;
 }
 
 export interface SampleTripTemplate {
@@ -333,6 +336,7 @@ export interface SampleTripTemplate {
   descriptionEn: string;
   center: GeoPoint;
   baseName: string;
+  baseNameEn: string;
   base: GeoPoint;
   epsKm: number;
   clusters: readonly SampleTripCluster[];

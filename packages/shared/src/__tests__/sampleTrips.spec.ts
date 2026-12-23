@@ -55,6 +55,63 @@ describe('SAMPLE_TRIP_TEMPLATES', () => {
     }
   });
 
+  it('provides complete, ASCII-friendly English translations with no mapping collisions', () => {
+    const vietnameseDiacritics = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
+
+    for (const template of SAMPLE_TRIP_TEMPLATES) {
+      expect(template.baseNameEn.trim().length, `${template.id} baseNameEn`).toBeGreaterThan(0);
+      for (const field of [
+        template.titleEn,
+        template.cityEn,
+        template.provinceEn,
+        template.descriptionEn,
+        template.baseNameEn,
+      ]) {
+        expect(field, `${template.id} EN field`).not.toMatch(vietnameseDiacritics);
+      }
+      for (const cluster of template.clusters) {
+        expect(cluster.nameEn.trim().length, `${template.id} ${cluster.key} nameEn`).toBeGreaterThan(0);
+        expect(cluster.nameEn, `${template.id} ${cluster.key} nameEn`).not.toMatch(vietnameseDiacritics);
+      }
+      for (const spot of template.spots) {
+        expect(spot.nameEn.trim().length, `${template.id} ${spot.name} nameEn`).toBeGreaterThan(0);
+        expect(spot.notesEn.trim().length, `${template.id} ${spot.name} notesEn`).toBeGreaterThan(0);
+        expect(spot.nameEn, `${template.id} ${spot.name} nameEn`).not.toMatch(vietnameseDiacritics);
+        expect(spot.notesEn, `${template.id} ${spot.name} notesEn`).not.toMatch(vietnameseDiacritics);
+      }
+    }
+
+    const maps: Record<string, Map<string, string>> = {
+      titles: new Map(),
+      descriptions: new Map(),
+      baseNames: new Map(),
+      clusterNames: new Map(),
+      spotNames: new Map(),
+      spotNotes: new Map(),
+    };
+    const check = (category: keyof typeof maps, vi: string, en: string): void => {
+      const map = maps[category];
+      const existing = map.get(vi);
+      if (existing !== undefined) {
+        expect(existing, `${category} collision for "${vi}"`).toBe(en);
+      } else {
+        map.set(vi, en);
+      }
+    };
+    for (const template of SAMPLE_TRIP_TEMPLATES) {
+      check('titles', template.title, template.titleEn);
+      check('descriptions', template.description, template.descriptionEn);
+      check('baseNames', template.baseName, template.baseNameEn);
+      for (const cluster of template.clusters) {
+        check('clusterNames', cluster.name, cluster.nameEn);
+      }
+      for (const spot of template.spots) {
+        check('spotNames', spot.name, spot.nameEn);
+        check('spotNotes', spot.notes, spot.notesEn);
+      }
+    }
+  });
+
   it('recommends the nearest destination template and flags local matches within 80 km', () => {
     const hcmc = recommendSampleTrip({ lat: 10.8411, lng: 106.8342 }); // Vinhomes Grand Park, Thu Duc
     expect(hcmc.template.id).toBe('saigon');

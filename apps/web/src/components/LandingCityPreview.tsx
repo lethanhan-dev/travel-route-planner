@@ -10,6 +10,7 @@ import {
   type Spot,
 } from '@travel-planner/shared';
 import { colorForKey, withAlpha } from '../lib/clusterColors';
+import { formatOpeningHoursDisplay } from '../lib/format';
 import { navigateTo } from '../lib/routes';
 
 export const LANDING_PREVIEW_CITY_IDS = ['dalat', 'saigon', 'phuquoc'] as const;
@@ -294,12 +295,11 @@ function spotsOfTemplate(template: SampleTripTemplate): Spot[] {
   }));
 }
 
-function previewClustersOf(template: SampleTripTemplate): PreviewCluster[] {
+function previewClustersOf(template: SampleTripTemplate, isEn: boolean): PreviewCluster[] {
   const computed = clusterDbscan(spotsOfTemplate(template), template.epsKm);
   const sampleSpotById = new Map<string, SampleTripSpot>(
     template.spots.map((spot, index) => [`preview-${index}`, spot]),
   );
-  const nameByKey = new Map(template.clusters.map((cluster) => [cluster.key, cluster.name]));
   const result: PreviewCluster[] = [];
   for (const meta of template.clusters) {
     const cluster = computed.find((entry) => entry.key === meta.key);
@@ -310,7 +310,7 @@ function previewClustersOf(template: SampleTripTemplate): PreviewCluster[] {
       : [];
     result.push({
       key: meta.key,
-      name: nameByKey.get(meta.key) ?? meta.name,
+      name: isEn ? meta.nameEn : meta.name,
       color: colorForKey(meta.key),
       spots,
     });
@@ -370,8 +370,8 @@ export function LandingCityPreview(): React.JSX.Element | null {
 
   const isEn = i18n.language === 'en';
   const previewClusters = useMemo(
-    () => (template ? previewClustersOf(template) : []),
-    [template],
+    () => (template ? previewClustersOf(template, isEn) : []),
+    [template, isEn],
   );
   const projection = useMemo(
     () => (template ? projectTemplate(template) : new Map<SampleTripSpot, ProjectedPoint>()),
@@ -575,11 +575,13 @@ export function LandingCityPreview(): React.JSX.Element | null {
                   >
                     {cluster.spots.map((spot) => (
                       <span key={spot.name} className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-xs text-slate-600">{spot.name}</span>
+                        <span className="min-w-0 truncate text-xs text-slate-600">
+                          {isEn ? spot.nameEn : spot.name}
+                        </span>
                         {spot.openingHours ? (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                             <Clock className="h-3 w-3" />
-                            {spot.openingHours}
+                            {formatOpeningHoursDisplay(spot.openingHours, i18n.language)}
                           </span>
                         ) : null}
                       </span>

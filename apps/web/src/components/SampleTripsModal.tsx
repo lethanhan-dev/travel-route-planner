@@ -125,7 +125,9 @@ export function SampleTripsModal({
                 clusters: recommendation.template.clusters.length,
               })}
               {' · '}
-              {recommendation.template.clusters.map((cluster) => cluster.name).join(' · ')}
+              {recommendation.template.clusters
+                .map((cluster) => (isEn ? cluster.nameEn : cluster.name))
+                .join(' · ')}
             </p>
             <button
               type="button"
@@ -213,7 +215,7 @@ export function SampleTripsModal({
                       key={cluster.key}
                       className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600"
                     >
-                      {cluster.name}
+                      {isEn ? cluster.nameEn : cluster.name}
                     </span>
                   ))}
                 </div>

@@ -28,8 +28,9 @@ import {
   type TripShareStatus,
 } from '@travel-planner/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
-import { i18n } from '../i18n';
+import { i18n, type AppLocale } from '../i18n';
 import {
   describeApiError,
   type ApiClient,
@@ -39,6 +40,13 @@ import {
   type UpdateTripPayload,
 } from '../lib/api';
 import { downloadTextFile, pickTextFile, slugifyFilename } from '../lib/download';
+import {
+  localizeCluster,
+  localizeClusterName,
+  localizeSpotName,
+  localizeTrip,
+  localizeTripTitle,
+} from '../lib/localizeContent';
 import {
   countSpotFilterOptions,
   filterTripSpots,
@@ -280,6 +288,8 @@ export interface UseTripPlannerOptions {
 
 export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner {
   const { client: remoteClient, status, isGuest, lastMigration, clearLastMigration } = useAuth();
+  const { i18n: activeI18n } = useTranslation();
+  const locale: AppLocale = activeI18n.language === 'en' ? 'en' : 'vi';
 
   const onGuestLimitReachedRef = useRef(options.onGuestLimitReached);
   onGuestLimitReachedRef.current = options.onGuestLimitReached;
@@ -374,9 +384,19 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     setOpenNowOnly(false);
   }, []);
 
-  const activeTrip = useMemo(
+  const localizedTrips = useMemo(
+    () => trips.map((trip) => localizeTrip(trip, locale)),
+    [trips, locale],
+  );
+
+  const rawActiveTrip = useMemo(
     () => trips.find((trip) => trip.id === activeTripId) ?? null,
     [trips, activeTripId],
+  );
+
+  const activeTrip = useMemo(
+    () => localizedTrips.find((trip) => trip.id === activeTripId) ?? null,
+    [localizedTrips, activeTripId],
   );
 
   const spots = activeTrip?.spots ?? [];
@@ -411,8 +431,11 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const spotFilterCounts = useMemo(() => countSpotFilterOptions(spots, filterNow), [spots, filterNow]);
 
   const allClusters = useMemo(
-    () => clusterSpots(visibleSpots, base, settings, clusterMeta),
-    [visibleSpots, base, settings, clusterMeta],
+    () =>
+      clusterSpots(visibleSpots, base, settings, clusterMeta).map((cluster) =>
+        localizeCluster(cluster, locale),
+      ),
+    [visibleSpots, base, settings, clusterMeta, locale],
   );
 
   const tripDays = useMemo(
@@ -456,9 +479,14 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         return null;
       }
       const style = styleForClusterKey(found.key, nextClusters);
-      return { key: found.key, name: found.name, color: style.color, badge: style.badge };
+      return {
+        key: found.key,
+        name: localizeClusterName(found.name, locale),
+        color: style.color,
+        badge: style.badge,
+      };
     },
-    [spots, base, settings, clusterMeta, activeTripId],
+    [spots, base, settings, clusterMeta, activeTripId, locale],
   );
 
   /* ---------------------------------------------------------------- loading */
@@ -759,7 +787,10 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         const created = await client.seedTemplate(templateId);
         setTrips((current) => upsertTrip(current, created));
         setActiveTripId(created.id);
-        notify(i18n.t('templates.toastCreated', { title: created.title }), 'success');
+        notify(
+          i18n.t('templates.toastCreated', { title: localizeTripTitle(created.title, locale) }),
+          'success',
+        );
       } catch (caught) {
         if (caught instanceof GuestTripLimitError) {
           onGuestLimitReachedRef.current?.();
@@ -770,7 +801,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         setSaving(false);
       }
     },
-    [client, notify],
+    [client, locale, notify],
   );
 
   const seedDalat = useCallback(async () => {
@@ -815,13 +846,14 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
           kind: 'added',
           seq: mutatedSeqRef.current,
         });
+        const spotName = localizeSpotName(created.name, locale);
         notify(
           targetCluster
             ? i18n.t('toasts.spotAddedToCluster', {
-                name: created.name,
-                cluster: targetCluster.name,
+                name: spotName,
+                cluster: localizeClusterName(targetCluster.name, locale),
               })
-            : i18n.t('toasts.spotAdded', { name: created.name }),
+            : i18n.t('toasts.spotAdded', { name: spotName }),
           'success',
         );
         return created;
@@ -830,7 +862,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         return null;
       }
     },
-    [activeTripId, activeTrip, base, settings, clusterMeta, client, notify],
+    [activeTripId, activeTrip, base, settings, clusterMeta, client, locale, notify],
   );
 
   const updateSpotById = useCallback(
@@ -871,19 +903,20 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
           kind: 'updated',
           seq: mutatedSeqRef.current,
         });
+        const spotName = localizeSpotName(updated.name, locale);
         if (nextCluster && prevCluster && nextCluster.key !== prevCluster.key) {
           notify(
             i18n.t('toasts.spotUpdatedMovedCluster', {
-              name: updated.name,
-              cluster: nextCluster.name,
+              name: spotName,
+              cluster: localizeClusterName(nextCluster.name, locale),
             }),
             'success',
           );
         } else if (nextCluster) {
           notify(
             i18n.t('toasts.spotUpdatedInCluster', {
-              name: updated.name,
-              cluster: nextCluster.name,
+              name: spotName,
+              cluster: localizeClusterName(nextCluster.name, locale),
             }),
             'success',
           );
@@ -896,7 +929,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         return null;
       }
     },
-    [activeTripId, activeTrip, base, settings, clusterMeta, client, notify],
+    [activeTripId, activeTrip, base, settings, clusterMeta, client, locale, notify],
   );
 
   const deleteSpotById = useCallback(
@@ -928,13 +961,16 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       if (!activeTripId) {
         return;
       }
-      const nextVisited = spot.visited !== true;
+      const rawSpot = rawActiveTrip?.spots.find((candidate) => candidate.id === spot.id) ?? spot;
+      const nextVisited = rawSpot.visited !== true;
       setTrips((current) =>
-        current.map((trip) =>
-          trip.id === activeTripId
-            ? replaceSpot(trip, { ...spot, visited: nextVisited })
-            : trip,
-        ),
+        current.map((trip) => {
+          if (trip.id !== activeTripId) {
+            return trip;
+          }
+          const existing = trip.spots.find((candidate) => candidate.id === spot.id) ?? rawSpot;
+          return replaceSpot(trip, { ...existing, visited: nextVisited });
+        }),
       );
       try {
         const updated = await client.updateSpot(activeTripId, spot.id, { visited: nextVisited });
@@ -944,13 +980,13 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       } catch (caught) {
         setTrips((current) =>
           current.map((trip) =>
-            trip.id === activeTripId ? replaceSpot(trip, spot) : trip,
+            trip.id === activeTripId ? replaceSpot(trip, rawSpot) : trip,
           ),
         );
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTripId, client, notify],
+    [activeTripId, client, notify, rawActiveTrip],
   );
 
   const moveSpotToCluster = useCallback(
@@ -958,14 +994,17 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       if (!activeTripId) {
         return;
       }
-      const previous = spot.manualClusterId ?? null;
+      const rawSpot = rawActiveTrip?.spots.find((candidate) => candidate.id === spot.id) ?? spot;
+      const previous = rawSpot.manualClusterId ?? null;
       const target = clusterKey && clusterKey.length > 0 ? clusterKey : null;
       setTrips((current) =>
-        current.map((trip) =>
-          trip.id === activeTripId
-            ? replaceSpot(trip, { ...spot, manualClusterId: target })
-            : trip,
-        ),
+        current.map((trip) => {
+          if (trip.id !== activeTripId) {
+            return trip;
+          }
+          const existing = trip.spots.find((candidate) => candidate.id === spot.id) ?? rawSpot;
+          return replaceSpot(trip, { ...existing, manualClusterId: target });
+        }),
       );
       try {
         const updated = await client.updateSpot(activeTripId, spot.id, { manualClusterId: target });
@@ -978,16 +1017,18 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         );
       } catch (caught) {
         setTrips((current) =>
-          current.map((trip) =>
-            trip.id === activeTripId
-              ? replaceSpot(trip, { ...spot, manualClusterId: previous })
-              : trip,
-          ),
+          current.map((trip) => {
+            if (trip.id !== activeTripId) {
+              return trip;
+            }
+            const existing = trip.spots.find((candidate) => candidate.id === spot.id) ?? rawSpot;
+            return replaceSpot(trip, { ...existing, manualClusterId: previous });
+          }),
         );
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTripId, client, notify],
+    [activeTripId, client, notify, rawActiveTrip],
   );
 
   /* --------------------------------------------------------------- clusters */
@@ -1041,7 +1082,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       const tripId = activeTripId;
       const uniqueIds = dedupeIds(spotIds);
       const currentMeta =
-        activeTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
+        rawActiveTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
       if (!orderBaselineRef.current.has(clusterKey)) {
         orderBaselineRef.current.set(clusterKey, currentMeta);
       }
@@ -1112,7 +1153,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
 
       orderTimersRef.current.set(clusterKey, timer);
     },
-    [activeTrip, activeTripId, client, notify],
+    [activeTripId, client, notify, rawActiveTrip],
   );
 
   const resetClusterOrder = useCallback(
@@ -1122,7 +1163,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       }
       const tripId = activeTripId;
       const currentMeta =
-        activeTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
+        rawActiveTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
 
       const pending = orderTimersRef.current.get(clusterKey);
       if (pending !== undefined) {
@@ -1199,7 +1240,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTrip, activeTripId, client, notify],
+    [activeTripId, client, notify, rawActiveTrip],
   );
 
   const clusterScheduleOf = useCallback(
@@ -1220,7 +1261,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       }
       const tripId = activeTripId;
       const previous =
-        activeTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
+        rawActiveTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
       const optimistic: ClusterMetaEntry = {
         clusterKey,
         customName: previous?.customName ?? '',
@@ -1278,7 +1319,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTrip, activeTripId, client, notify],
+    [activeTripId, client, notify, rawActiveTrip],
   );
 
   const deleteDay = useCallback(
@@ -1287,7 +1328,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         return;
       }
       const tripId = activeTripId;
-      const previousMeta = activeTrip?.clusterMeta ?? [];
+      const previousMeta = rawActiveTrip?.clusterMeta ?? [];
       const previousDayFilter = dayFilter;
 
       const affected: Array<{
@@ -1407,7 +1448,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTrip, activeTripId, client, dayFilter, notify],
+    [activeTripId, client, dayFilter, notify, rawActiveTrip],
   );
 
   const updateTripStartDate = useCallback(
@@ -1546,11 +1587,12 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     if (!activeTripId) {
       return;
     }
-    const pinned = spots.filter((spot) => (spot.manualClusterId ?? '').trim().length > 0);
+    const rawSpots = rawActiveTrip?.spots ?? [];
+    const pinned = rawSpots.filter((spot) => (spot.manualClusterId ?? '').trim().length > 0);
     if (pinned.length === 0) {
       return;
     }
-    const previous = spots;
+    const previous = rawSpots;
     setSaving(true);
     setTrips((current) =>
       current.map((trip) =>
@@ -1581,7 +1623,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     } finally {
       setSaving(false);
     }
-  }, [activeTripId, client, notify, spots]);
+  }, [activeTripId, client, notify, rawActiveTrip]);
 
   /* -------------------------------------------------------- export / import */
 
@@ -1592,7 +1634,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       }
       try {
         const file = await client.exportTrip(activeTripId, format);
-        const title = activeTrip?.title ?? 'chuyen-di';
+        const title = activeTrip?.title ?? (locale === 'en' ? 'trip' : 'chuyen-di');
         const extension = format === ExportFormat.CSV ? 'csv' : 'json';
         const fallback = `${slugifyFilename(title)}.${extension}`;
         downloadTextFile(
@@ -1605,7 +1647,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTrip?.title, activeTripId, client, notify],
+    [activeTrip?.title, activeTripId, client, locale, notify],
   );
 
   const importTrip = useCallback(async () => {
@@ -1669,7 +1711,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const routesStale = allClusters.length > 0 && routesKey !== routeInputKey;
 
   return {
-    trips,
+    trips: localizedTrips,
     activeTrip,
     activeTripId,
     spots,
