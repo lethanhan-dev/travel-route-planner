@@ -93,12 +93,14 @@ model Spot {
   isCustomName    Boolean  @default(false)
   sortOrder       Int      @default(0)
   manualClusterId String?
+  dayNumber       Int?
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @db.Timestamptz(3)
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
   @@index([tripId, sortOrder])
+  @@index([tripId, dayNumber])
   @@map("spots")
 }
 

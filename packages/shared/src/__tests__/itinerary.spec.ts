@@ -1,19 +1,46 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_TRIP_DAYS,
+  buildDayClusters,
+  dayClusterKey,
   filterClustersByDay,
+  filterDayClustersByDay,
+  filterSpotsByDay,
+  hasExplicitSpotDays,
   isClusterMetaEmpty,
+  isDayClusterKey,
   isValidDayNumber,
   isValidIsoDate,
   isValidStartTime,
   listTripDays,
+  listTripDaysFromSpots,
+  parseDayClusterKey,
   resolveDayDate,
+  resolveDayStartTime,
+  resolveEffectiveSpotDays,
   resolveScheduledEvaluationDate,
 } from '../itinerary.js';
-import type { Cluster, ClusterMetaEntry } from '../types.js';
+import { applyManualOverrides } from '../clustering.js';
+import {
+  UNSCHEDULED_DAY_KEY,
+} from '../types.js';
+import type { Cluster, ClusterMetaEntry, Spot } from '../types.js';
 
 function cluster(key: string): Cluster {
   return { key, name: key, spotIds: [], centroid: null };
+}
+
+function spot(id: string, extra: Partial<Spot> = {}): Spot {
+  return {
+    id,
+    tripId: 'trip-1',
+    name: id,
+    lat: 10,
+    lng: 106,
+    category: 'landmark',
+    sortOrder: 0,
+    ...extra,
+  };
 }
 
 function meta(
@@ -335,5 +362,350 @@ describe('filterClustersByDay', () => {
 
   it('returns an empty list when no cluster is assigned to the day', () => {
     expect(filterClustersByDay(clusters, clusterMeta, 5)).toEqual([]);
+  });
+});
+
+describe('day cluster keys', () => {
+  it('builds day keys from day numbers', () => {
+    expect(dayClusterKey(1)).toBe('day-1');
+    expect(dayClusterKey(30)).toBe('day-30');
+  });
+
+  it('recognizes reserved day keys and rejects non-day keys', () => {
+    expect(isDayClusterKey('day-1')).toBe(true);
+    expect(isDayClusterKey('day-30')).toBe(true);
+    expect(isDayClusterKey(UNSCHEDULED_DAY_KEY)).toBe(true);
+    expect(isDayClusterKey('day-0')).toBe(false);
+    expect(isDayClusterKey('day-31')).toBe(false);
+    expect(isDayClusterKey('day-foo')).toBe(false);
+    expect(isDayClusterKey('day-01')).toBe(false);
+    expect(isDayClusterKey('cluster-1')).toBe(false);
+    expect(isDayClusterKey('')).toBe(false);
+    expect(isDayClusterKey(null)).toBe(false);
+    expect(isDayClusterKey(undefined)).toBe(false);
+  });
+
+  it('parses day keys into day numbers or unscheduled', () => {
+    expect(parseDayClusterKey('day-1')).toBe(1);
+    expect(parseDayClusterKey('day-12')).toBe(12);
+    expect(parseDayClusterKey('day-30')).toBe(30);
+    expect(parseDayClusterKey(UNSCHEDULED_DAY_KEY)).toBe('unscheduled');
+    expect(parseDayClusterKey('day-0')).toBeNull();
+    expect(parseDayClusterKey('day-31')).toBeNull();
+    expect(parseDayClusterKey('day-foo')).toBeNull();
+    expect(parseDayClusterKey('cluster-1')).toBeNull();
+    expect(parseDayClusterKey(null)).toBeNull();
+    expect(parseDayClusterKey(undefined)).toBeNull();
+  });
+});
+
+describe('resolveEffectiveSpotDays', () => {
+  it('falls back to legacy geo cluster metadata when spots have no explicit days', () => {
+    const spots = [
+      spot('a', { dayNumber: null }),
+      spot('b'),
+      spot('c', { dayNumber: null }),
+    ];
+    const geoClusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a', 'b'], centroid: null },
+      { key: 'cluster-2', name: 'Cụm 2', spotIds: ['c'], centroid: null },
+    ];
+    const clusterMeta = [
+      meta('cluster-1', { dayNumber: 2 }),
+      meta('cluster-2'),
+    ];
+
+    expect(hasExplicitSpotDays(spots)).toBe(false);
+    const effective = resolveEffectiveSpotDays(spots, geoClusters, clusterMeta);
+    expect(effective.get('a')).toBe(2);
+    expect(effective.get('b')).toBe(2);
+    expect(effective.get('c')).toBeNull();
+  });
+
+  it('lets explicit spot.dayNumber take precedence over cluster metadata', () => {
+    const spots = [
+      spot('a', { dayNumber: 1 }),
+      spot('b', { dayNumber: null }),
+      spot('c', { dayNumber: 3 }),
+    ];
+    const geoClusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a', 'b', 'c'], centroid: null },
+    ];
+    const clusterMeta = [meta('cluster-1', { dayNumber: 2 })];
+
+    expect(hasExplicitSpotDays(spots)).toBe(true);
+    const effective = resolveEffectiveSpotDays(spots, geoClusters, clusterMeta);
+    expect(effective.get('a')).toBe(1);
+    expect(effective.get('b')).toBeNull();
+    expect(effective.get('c')).toBe(3);
+  });
+
+  it('normalizes invalid explicit day numbers to null', () => {
+    const spots = [spot('a', { dayNumber: 31 }), spot('b', { dayNumber: 0 })];
+    const effective = resolveEffectiveSpotDays(spots, [], []);
+    expect(effective.get('a')).toBeNull();
+    expect(effective.get('b')).toBeNull();
+  });
+});
+
+describe('day itineraries across geo clusters', () => {
+  function buildFixture(): {
+    spots: Spot[];
+    geoClusters: Cluster[];
+    clusterMeta: ClusterMetaEntry[];
+  } {
+    const clusterSpecs: Array<{ key: string; count: number }> = [
+      { key: 'cluster-1', count: 5 },
+      { key: 'cluster-2', count: 6 },
+      { key: 'cluster-3', count: 4 },
+      { key: 'cluster-4', count: 4 },
+    ];
+    const dayPlanByCluster: Record<string, Array<number | null>> = {
+      'cluster-1': [1, 1, 2, 2, 3],
+      'cluster-2': [1, 1, 1, 2, 2, 3],
+      'cluster-3': [1, 2, 2, 3],
+      'cluster-4': [1, 1, 2, 3],
+    };
+    const spots: Spot[] = [];
+    const geoClusters: Cluster[] = [];
+    for (const spec of clusterSpecs) {
+      const ids: string[] = [];
+      const plan = dayPlanByCluster[spec.key] ?? [];
+      for (let index = 0; index < spec.count; index += 1) {
+        const id = `${spec.key}-s${index + 1}`;
+        ids.push(id);
+        spots.push(spot(id, { dayNumber: plan[index] ?? null }));
+      }
+      geoClusters.push({
+        key: spec.key,
+        name: spec.key,
+        spotIds: ids,
+        centroid: null,
+      });
+    }
+    // 20th spot stays unscheduled to exercise the unscheduled bucket.
+    spots.push(spot('unscheduled-s1', { dayNumber: null }));
+
+    const clusterMeta = clusterSpecs.map((spec) => meta(spec.key));
+    return { spots, geoClusters, clusterMeta };
+  }
+
+  it('groups 20 spots into 8 / 7 / 4 scheduled spots plus 1 unscheduled', () => {
+    const { spots, geoClusters, clusterMeta } = buildFixture();
+    expect(spots).toHaveLength(20);
+    expect(geoClusters.map((c) => c.spotIds.length)).toEqual([5, 6, 4, 4]);
+
+    const effective = resolveEffectiveSpotDays(spots, geoClusters, clusterMeta);
+    const summary = listTripDaysFromSpots(spots, geoClusters, clusterMeta);
+    expect(summary).toEqual({
+      days: [1, 2, 3],
+      hasUnscheduled: true,
+      countsByDay: { 1: 8, 2: 7, 3: 4 },
+      unscheduledCount: 1,
+    });
+
+    expect(filterSpotsByDay(spots, effective, 1)).toHaveLength(8);
+    expect(filterSpotsByDay(spots, effective, 2)).toHaveLength(7);
+    expect(filterSpotsByDay(spots, effective, 3)).toHaveLength(4);
+    expect(filterSpotsByDay(spots, effective, 'unscheduled').map((s) => s.id)).toEqual([
+      'unscheduled-s1',
+    ]);
+    expect(filterSpotsByDay(spots, effective, 'all')).toHaveLength(20);
+  });
+
+  it('builds day clusters with spot ids, centroids and unscheduled bucket', () => {
+    const { spots, geoClusters, clusterMeta } = buildFixture();
+    const dayClusters = buildDayClusters(spots, geoClusters, clusterMeta);
+    expect(dayClusters.map((c) => c.key)).toEqual(['day-1', 'day-2', 'day-3', UNSCHEDULED_DAY_KEY]);
+    expect(dayClusters.map((c) => c.name)).toEqual([
+      'Ngày 1',
+      'Ngày 2',
+      'Ngày 3',
+      'Chưa xếp ngày',
+    ]);
+    expect(dayClusters.map((c) => c.spotIds.length)).toEqual([8, 7, 4, 1]);
+    expect(dayClusters[0]?.centroid).not.toBeNull();
+    expect(dayClusters[3]?.spotIds).toEqual(['unscheduled-s1']);
+
+    expect(filterDayClustersByDay(dayClusters, 'all')).toHaveLength(4);
+    expect(filterDayClustersByDay(dayClusters, 2).map((c) => c.key)).toEqual(['day-2']);
+    expect(filterDayClustersByDay(dayClusters, 'unscheduled').map((c) => c.key)).toEqual([
+      UNSCHEDULED_DAY_KEY,
+    ]);
+    expect(filterDayClustersByDay(dayClusters, 5)).toEqual([]);
+  });
+
+  it('supports legacy clusterMeta day assignment end-to-end', () => {
+    const spots = [
+      spot('a', { dayNumber: null }),
+      spot('b', { dayNumber: null }),
+      spot('c', { dayNumber: null }),
+    ];
+    const geoClusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a', 'b'], centroid: null },
+      { key: 'cluster-2', name: 'Cụm 2', spotIds: ['c'], centroid: null },
+    ];
+    const clusterMeta = [
+      meta('cluster-1', { dayNumber: 1 }),
+      meta('cluster-2', { dayNumber: 2 }),
+    ];
+
+    const dayClusters = buildDayClusters(spots, geoClusters, clusterMeta);
+    expect(dayClusters.map((c) => c.key)).toEqual(['day-1', 'day-2']);
+    expect(dayClusters.map((c) => c.spotIds)).toEqual([['a', 'b'], ['c']]);
+
+    expect(listTripDaysFromSpots(spots, geoClusters, clusterMeta)).toEqual({
+      days: [1, 2],
+      hasUnscheduled: false,
+      countsByDay: { 1: 2, 2: 1 },
+      unscheduledCount: 0,
+    });
+  });
+});
+
+describe('buildDayClusters options', () => {
+  it('keeps empty days contiguous and respects extraDays', () => {
+    const spots = [spot('a', { dayNumber: 1, lat: 10, lng: 20 })];
+    const dayClusters = buildDayClusters(spots, [], [], { extraDays: [3] });
+    expect(dayClusters.map((c) => c.key)).toEqual(['day-1', 'day-2', 'day-3']);
+    expect(dayClusters.map((c) => c.spotIds)).toEqual([['a'], [], []]);
+    expect(dayClusters[1]?.centroid).toBeNull();
+    expect(dayClusters[2]?.centroid).toBeNull();
+  });
+
+  it('ignores invalid extraDays', () => {
+    const spots = [spot('a', { dayNumber: 1 })];
+    const dayClusters = buildDayClusters(spots, [], [], { extraDays: [0, 31, 1.5] });
+    expect(dayClusters.map((c) => c.key)).toEqual(['day-1']);
+  });
+
+  it('shows an empty Day 1 when a trip has spots and a valid startDate', () => {
+    const spots = [spot('a'), spot('b')];
+    const dayClusters = buildDayClusters(spots, [], [], { startDate: '2026-12-20' });
+    expect(dayClusters.map((c) => c.key)).toEqual(['day-1', UNSCHEDULED_DAY_KEY]);
+    expect(dayClusters[0]?.spotIds).toEqual([]);
+    expect(dayClusters[1]?.spotIds).toEqual(['a', 'b']);
+  });
+
+  it('shows no days for empty trips or invalid start dates', () => {
+    expect(buildDayClusters([], [], [])).toEqual([]);
+    const dayClusters = buildDayClusters([spot('a')], [], [], { startDate: '2026-02-30' });
+    expect(dayClusters.map((c) => c.key)).toEqual([UNSCHEDULED_DAY_KEY]);
+  });
+
+  it('can omit the unscheduled bucket', () => {
+    const spots = [spot('a', { dayNumber: 2 }), spot('b')];
+    const dayClusters = buildDayClusters(spots, [], [], { includeUnscheduled: false });
+    expect(dayClusters.map((c) => c.key)).toEqual(['day-1', 'day-2']);
+    expect(dayClusters.map((c) => c.spotIds)).toEqual([[], ['a']]);
+  });
+
+  it('computes centroids from spot coordinates', () => {
+    const spots = [
+      spot('a', { dayNumber: 1, lat: 10, lng: 106 }),
+      spot('b', { dayNumber: 1, lat: 12, lng: 108 }),
+    ];
+    const [dayOne] = buildDayClusters(spots, [], []);
+    expect(dayOne?.centroid).toEqual({ lat: 11, lng: 107 });
+  });
+});
+
+describe('resolveDayStartTime', () => {
+  it('prefers a direct day-* metadata entry', () => {
+    const geoClusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a'], centroid: null },
+    ];
+    const clusterMeta = [
+      meta('cluster-1', { dayNumber: 2, startTime: '07:00' }),
+      meta(dayClusterKey(2), { startTime: '09:30' }),
+    ];
+    expect(resolveDayStartTime(2, clusterMeta, geoClusters)).toBe('09:30');
+  });
+
+  it('falls back to the earliest legacy geo cluster start time', () => {
+    const geoClusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a'], centroid: null },
+      { key: 'cluster-2', name: 'Cụm 2', spotIds: ['b'], centroid: null },
+    ];
+    const clusterMeta = [
+      meta('cluster-1', { dayNumber: 2, startTime: '10:00' }),
+      meta('cluster-2', { dayNumber: 2, startTime: '08:15' }),
+      meta('cluster-3', { dayNumber: 2, startTime: '06:00' }),
+      meta(dayClusterKey(2), { startTime: 'invalid' }),
+      meta('cluster-4', { dayNumber: 1, startTime: '05:00' }),
+    ];
+    expect(resolveDayStartTime(2, clusterMeta, geoClusters)).toBe('08:15');
+  });
+
+  it('returns null when no valid time exists or geo clusters are not provided', () => {
+    const geoClusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a'], centroid: null },
+    ];
+    const clusterMeta = [meta('cluster-1', { dayNumber: 2, startTime: '10:00' })];
+    expect(resolveDayStartTime(2, clusterMeta)).toBeNull();
+    expect(resolveDayStartTime(2, clusterMeta, geoClusters)).toBe('10:00');
+    expect(resolveDayStartTime(3, clusterMeta, geoClusters)).toBeNull();
+  });
+});
+
+describe('listTripDaysFromSpots', () => {
+  it('counts spots per day and handles extraDays and startDate', () => {
+    const spots = [spot('a', { dayNumber: 1 }), spot('b', { dayNumber: 1 }), spot('c')];
+    expect(listTripDaysFromSpots(spots, [], [], { extraDays: [3] })).toEqual({
+      days: [1, 2, 3],
+      hasUnscheduled: true,
+      countsByDay: { 1: 2, 2: 0, 3: 0 },
+      unscheduledCount: 1,
+    });
+
+    expect(listTripDaysFromSpots(spots, [], [], { startDate: '2026-12-20' })).toEqual({
+      days: [1],
+      hasUnscheduled: true,
+      countsByDay: { 1: 2 },
+      unscheduledCount: 1,
+    });
+  });
+
+  it('keeps Day 1 empty with a valid startDate when no spot has a day', () => {
+    expect(
+      listTripDaysFromSpots([spot('a')], [], [], { startDate: '2026-12-20' }),
+    ).toEqual({
+      days: [1],
+      hasUnscheduled: true,
+      countsByDay: { 1: 0 },
+      unscheduledCount: 1,
+    });
+    expect(listTripDaysFromSpots([], [], [], { startDate: '2026-12-20' })).toEqual({
+      days: [],
+      hasUnscheduled: false,
+      countsByDay: {},
+      unscheduledCount: 0,
+    });
+    expect(listTripDaysFromSpots([spot('a')], [], [])).toEqual({
+      days: [],
+      hasUnscheduled: true,
+      countsByDay: {},
+      unscheduledCount: 1,
+    });
+  });
+});
+
+describe('applyManualOverrides with reserved day keys', () => {
+  it('ignores manualClusterId values that use reserved day-* keys', () => {
+    const spots = [
+      spot('a', { manualClusterId: 'day-1' }),
+      spot('b', { manualClusterId: UNSCHEDULED_DAY_KEY }),
+      spot('c', { manualClusterId: 'cluster-2' }),
+    ];
+    const clusters: Cluster[] = [
+      { key: 'cluster-1', name: 'Cụm 1', spotIds: ['a', 'c'], centroid: null },
+      { key: 'cluster-2', name: 'Cụm 2', spotIds: [], centroid: null },
+    ];
+    const result = applyManualOverrides(spots, clusters);
+    expect(result.map((c) => c.key)).toEqual(['cluster-1', 'cluster-2']);
+    expect(result.map((c) => c.key)).not.toContain('day-1');
+    expect(result.map((c) => c.key)).not.toContain(UNSCHEDULED_DAY_KEY);
+    expect(result.find((c) => c.key === 'cluster-1')?.spotIds).toEqual(['a']);
+    expect(result.find((c) => c.key === 'cluster-2')?.spotIds).toEqual(['c']);
   });
 });

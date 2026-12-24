@@ -677,6 +677,71 @@ describe('Travel Route Planner API (e2e)', () => {
       .expect(404);
   });
 
+  it('assigns spot days in batch and deletes a day via itinerary endpoints', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/trips')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        title: 'Trip gán ngày',
+        spots: [
+          { name: 'Điểm A', lat: 11.94, lng: 108.44 },
+          { name: 'Điểm B', lat: 11.95, lng: 108.45 },
+        ],
+      })
+      .expect(201);
+    const trip = createRes.body as {
+      id: string;
+      spots: Array<{ id: string; dayNumber: number | null }>;
+    };
+    const spotA = trip.spots[0]!.id;
+    const spotB = trip.spots[1]!.id;
+    expect(trip.spots.every((spot) => spot.dayNumber === null)).toBe(true);
+
+    const assignRes = await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/spots/days`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        assignments: [
+          { spotId: spotA, dayNumber: 1 },
+          { spotId: spotB, dayNumber: 3 },
+        ],
+        dayStartTimes: [{ dayNumber: 1, startTime: '08:30' }],
+      })
+      .expect(200);
+    const assigned = assignRes.body as {
+      spots: Array<{ id: string; dayNumber: number | null }>;
+      clusterMeta: Array<{ clusterKey: string; startTime: string | null }>;
+    };
+    expect(assigned.spots.find((spot) => spot.id === spotA)?.dayNumber).toBe(1);
+    expect(assigned.spots.find((spot) => spot.id === spotB)?.dayNumber).toBe(3);
+    expect(
+      assigned.clusterMeta.find((meta) => meta.clusterKey === 'day-1'),
+    ).toMatchObject({ startTime: '08:30' });
+
+    const deleteRes = await request(app.getHttpServer())
+      .delete(`/trips/${trip.id}/days/1`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(200);
+    const afterDelete = deleteRes.body as {
+      spots: Array<{ id: string; dayNumber: number | null }>;
+      clusterMeta: Array<{ clusterKey: string }>;
+    };
+    expect(afterDelete.spots.find((spot) => spot.id === spotA)?.dayNumber).toBeNull();
+    expect(afterDelete.spots.find((spot) => spot.id === spotB)?.dayNumber).toBe(2);
+    expect(afterDelete.clusterMeta.some((meta) => meta.clusterKey === 'day-1')).toBe(false);
+
+    await request(app.getHttpServer())
+      .delete(`/trips/${trip.id}/days/abc`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .put(`/trips/${trip.id}/spots/days`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ assignments: [{ spotId: spotA, dayNumber: 1 }] })
+      .expect(404);
+  });
+
   it('preserves cluster schedule when resetting the custom order', async () => {
     const createRes = await request(app.getHttpServer())
       .post('/trips')

@@ -80,6 +80,12 @@
   background: rgba(255, 255, 255, 0.78);
 }
 
+@media (min-width: 768px) {
+  .leaflet-bottom.leaflet-right {
+    right: 3.5rem;
+  }
+}
+
 @media (max-width: 767px) {
   .map-mobile-attr--sheet .leaflet-bottom.leaflet-right {
     bottom: 10.35rem;

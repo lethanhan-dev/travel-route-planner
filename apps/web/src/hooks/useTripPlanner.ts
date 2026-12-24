@@ -1,20 +1,32 @@
 import {
   ClusteringAlgorithm,
+  DAY_CLUSTER_KEY_PREFIX,
   DEFAULT_CORE_RADIUS_KM,
   DEFAULT_EPS_KM,
   DEFAULT_SECTOR_DEG,
   ExportFormat,
   MAX_EPS_KM,
+  MAX_TRIP_DAYS,
   MIN_EPS_KM,
   SpotCategory,
+  UNSCHEDULED_DAY_KEY,
+  buildDayClusters,
   buildGoogleMapsUrl,
   buildHaversineRoute,
   clusterSpots,
-  filterClustersByDay,
+  dayClusterKey,
+  filterDayClustersByDay,
   hasActiveCustomOrder,
+  hasExplicitSpotDays,
   isClusterMetaEmpty,
-  listTripDays,
+  isDayClusterKey,
+  isValidDayNumber,
+  isValidStartTime,
+  listTripDaysFromSpots,
   orderClusterSpots,
+  parseDayClusterKey,
+  resolveDayStartTime,
+  resolveEffectiveSpotDays,
   type Cluster,
   type ClusterMetaEntry,
   type DayFilter,
@@ -34,6 +46,7 @@ import { i18n, type AppLocale } from '../i18n';
 import {
   describeApiError,
   type ApiClient,
+  type BatchAssignSpotDaysPayload,
   type ClusterSchedulePayload,
   type CreateTripPayload,
   type SpotPayload,
@@ -64,6 +77,8 @@ export interface PlannerSettings {
   coreRadiusKm: number;
 }
 
+export type PlannerViewMode = 'clusters' | 'days' | 'all';
+
 export interface SpotDraft {
   name: string;
   lat: number;
@@ -73,6 +88,7 @@ export interface SpotDraft {
   openingHours?: string | null;
   isCustomName?: boolean;
   manualClusterId?: string | null;
+  dayNumber?: number | null;
 }
 
 export interface BaseDraft {
@@ -119,6 +135,13 @@ export interface PlannerSnapshot {
   visibleSpots: Spot[];
   clusters: Cluster[];
   allClusters: Cluster[];
+  viewMode: PlannerViewMode;
+  isDayRouteMode: boolean;
+  fullGeoClusters: Cluster[];
+  allGeoClusters: Cluster[];
+  allDayClusters: Cluster[];
+  effectiveSpotDays: Map<string, number | null>;
+  extraDays: number[];
   dayFilter: DayFilter;
   tripDays: TripDaysSummary;
   spotById: Map<string, Spot>;
@@ -156,6 +179,7 @@ export interface PlannerActions {
   setVisitedFilter: (filter: SpotVisitedFilter) => void;
   setOpenNowOnly: (openNow: boolean) => void;
   setDayFilter: (filter: DayFilter) => void;
+  setViewMode: (mode: PlannerViewMode) => void;
   resetSpotFilters: () => void;
   dismissToast: () => void;
   notify: (message: string, kind?: ToastKind) => void;
@@ -180,6 +204,15 @@ export interface PlannerActions {
   updateClusterSchedule: (clusterKey: string, patch: ClusterSchedulePayload) => Promise<void>;
   /** Removes an itinerary day, moving its groups (and all later days) back one day. */
   deleteDay: (dayNumber: number) => Promise<void>;
+  geoClusterOfSpot: (spotId: string) => ClusterPreview | null;
+  addDay: () => number;
+  assignSpotsToDay: (dayNumber: number, selectedSpotIds: readonly string[]) => Promise<boolean>;
+  setSpotDay: (spotId: string, dayNumber: number | null) => Promise<void>;
+  assignClusterToDay: (
+    clusterKey: string,
+    dayNumber: number | null,
+    mode?: 'all' | 'unscheduledOnly',
+  ) => Promise<void>;
   updateTripStartDate: (startDate: string | null) => Promise<void>;
   previewClusterForSpot: (draft: {
     id?: string;
@@ -282,6 +315,178 @@ function clampSector(value: number): number {
   return Math.min(Math.max(value, MIN_SECTOR_DEG), MAX_SECTOR_DEG);
 }
 
+function applyDayAssignmentToTrip(trip: Trip, payload: BatchAssignSpotDaysPayload): Trip {
+  const assignments = new Map<string, number | null>();
+  for (const assignment of payload.assignments) {
+    assignments.set(
+      assignment.spotId,
+      isValidDayNumber(assignment.dayNumber) ? assignment.dayNumber : null,
+    );
+  }
+
+  const effectiveDayBySpotId = new Map<string, number | null>();
+  for (const spot of trip.spots) {
+    effectiveDayBySpotId.set(spot.id, isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null);
+  }
+  for (const [spotId, dayNumber] of assignments) {
+    effectiveDayBySpotId.set(spotId, dayNumber);
+  }
+
+  const spots = trip.spots.map((spot) => {
+    if (!assignments.has(spot.id)) {
+      return spot;
+    }
+    return { ...spot, dayNumber: assignments.get(spot.id) ?? null };
+  });
+
+  let clusterMeta: ClusterMetaEntry[] = [];
+  for (const meta of trip.clusterMeta) {
+    let next: ClusterMetaEntry = meta;
+    const parsedDay = parseDayClusterKey(meta.clusterKey);
+    if (typeof parsedDay === 'number') {
+      const currentOrder = meta.customOrder ?? [];
+      const prunedOrder = currentOrder.filter(
+        (spotId) => effectiveDayBySpotId.get(spotId) === parsedDay,
+      );
+      if (prunedOrder.length !== currentOrder.length) {
+        next = { ...next, customOrder: prunedOrder };
+      }
+    }
+    if (
+      payload.clearLegacyClusterDays === true &&
+      !isDayClusterKey(meta.clusterKey) &&
+      next.dayNumber !== null &&
+      next.dayNumber !== undefined
+    ) {
+      next = { ...next, dayNumber: null };
+    }
+    if (!isClusterMetaEmpty(next)) {
+      clusterMeta.push(next);
+    }
+  }
+
+  if (payload.dayStartTimes) {
+    for (const patch of payload.dayStartTimes) {
+      if (!isValidDayNumber(patch.dayNumber)) {
+        continue;
+      }
+      const key = dayClusterKey(patch.dayNumber);
+      const index = clusterMeta.findIndex((meta) => meta.clusterKey === key);
+      const existing = index >= 0 ? clusterMeta[index] : undefined;
+      const next: ClusterMetaEntry = {
+        clusterKey: key,
+        customName: existing?.customName ?? '',
+        customOrder: existing?.customOrder ? [...existing.customOrder] : [],
+        dayNumber: existing?.dayNumber ?? null,
+        startTime: isValidStartTime(patch.startTime) ? patch.startTime : null,
+      };
+      if (isClusterMetaEmpty(next)) {
+        clusterMeta = clusterMeta.filter((meta) => meta.clusterKey !== key);
+      } else if (index >= 0) {
+        clusterMeta = clusterMeta.map((meta, position) => (position === index ? next : meta));
+      } else {
+        clusterMeta = [...clusterMeta, next];
+      }
+    }
+  }
+
+  return { ...trip, spots, clusterMeta };
+}
+
+function applyDeleteDayToTrip(trip: Trip, dayNumber: number): Trip {
+  const spots = trip.spots.map((spot) => {
+    const current = isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null;
+    if (current === null) {
+      return spot;
+    }
+    if (current === dayNumber) {
+      return { ...spot, dayNumber: null };
+    }
+    if (current > dayNumber) {
+      return { ...spot, dayNumber: current - 1 };
+    }
+    return spot;
+  });
+
+  const removedKey = dayClusterKey(dayNumber);
+  const clusterMeta: ClusterMetaEntry[] = [];
+  for (const meta of trip.clusterMeta) {
+    if (meta.clusterKey === removedKey) {
+      continue;
+    }
+    const parsedDay = parseDayClusterKey(meta.clusterKey);
+    if (typeof parsedDay === 'number' && parsedDay > dayNumber) {
+      clusterMeta.push({ ...meta, clusterKey: dayClusterKey(parsedDay - 1) });
+      continue;
+    }
+    if (isDayClusterKey(meta.clusterKey)) {
+      clusterMeta.push(meta);
+      continue;
+    }
+    const legacyDay = isValidDayNumber(meta.dayNumber) ? meta.dayNumber : null;
+    if (legacyDay === null || legacyDay < dayNumber) {
+      clusterMeta.push(meta);
+      continue;
+    }
+    const nextDay = legacyDay === dayNumber ? null : legacyDay - 1;
+    const next: ClusterMetaEntry = { ...meta, dayNumber: nextDay };
+    if (!isClusterMetaEmpty(next)) {
+      clusterMeta.push(next);
+    }
+  }
+
+  return { ...trip, spots, clusterMeta };
+}
+
+/**
+ * Builds the baseline payload needed to materialize legacy geo-cluster day
+ * assignments onto explicit `spot.dayNumber` values on the first spot-day write.
+ */
+export function buildLegacyMaterializePayload(rawTrip: Trip): BatchAssignSpotDaysPayload | null {
+  if (hasExplicitSpotDays(rawTrip.spots)) {
+    return null;
+  }
+  const legacyMeta = rawTrip.clusterMeta.filter(
+    (meta) =>
+      !meta.clusterKey.startsWith(DAY_CLUSTER_KEY_PREFIX) && isValidDayNumber(meta.dayNumber),
+  );
+  if (legacyMeta.length === 0) {
+    return null;
+  }
+
+  const geoClusters = clusterSpots(
+    rawTrip.spots,
+    baseOf(rawTrip),
+    settingsFromTrip(rawTrip),
+    rawTrip.clusterMeta,
+  );
+  const effective = resolveEffectiveSpotDays(rawTrip.spots, geoClusters, rawTrip.clusterMeta);
+  const assignments = rawTrip.spots.map((spot) => ({
+    spotId: spot.id,
+    dayNumber: effective.get(spot.id) ?? null,
+  }));
+
+  const earliestByDay = new Map<number, string>();
+  for (const meta of legacyMeta) {
+    if (!isValidDayNumber(meta.dayNumber) || !isValidStartTime(meta.startTime)) {
+      continue;
+    }
+    const existing = earliestByDay.get(meta.dayNumber);
+    if (existing === undefined || meta.startTime < existing) {
+      earliestByDay.set(meta.dayNumber, meta.startTime);
+    }
+  }
+  const dayStartTimes = Array.from(earliestByDay.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([dayNumber, startTime]) => ({ dayNumber, startTime }));
+
+  return {
+    assignments,
+    clearLegacyClusterDays: true,
+    ...(dayStartTimes.length > 0 ? { dayStartTimes } : {}),
+  };
+}
+
 export interface UseTripPlannerOptions {
   onGuestLimitReached?: () => void;
 }
@@ -310,6 +515,8 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [openNowTick, setOpenNowTick] = useState(() => Date.now());
   const [dayFilter, setDayFilter] = useState<DayFilter>('all');
+  const [viewMode, setViewMode] = useState<PlannerViewMode>('clusters');
+  const [extraDays, setExtraDays] = useState<number[]>([]);
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesKey, setRoutesKey] = useState('');
   const [routesLoading, setRoutesLoading] = useState(false);
@@ -326,6 +533,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
 
   const orderSeqRef = useRef<Map<string, number>>(new Map());
   const scheduleSeqRef = useRef<Map<string, number>>(new Map());
+  const dayMutationSeqRef = useRef(0);
   const activeTripIdRef = useRef<string | null>(activeTripId);
   const orderTimersRef = useRef<Map<string, number>>(new Map());
   const orderBaselineRef = useRef<Map<string, ClusterMetaEntry | null>>(new Map());
@@ -360,6 +568,8 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     setVisitedFilter('all');
     setOpenNowOnly(false);
     setDayFilter('all');
+    setViewMode('clusters');
+    setExtraDays([]);
   }, [activeTripId]);
 
   useEffect(() => {
@@ -430,7 +640,15 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   );
   const spotFilterCounts = useMemo(() => countSpotFilterOptions(spots, filterNow), [spots, filterNow]);
 
-  const allClusters = useMemo(
+  const fullGeoClusters = useMemo(
+    () =>
+      clusterSpots(spots, base, settings, clusterMeta).map((cluster) =>
+        localizeCluster(cluster, locale),
+      ),
+    [spots, base, settings, clusterMeta, locale],
+  );
+
+  const allGeoClusters = useMemo(
     () =>
       clusterSpots(visibleSpots, base, settings, clusterMeta).map((cluster) =>
         localizeCluster(cluster, locale),
@@ -438,17 +656,77 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     [visibleSpots, base, settings, clusterMeta, locale],
   );
 
+  const effectiveSpotDays = useMemo(
+    () => resolveEffectiveSpotDays(spots, fullGeoClusters, clusterMeta),
+    [spots, fullGeoClusters, clusterMeta],
+  );
+
   const tripDays = useMemo(
-    () => listTripDays(allClusters, clusterMeta, { startDate: activeTrip?.startDate }),
-    [allClusters, clusterMeta, activeTrip?.startDate],
+    () =>
+      listTripDaysFromSpots(spots, fullGeoClusters, clusterMeta, {
+        startDate: activeTrip?.startDate,
+        extraDays,
+      }),
+    [spots, fullGeoClusters, clusterMeta, activeTrip?.startDate, extraDays],
+  );
+
+  const allDayClusters = useMemo(() => {
+    const dayClusters = buildDayClusters(visibleSpots, fullGeoClusters, clusterMeta, {
+      startDate: activeTrip?.startDate,
+      extraDays,
+      includeUnscheduled: true,
+    });
+    return dayClusters.map((cluster) => {
+      const parsedDay = parseDayClusterKey(cluster.key);
+      let name = cluster.name;
+      if (typeof parsedDay === 'number') {
+        name = i18n.t('itinerary.dayLabel', { day: parsedDay });
+      } else if (parsedDay === 'unscheduled') {
+        name = i18n.t('itinerary.unscheduled');
+      }
+      return { ...cluster, name, spotIds: [...cluster.spotIds] };
+    });
+    // `locale` keeps localized day labels in sync when the language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleSpots, fullGeoClusters, clusterMeta, activeTrip?.startDate, extraDays, locale]);
+
+  const isDayRouteMode = viewMode === 'days' || dayFilter !== 'all';
+
+  const allClusters = useMemo(
+    () => (isDayRouteMode ? allDayClusters : allGeoClusters),
+    [isDayRouteMode, allDayClusters, allGeoClusters],
   );
 
   const clusters = useMemo(
-    () => filterClustersByDay(allClusters, clusterMeta, dayFilter),
-    [allClusters, clusterMeta, dayFilter],
+    () => (isDayRouteMode ? filterDayClustersByDay(allDayClusters, dayFilter) : allGeoClusters),
+    [isDayRouteMode, allDayClusters, allGeoClusters, dayFilter],
   );
 
   const spotById = useMemo(() => new Map(spots.map((spot) => [spot.id, spot])), [spots]);
+
+  const geoClusterOfSpot = useCallback(
+    (spotId: string): ClusterPreview | null => {
+      const geoCluster = fullGeoClusters.find((cluster) => cluster.spotIds.includes(spotId));
+      if (!geoCluster) {
+        return null;
+      }
+      const style = styleForClusterKey(geoCluster.key, fullGeoClusters);
+      return {
+        key: geoCluster.key,
+        name: geoCluster.name,
+        color: style.color,
+        badge: style.badge,
+      };
+    },
+    [fullGeoClusters],
+  );
+
+  const addDay = useCallback((): number => {
+    const maxDay = Math.max(0, ...tripDays.days, ...extraDays);
+    const nextDay = Math.min(MAX_TRIP_DAYS, maxDay + 1);
+    setExtraDays((current) => (current.includes(nextDay) ? current : [...current, nextDay]));
+    return nextDay;
+  }, [tripDays.days, extraDays]);
 
   const previewClusterForSpot = useCallback(
     (draft: {
@@ -686,7 +964,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         const stops = anchor
           ? [{ lat: anchor.lat, lng: anchor.lng, name: 'Base' }, ...ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }))]
           : ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }));
-        if (stops.length < 2) {
+        if (cluster.key === UNSCHEDULED_DAY_KEY || stops.length < 2) {
           return [cluster.key, buildHaversineRoute(collect(cluster), anchor, orderFor(cluster))] as const;
         }
         const plan = await client.route(stops, controller.signal);
@@ -829,6 +1107,9 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       if (draft.manualClusterId !== undefined) {
         payload.manualClusterId = draft.manualClusterId;
       }
+      if (draft.dayNumber !== undefined) {
+        payload.dayNumber = draft.dayNumber;
+      }
       try {
         const created = await client.createSpot(activeTripId, payload);
         setTrips((current) =>
@@ -881,6 +1162,9 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
           : {}),
         ...(draft.isCustomName !== undefined ? { isCustomName: draft.isCustomName } : {}),
       };
+      if (draft.dayNumber !== undefined) {
+        payload.dayNumber = draft.dayNumber;
+      }
       const prevSpots = activeTrip?.spots ?? [];
       const prevCluster =
         clusterSpots(prevSpots, base, settings, clusterMeta).find((cluster) =>
@@ -1245,13 +1529,20 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
 
   const clusterScheduleOf = useCallback(
     (clusterKey: string): { dayNumber: number | null; startTime: string | null } => {
+      const parsedDay = parseDayClusterKey(clusterKey);
+      if (typeof parsedDay === 'number') {
+        return {
+          dayNumber: parsedDay,
+          startTime: resolveDayStartTime(parsedDay, clusterMeta, fullGeoClusters),
+        };
+      }
       const meta = activeTrip?.clusterMeta.find((entry) => entry.clusterKey === clusterKey);
       return {
         dayNumber: meta?.dayNumber ?? null,
         startTime: meta?.startTime ?? null,
       };
     },
-    [activeTrip],
+    [activeTrip, clusterMeta, fullGeoClusters],
   );
 
   const updateClusterSchedule = useCallback(
@@ -1322,40 +1613,195 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     [activeTripId, client, notify, rawActiveTrip],
   );
 
-  const deleteDay = useCallback(
-    async (dayNumber: number): Promise<void> => {
-      if (!Number.isInteger(dayNumber) || dayNumber < 1 || !activeTripId) {
+  const buildDayAssignmentPayload = useCallback(
+    (overrides: ReadonlyMap<string, number | null>): BatchAssignSpotDaysPayload => {
+      const legacyPayload = rawActiveTrip ? buildLegacyMaterializePayload(rawActiveTrip) : null;
+      if (!legacyPayload) {
+        return {
+          assignments: Array.from(overrides.entries()).map(([spotId, dayNumber]) => ({
+            spotId,
+            dayNumber,
+          })),
+        };
+      }
+      const merged = new Map<string, number | null>();
+      for (const assignment of legacyPayload.assignments) {
+        merged.set(assignment.spotId, assignment.dayNumber);
+      }
+      for (const [spotId, dayNumber] of overrides) {
+        merged.set(spotId, dayNumber);
+      }
+      return {
+        assignments: Array.from(merged.entries()).map(([spotId, dayNumber]) => ({
+          spotId,
+          dayNumber,
+        })),
+        clearLegacyClusterDays: true,
+        ...(legacyPayload.dayStartTimes ? { dayStartTimes: legacyPayload.dayStartTimes } : {}),
+      };
+    },
+    [rawActiveTrip],
+  );
+
+  const commitDayAssignment = useCallback(
+    async (tripId: string, payload: BatchAssignSpotDaysPayload): Promise<Trip | null> => {
+      const previousTrip = rawActiveTrip;
+      const seq = dayMutationSeqRef.current + 1;
+      dayMutationSeqRef.current = seq;
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === tripId ? applyDayAssignmentToTrip(trip, payload) : trip,
+        ),
+      );
+      try {
+        const saved = await client.batchAssignSpotDays(tripId, payload);
+        if (seq === dayMutationSeqRef.current && activeTripIdRef.current === tripId) {
+          setTrips((current) =>
+            current.map((trip) => (trip.id === tripId ? saved : trip)),
+          );
+        }
+        return saved;
+      } catch (caught) {
+        if (seq === dayMutationSeqRef.current) {
+          if (activeTripIdRef.current === tripId && previousTrip) {
+            setTrips((current) =>
+              current.map((trip) => (trip.id === tripId ? previousTrip : trip)),
+            );
+          }
+          notify(describeApiError(caught), 'error');
+        }
+        return null;
+      }
+    },
+    [client, notify, rawActiveTrip],
+  );
+
+  const assignSpotsToDay = useCallback(
+    async (dayNumber: number, selectedSpotIds: readonly string[]): Promise<boolean> => {
+      if (!activeTripId || !isValidDayNumber(dayNumber)) {
+        return false;
+      }
+      const tripId = activeTripId;
+      const existingIds = new Set(spots.map((spot) => spot.id));
+      const selected = dedupeIds(selectedSpotIds).filter((spotId) => existingIds.has(spotId));
+      const selectedSet = new Set(selected);
+      const overrides = new Map<string, number | null>();
+      for (const spotId of selected) {
+        overrides.set(spotId, dayNumber);
+      }
+      for (const spot of spots) {
+        if (effectiveSpotDays.get(spot.id) === dayNumber && !selectedSet.has(spot.id)) {
+          overrides.set(spot.id, null);
+        }
+      }
+      if (overrides.size === 0) {
+        return true;
+      }
+      const payload = buildDayAssignmentPayload(overrides);
+      const saved = await commitDayAssignment(tripId, payload);
+      return saved !== null;
+    },
+    [
+      activeTripId,
+      buildDayAssignmentPayload,
+      commitDayAssignment,
+      effectiveSpotDays,
+      spots,
+    ],
+  );
+
+  const setSpotDay = useCallback(
+    async (spotId: string, dayNumber: number | null): Promise<void> => {
+      if (!activeTripId) {
+        return;
+      }
+      if (dayNumber !== null && !isValidDayNumber(dayNumber)) {
+        return;
+      }
+      if (!spots.some((spot) => spot.id === spotId)) {
         return;
       }
       const tripId = activeTripId;
-      const previousMeta = rawActiveTrip?.clusterMeta ?? [];
-      const previousDayFilter = dayFilter;
+      const overrides = new Map<string, number | null>([[spotId, dayNumber]]);
+      const payload = buildDayAssignmentPayload(overrides);
+      await commitDayAssignment(tripId, payload);
+    },
+    [activeTripId, buildDayAssignmentPayload, commitDayAssignment, spots],
+  );
 
-      const affected: Array<{
-        clusterKey: string;
-        patch: ClusterSchedulePayload;
-        entry: ClusterMetaEntry;
-        seq: number;
-      }> = [];
-
-      for (const original of previousMeta) {
-        let nextDay: number | null;
-        if (original.dayNumber === dayNumber) {
-          nextDay = null;
-        } else if (typeof original.dayNumber === 'number' && original.dayNumber > dayNumber) {
-          nextDay = original.dayNumber - 1;
-        } else {
-          continue;
-        }
-        const startTime = original.startTime ?? null;
-        affected.push({
-          clusterKey: original.clusterKey,
-          patch: { dayNumber: nextDay, startTime },
-          entry: { ...original, dayNumber: nextDay, startTime },
-          seq: 0,
-        });
+  const assignClusterToDay = useCallback(
+    async (
+      clusterKey: string,
+      dayNumber: number | null,
+      mode: 'all' | 'unscheduledOnly' = 'all',
+    ): Promise<void> => {
+      if (!activeTripId) {
+        return;
       }
+      if (dayNumber !== null && !isValidDayNumber(dayNumber)) {
+        return;
+      }
+      const geoCluster = fullGeoClusters.find((cluster) => cluster.key === clusterKey);
+      if (!geoCluster) {
+        return;
+      }
+      const existingIds = new Set(spots.map((spot) => spot.id));
+      const candidates = geoCluster.spotIds.filter((spotId) => {
+        if (!existingIds.has(spotId)) {
+          return false;
+        }
+        if (mode === 'unscheduledOnly') {
+          return (effectiveSpotDays.get(spotId) ?? null) === null;
+        }
+        return true;
+      });
+      if (candidates.length === 0) {
+        return;
+      }
+      const tripId = activeTripId;
+      const overrides = new Map<string, number | null>();
+      for (const spotId of candidates) {
+        overrides.set(spotId, dayNumber);
+      }
+      const payload = buildDayAssignmentPayload(overrides);
+      await commitDayAssignment(tripId, payload);
+    },
+    [
+      activeTripId,
+      buildDayAssignmentPayload,
+      commitDayAssignment,
+      effectiveSpotDays,
+      fullGeoClusters,
+      spots,
+    ],
+  );
 
+  const deleteDay = useCallback(
+    async (dayNumber: number): Promise<void> => {
+      if (!isValidDayNumber(dayNumber) || !activeTripId) {
+        return;
+      }
+      const tripId = activeTripId;
+      const previousTrip = rawActiveTrip;
+      const previousExtraDays = extraDays;
+      const previousDayFilter = dayFilter;
+      const seq = dayMutationSeqRef.current + 1;
+      dayMutationSeqRef.current = seq;
+
+      setTrips((current) =>
+        current.map((trip) =>
+          trip.id === tripId ? applyDeleteDayToTrip(trip, dayNumber) : trip,
+        ),
+      );
+      setExtraDays((current) =>
+        Array.from(
+          new Set(
+            current
+              .filter((day) => day !== dayNumber)
+              .map((day) => (day > dayNumber ? day - 1 : day)),
+          ),
+        ).sort((a, b) => a - b),
+      );
       setDayFilter((current) => {
         if (current === dayNumber) {
           return 'all';
@@ -1366,89 +1812,29 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         return current;
       });
 
-      if (affected.length === 0) {
-        return;
-      }
-
-      setTrips((current) =>
-        current.map((trip) => {
-          if (trip.id !== tripId) {
-            return trip;
-          }
-          let nextMeta = trip.clusterMeta;
-          for (const item of affected) {
-            nextMeta = reconcileMeta(nextMeta, item.entry);
-          }
-          return { ...trip, clusterMeta: nextMeta };
-        }),
-      );
-
-      for (const item of affected) {
-        const seq = (scheduleSeqRef.current.get(item.clusterKey) ?? 0) + 1;
-        scheduleSeqRef.current.set(item.clusterKey, seq);
-        item.seq = seq;
-      }
-
       try {
-        const saved = await Promise.all(
-          affected.map((item) =>
-            client.updateClusterSchedule(tripId, item.clusterKey, item.patch),
-          ),
-        );
-        if (activeTripIdRef.current !== tripId) {
+        const saved = await client.deleteTripDay(tripId, dayNumber);
+        if (seq !== dayMutationSeqRef.current || activeTripIdRef.current !== tripId) {
           return;
         }
-        const savedByKey = new Map(saved.map((entry) => [entry.clusterKey, entry]));
         setTrips((current) =>
-          current.map((trip) => {
-            if (trip.id !== tripId) {
-              return trip;
-            }
-            let nextMeta = trip.clusterMeta;
-            for (const item of affected) {
-              if (item.seq !== scheduleSeqRef.current.get(item.clusterKey)) {
-                continue;
-              }
-              const savedEntry = savedByKey.get(item.clusterKey);
-              if (!savedEntry) {
-                continue;
-              }
-              nextMeta = reconcileMeta(nextMeta, savedEntry);
-            }
-            return { ...trip, clusterMeta: nextMeta };
-          }),
+          current.map((trip) => (trip.id === tripId ? saved : trip)),
         );
       } catch (caught) {
-        if (activeTripIdRef.current === tripId) {
-          const previousByKey = new Map(
-            previousMeta.map((entry) => [entry.clusterKey, entry]),
-          );
-          setTrips((current) =>
-            current.map((trip) => {
-              if (trip.id !== tripId) {
-                return trip;
-              }
-              let nextMeta = trip.clusterMeta;
-              for (const item of affected) {
-                if (item.seq !== scheduleSeqRef.current.get(item.clusterKey)) {
-                  continue;
-                }
-                const rollback = previousByKey.get(item.clusterKey);
-                if (rollback) {
-                  nextMeta = mergeMeta(nextMeta, rollback);
-                } else {
-                  nextMeta = nextMeta.filter((meta) => meta.clusterKey !== item.clusterKey);
-                }
-              }
-              return { ...trip, clusterMeta: nextMeta };
-            }),
-          );
-          setDayFilter(previousDayFilter);
+        if (seq !== dayMutationSeqRef.current || activeTripIdRef.current !== tripId) {
+          return;
         }
+        if (previousTrip) {
+          setTrips((current) =>
+            current.map((trip) => (trip.id === tripId ? previousTrip : trip)),
+          );
+        }
+        setExtraDays(previousExtraDays);
+        setDayFilter(previousDayFilter);
         notify(describeApiError(caught), 'error');
       }
     },
-    [activeTripId, client, dayFilter, notify, rawActiveTrip],
+    [activeTripId, client, dayFilter, extraDays, notify, rawActiveTrip],
   );
 
   const updateTripStartDate = useCallback(
@@ -1718,6 +2104,13 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     visibleSpots,
     clusters,
     allClusters,
+    viewMode,
+    isDayRouteMode,
+    fullGeoClusters,
+    allGeoClusters,
+    allDayClusters,
+    effectiveSpotDays,
+    extraDays,
     dayFilter,
     tripDays,
     spotById,
@@ -1752,6 +2145,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     setVisitedFilter,
     setOpenNowOnly,
     setDayFilter,
+    setViewMode,
     resetSpotFilters,
     dismissToast,
     notify,
@@ -1775,6 +2169,11 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     clusterScheduleOf,
     updateClusterSchedule,
     deleteDay,
+    geoClusterOfSpot,
+    addDay,
+    assignSpotsToDay,
+    setSpotDay,
+    assignClusterToDay,
     updateTripStartDate,
     previewClusterForSpot,
   };

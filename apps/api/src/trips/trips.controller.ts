@@ -19,6 +19,7 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { CurrentUser, JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import {
+  BatchAssignSpotDaysDto,
   CreateTripDto,
   ImportTripDto,
   SeedDalatDto,
@@ -95,6 +96,24 @@ export class TripsController {
     @Body() dto: TripSettingsDto,
   ): Promise<Trip> {
     return this.tripsService.updateSettings(user, id, dto);
+  }
+
+  @Put(':id/spots/days')
+  batchAssignSpotDays(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: BatchAssignSpotDaysDto,
+  ): Promise<Trip> {
+    return this.tripsService.batchAssignSpotDays(user, id, dto);
+  }
+
+  @Delete(':id/days/:dayNumber')
+  deleteDay(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('dayNumber') dayNumber: string,
+  ): Promise<Trip> {
+    return this.tripsService.deleteDay(user, id, dayNumber);
   }
 
   @Post(':id/share')

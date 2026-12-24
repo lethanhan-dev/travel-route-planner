@@ -40,6 +40,7 @@ export function mapSpot(spot: PrismaSpot): Spot {
     visited: spot.visited,
     sortOrder: spot.sortOrder,
     manualClusterId: spot.manualClusterId,
+    dayNumber: spot.dayNumber ?? null,
   };
 }
 
@@ -91,6 +92,7 @@ export function mapSharedSpot(spot: PrismaSpot): SharedSpot {
     isCustomName: spot.isCustomName,
     sortOrder: spot.sortOrder,
     manualClusterId: spot.manualClusterId,
+    dayNumber: spot.dayNumber ?? null,
   };
 }
 

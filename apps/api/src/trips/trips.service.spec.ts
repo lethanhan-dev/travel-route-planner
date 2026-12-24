@@ -93,8 +93,18 @@ function createTripsService() {
       create: vi.fn().mockResolvedValue({ id: 'trip-new' }),
       findUniqueOrThrow: vi.fn().mockResolvedValue(sampleTrip({ id: 'trip-new' })),
     },
-    spot: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
-    clusterMeta: { createMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    spot: {
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    clusterMeta: {
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      upsert: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
+      delete: vi.fn().mockResolvedValue({}),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
   };
   const prisma = {
     trip: {
@@ -620,6 +630,355 @@ describe('TripsService', () => {
         customOrder: [],
         dayNumber: 3,
         startTime: null,
+      },
+    ]);
+  });
+
+  it('batchAssignSpotDays assigns spots, prunes day clusters, clears legacy days, and upserts start times', async () => {
+    const { service, prisma, tx } = createTripsService();
+    const spots = [
+      {
+        id: 'spot-1',
+        tripId: 'trip-1',
+        name: 'Spot 1',
+        lat: 11.94,
+        lng: 108.44,
+        category: 'cafe',
+        notes: null,
+        openingHours: null,
+        isCustomName: false,
+        visited: false,
+        sortOrder: 0,
+        manualClusterId: null,
+        dayNumber: 1,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: 'spot-2',
+        tripId: 'trip-1',
+        name: 'Spot 2',
+        lat: 11.95,
+        lng: 108.45,
+        category: 'cafe',
+        notes: null,
+        openingHours: null,
+        isCustomName: false,
+        visited: false,
+        sortOrder: 1,
+        manualClusterId: null,
+        dayNumber: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+      {
+        id: 'spot-3',
+        tripId: 'trip-1',
+        name: 'Spot 3',
+        lat: 11.96,
+        lng: 108.46,
+        category: 'cafe',
+        notes: null,
+        openingHours: null,
+        isCustomName: false,
+        visited: false,
+        sortOrder: 2,
+        manualClusterId: null,
+        dayNumber: 2,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    prisma.trip.findFirst.mockResolvedValue(
+      sampleTrip({
+        spots,
+        clusterMeta: [
+          {
+            id: 'meta-day2',
+            tripId: 'trip-1',
+            clusterKey: 'day-2',
+            customName: '',
+            customOrder: ['spot-3', 'spot-2'],
+            dayNumber: null,
+            startTime: '08:00',
+          },
+          {
+            id: 'meta-legacy-empty',
+            tripId: 'trip-1',
+            clusterKey: 'legacy-empty',
+            customName: '',
+            customOrder: [],
+            dayNumber: 2,
+            startTime: null,
+          },
+          {
+            id: 'meta-legacy-named',
+            tripId: 'trip-1',
+            clusterKey: 'legacy-named',
+            customName: 'Old cluster',
+            customOrder: [],
+            dayNumber: 2,
+            startTime: null,
+          },
+        ],
+      }),
+    );
+    tx.clusterMeta.findUnique.mockResolvedValue(null);
+
+    await service.batchAssignSpotDays(USER, 'trip-1', {
+      assignments: [
+        { spotId: 'spot-1', dayNumber: 2 },
+        { spotId: 'spot-1', dayNumber: 3 },
+        { spotId: 'spot-2', dayNumber: 3 },
+        { spotId: 'spot-3', dayNumber: 3 },
+      ],
+      clearLegacyClusterDays: true,
+      dayStartTimes: [{ dayNumber: 3, startTime: '09:00' }],
+    });
+
+    expect(tx.spot.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.spot.updateMany).toHaveBeenCalledWith({
+      where: { tripId: 'trip-1', id: { in: ['spot-1', 'spot-2', 'spot-3'] } },
+      data: { dayNumber: 3 },
+    });
+
+    expect(tx.clusterMeta.update).toHaveBeenCalledWith({
+      where: { id: 'meta-day2' },
+      data: { customOrder: [] },
+    });
+    expect(tx.clusterMeta.delete).toHaveBeenCalledWith({
+      where: { id: 'meta-legacy-empty' },
+    });
+    expect(tx.clusterMeta.update).toHaveBeenCalledWith({
+      where: { id: 'meta-legacy-named' },
+      data: { dayNumber: null },
+    });
+    expect(tx.clusterMeta.upsert).toHaveBeenCalledWith({
+      where: { tripId_clusterKey: { tripId: 'trip-1', clusterKey: 'day-3' } },
+      create: { tripId: 'trip-1', clusterKey: 'day-3', startTime: '09:00' },
+      update: { startTime: '09:00' },
+    });
+  });
+
+  it('batchAssignSpotDays throws 404 SPOT_NOT_FOUND for unknown or cross-trip spot ids', async () => {
+    const { service, prisma } = createTripsService();
+    prisma.trip.findFirst.mockResolvedValue(sampleTrip());
+
+    await expect(
+      service.batchAssignSpotDays(USER, 'trip-1', {
+        assignments: [{ spotId: 'spot-unknown', dayNumber: 1 }],
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.batchAssignSpotDays(USER, 'trip-1', {
+        assignments: [{ spotId: 'spot-unknown', dayNumber: 1 }],
+      }),
+    ).rejects.toThrow(MessageCode.SPOT_NOT_FOUND);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('deleteDay validates dayNumber and shifts spots and cluster metadata', async () => {
+    const { service, prisma, tx } = createTripsService();
+
+    for (const invalid of ['abc', '0', '31', '1.5']) {
+      await expect(
+        service.deleteDay(USER, 'trip-1', invalid),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(prisma.trip.findFirst).not.toHaveBeenCalled();
+
+    prisma.trip.findFirst.mockResolvedValue(
+      sampleTrip({
+        clusterMeta: [
+          {
+            id: 'meta-day1',
+            tripId: 'trip-1',
+            clusterKey: 'day-1',
+            customName: '',
+            customOrder: [],
+            dayNumber: null,
+            startTime: null,
+          },
+          {
+            id: 'meta-day3',
+            tripId: 'trip-1',
+            clusterKey: 'day-3',
+            customName: '',
+            customOrder: [],
+            dayNumber: null,
+            startTime: null,
+          },
+          {
+            id: 'meta-day4',
+            tripId: 'trip-1',
+            clusterKey: 'day-4',
+            customName: '',
+            customOrder: [],
+            dayNumber: null,
+            startTime: null,
+          },
+          {
+            id: 'legacy-empty',
+            tripId: 'trip-1',
+            clusterKey: 'cluster-empty',
+            customName: '',
+            customOrder: [],
+            dayNumber: 2,
+            startTime: null,
+          },
+          {
+            id: 'legacy-named',
+            tripId: 'trip-1',
+            clusterKey: 'cluster-named',
+            customName: 'Old cluster',
+            customOrder: [],
+            dayNumber: 2,
+            startTime: null,
+          },
+          {
+            id: 'legacy-later',
+            tripId: 'trip-1',
+            clusterKey: 'cluster-later',
+            customName: '',
+            customOrder: [],
+            dayNumber: 3,
+            startTime: null,
+          },
+          {
+            id: 'legacy-earlier',
+            tripId: 'trip-1',
+            clusterKey: 'cluster-earlier',
+            customName: '',
+            customOrder: [],
+            dayNumber: 1,
+            startTime: null,
+          },
+        ],
+      }),
+    );
+
+    await service.deleteDay(USER, 'trip-1', '2');
+
+    expect(tx.spot.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { tripId: 'trip-1', dayNumber: 2 },
+      data: { dayNumber: null },
+    });
+    expect(tx.spot.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { tripId: 'trip-1', dayNumber: { gt: 2 } },
+      data: { dayNumber: { decrement: 1 } },
+    });
+    expect(tx.clusterMeta.deleteMany).toHaveBeenCalledWith({
+      where: { tripId: 'trip-1', clusterKey: 'day-2' },
+    });
+
+    const dayUpdates = tx.clusterMeta.update.mock.calls.filter(
+      (call) => (call[0] as { data?: { clusterKey?: string } }).data?.clusterKey !== undefined,
+    );
+    expect(dayUpdates).toEqual([
+      [
+        {
+          where: { id: 'meta-day3' },
+          data: { clusterKey: 'day-2' },
+        },
+      ],
+      [
+        {
+          where: { id: 'meta-day4' },
+          data: { clusterKey: 'day-3' },
+        },
+      ],
+    ]);
+
+    expect(tx.clusterMeta.delete).toHaveBeenCalledWith({
+      where: { id: 'legacy-empty' },
+    });
+    expect(tx.clusterMeta.update).toHaveBeenCalledWith({
+      where: { id: 'legacy-named' },
+      data: { dayNumber: null },
+    });
+    expect(tx.clusterMeta.update).toHaveBeenCalledWith({
+      where: { id: 'legacy-later' },
+      data: { dayNumber: 2 },
+    });
+    expect(tx.clusterMeta.update).not.toHaveBeenCalledWith({
+      where: { id: 'legacy-earlier' },
+      data: expect.anything(),
+    });
+  });
+
+  it('cloneSharedTrip preserves spot dayNumber and remaps day cluster customOrder', async () => {
+    const { service, prisma, tx } = createTripsService();
+    prisma.trip.findUnique.mockResolvedValue({
+      ...sharedTripRecord({ shareToken: 'ValidToken_12345' }),
+      spots: [
+        {
+          id: 'old-1',
+          tripId: 'trip-1',
+          name: 'Spot A',
+          lat: 11.94,
+          lng: 108.44,
+          category: 'cafe',
+          notes: null,
+          openingHours: null,
+          isCustomName: false,
+          visited: false,
+          sortOrder: 0,
+          manualClusterId: null,
+          dayNumber: 1,
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+        {
+          id: 'old-2',
+          tripId: 'trip-1',
+          name: 'Spot B',
+          lat: 11.95,
+          lng: 108.45,
+          category: 'food',
+          notes: null,
+          openingHours: null,
+          isCustomName: false,
+          visited: false,
+          sortOrder: 1,
+          manualClusterId: null,
+          dayNumber: 2,
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ],
+      clusterMeta: [
+        {
+          id: 'meta-day1',
+          tripId: 'trip-1',
+          clusterKey: 'day-1',
+          customName: '',
+          customOrder: ['old-1'],
+          dayNumber: null,
+          startTime: '08:00',
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ],
+    });
+    prisma.trip.findMany.mockResolvedValue([]);
+
+    await service.cloneSharedTrip(USER, 'ValidToken_12345');
+
+    const spotCall = tx.spot.createMany.mock.calls[0]?.[0] as {
+      data: Array<{ id: string; dayNumber: number | null }>;
+    };
+    expect(spotCall.data.map((spot) => spot.dayNumber)).toEqual([1, 2]);
+    const metaCall = tx.clusterMeta.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
+    };
+    expect(metaCall.data).toEqual([
+      {
+        tripId: 'trip-new',
+        clusterKey: 'day-1',
+        customName: '',
+        customOrder: [spotCall.data[0]!.id],
+        dayNumber: null,
+        startTime: '08:00',
       },
     ]);
   });

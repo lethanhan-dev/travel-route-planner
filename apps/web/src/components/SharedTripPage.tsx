@@ -17,13 +17,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  UNSCHEDULED_DAY_KEY,
+  buildDayClusters,
   buildGoogleMapsUrl,
   buildHaversineRoute,
   clusterSpots,
   filterClustersByDay,
+  filterDayClustersByDay,
   isValidDayNumber,
-  listTripDays,
+  listTripDaysFromSpots,
   orderClusterSpots,
+  parseDayClusterKey,
+  resolveDayStartTime,
+  resolveEffectiveSpotDays,
   type Cluster,
   type ClusterMetaEntry,
   type ClusterScheduleContext,
@@ -37,7 +43,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import type { AppLocale } from '../i18n';
 import { ApiError, describeApiError } from '../lib/api';
-import { styleForClusterKey } from '../lib/clusterColors';
+import { dayToneForNumber, styleForClusterKey, withAlpha } from '../lib/clusterColors';
 import { formatClockTime, formatDuration, formatKm } from '../lib/format';
 import { localizeCluster, localizeSharedTrip } from '../lib/localizeContent';
 import {
@@ -48,6 +54,7 @@ import {
 } from '../lib/guestStore';
 import { navigateTo, parseShareToken, setPendingCloneToken } from '../lib/routes';
 import { AuthForm } from './AuthView';
+import { DayCalendarBadge } from './DayBadge';
 import { DayFilterBar, formatDayChipLabel, formatDepartureDateLabel } from './DayFilterBar';
 import { OpeningHoursBadge } from './OpeningHoursBadge';
 import { SharedTripMap } from './SharedTripMap';
@@ -92,8 +99,15 @@ export function sharedTripToSpots(sharedTrip: SharedTrip): Spot[] {
     openingHours: spot.openingHours ?? null,
     visited: false,
     manualClusterId: spot.manualClusterId ?? null,
+    dayNumber: isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null,
     sortOrder: typeof spot.sortOrder === 'number' ? spot.sortOrder : index,
   }));
+}
+
+export interface SharedSpotAreaBadge {
+  name: string;
+  color: string;
+  badge: string;
 }
 
 interface ReadOnlySpotListProps {
@@ -102,6 +116,8 @@ interface ReadOnlySpotListProps {
   schedule: ClusterScheduleContext;
   selectedSpotId?: string | null;
   onSelectSpot?: (spotId: string) => void;
+  spotArea?: (spotId: string) => SharedSpotAreaBadge | null;
+  spotDayOf?: (spotId: string) => number | null;
 }
 
 function ReadOnlySpotList({
@@ -110,10 +126,16 @@ function ReadOnlySpotList({
   schedule,
   selectedSpotId = null,
   onSelectSpot,
+  spotArea,
+  spotDayOf,
 }: ReadOnlySpotListProps): React.JSX.Element {
+  const { t } = useTranslation();
   return (
     <ol className="divide-y divide-slate-50">
       {ordered.map((spot, index) => {
+        const area = spotArea ? spotArea(spot.id) : null;
+        const spotDay = spotDayOf ? spotDayOf(spot.id) : null;
+        const dayTone = spotDay !== null ? dayToneForNumber(spotDay) : null;
         const content = (
           <>
             <span
@@ -126,6 +148,27 @@ function ReadOnlySpotList({
               <p className="break-words text-[12.5px] font-semibold leading-snug text-slate-900">
                 {spot.name}
               </p>
+              {area || spotDay !== null ? (
+                <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1">
+                  {area ? (
+                    <span
+                      className="inline-flex max-w-full items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                      style={{ background: withAlpha(area.color, 0.12), color: area.color }}
+                    >
+                      <span className="shrink-0">{area.badge}</span>
+                      <span className="truncate">{area.name}</span>
+                    </span>
+                  ) : null}
+                  {spotDay !== null && dayTone ? (
+                    <span
+                      className="inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                      style={{ backgroundColor: dayTone.soft, color: dayTone.text }}
+                    >
+                      {t('itinerary.dayShortBadge', { day: spotDay })}
+                    </span>
+                  ) : null}
+                </span>
+              ) : null}
               {spot.openingHours ? (
                 <OpeningHoursBadge
                   openingHours={spot.openingHours}
@@ -185,6 +228,9 @@ export interface SharedClusterCardProps {
   onFocus?: () => void;
   selectedSpotId?: string | null;
   onSelectSpot?: (spotId: string) => void;
+  /** Original geographic clusters, used to show area badges on day cards. */
+  geoClusters?: readonly Cluster[];
+  spotDayOf?: (spotId: string) => number | null;
 }
 
 /** Read-only cluster card used by both the desktop sidebar and mobile list. */
@@ -202,11 +248,15 @@ export function SharedClusterCard({
   onFocus,
   selectedSpotId = null,
   onSelectSpot,
+  geoClusters,
+  spotDayOf,
 }: SharedClusterCardProps): React.JSX.Element {
   const { t, i18n } = useTranslation();
   const style = styleForClusterKey(cluster.key, allClusters);
   const mapsUrl = buildGoogleMapsUrl(ordered, base).url;
-  const dayNumber = meta?.dayNumber ?? null;
+  const parsedDay = parseDayClusterKey(cluster.key);
+  const isDayCluster = typeof parsedDay === 'number';
+  const dayNumber = isDayCluster ? parsedDay : (meta?.dayNumber ?? null);
   const startTime = schedule.startTime ?? meta?.startTime ?? null;
   const dayLabel = isValidDayNumber(dayNumber)
     ? formatDayChipLabel(dayNumber, startDate, variant === 'mobile' ? 'mobile' : 'desktop', t)
@@ -220,18 +270,38 @@ export function SharedClusterCard({
     spots: ordered.length,
     distance: formatKm(route?.totalDistanceKm ?? null),
   })} · ${formatDuration(route?.totalDurationMin ?? null)}`;
+  const headingTitle = isDayCluster && dayLabel ? dayLabel : cluster.name;
+  const headingBadge =
+    typeof parsedDay === 'number'
+      ? t('itinerary.dayShortBadge', { day: parsedDay })
+      : style.badge;
+  const stripDayLabel = isDayCluster ? null : dayLabel;
+  const spotArea = geoClusters
+    ? (spotId: string): SharedSpotAreaBadge | null => {
+        const geoCluster = geoClusters.find((candidate) => candidate.spotIds.includes(spotId));
+        if (!geoCluster) {
+          return null;
+        }
+        const geoStyle = styleForClusterKey(geoCluster.key, geoClusters);
+        return { name: geoCluster.name, color: geoStyle.color, badge: geoStyle.badge };
+      }
+    : undefined;
 
   const heading = (
     <>
-      <span
-        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
-        style={{ background: style.color }}
-      >
-        {style.badge}
-      </span>
+      {isDayCluster ? (
+        <DayCalendarBadge dayNumber={parsedDay} color={style.color} />
+      ) : (
+        <span
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+          style={{ background: style.color }}
+        >
+          {headingBadge}
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-semibold text-slate-900">
-          {cluster.name}
+          {headingTitle}
         </span>
         <span className="block truncate text-[11px] text-slate-500">{summary}</span>
       </span>
@@ -259,12 +329,12 @@ export function SharedClusterCard({
         )}
       </header>
 
-      {dayLabel || timeLabel ? (
+      {stripDayLabel || timeLabel ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 px-2.5 py-1.5">
-          {dayLabel ? (
+          {stripDayLabel ? (
             <span className="inline-flex min-h-[24px] shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
               <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{dayLabel}</span>
+              <span className="truncate">{stripDayLabel}</span>
             </span>
           ) : null}
           {timeLabel ? (
@@ -284,6 +354,8 @@ export function SharedClusterCard({
             schedule={schedule}
             selectedSpotId={selectedSpotId}
             onSelectSpot={onSelectSpot}
+            spotArea={spotArea}
+            spotDayOf={isDayCluster ? undefined : spotDayOf}
           />
         ) : null}
         <div className="border-t border-slate-100 p-3">
@@ -291,7 +363,8 @@ export function SharedClusterCard({
             href={mapsUrl}
             target="_blank"
             rel="noreferrer noopener"
-            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-brand-700"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-white transition hover:brightness-110"
+            style={{ background: style.color }}
           >
             <ExternalLink className="h-3.5 w-3.5" />
             {t('share.openGoogleMaps')}
@@ -324,6 +397,7 @@ export function SharedTripPage(): React.JSX.Element {
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesLoading, setRoutesLoading] = useState(false);
   const [dayFilter, setDayFilter] = useState<DayFilter>('all');
+  const [viewMode, setViewMode] = useState<'clusters' | 'days'>('clusters');
   const [highlightedClusterKey, setHighlightedClusterKey] = useState<string | null>(null);
   const [focusCluster, setFocusCluster] = useState<{ clusterKey: string; seq: number } | null>(
     null,
@@ -344,6 +418,7 @@ export function SharedTripPage(): React.JSX.Element {
 
   useEffect(() => {
     setDayFilter('all');
+    setViewMode('clusters');
     setHighlightedClusterKey(null);
     setFocusCluster(null);
     setSelectedClusterKey(null);
@@ -436,7 +511,7 @@ export function SharedTripPage(): React.JSX.Element {
     [sharedTrip],
   );
 
-  const allClusters = useMemo<Cluster[]>(
+  const fullGeoClusters = useMemo<Cluster[]>(
     () =>
       sharedTrip && clusteringOptions
         ? clusterSpots(spots, base, clusteringOptions, clusterMeta).map((cluster) =>
@@ -446,17 +521,48 @@ export function SharedTripPage(): React.JSX.Element {
     [sharedTrip, clusteringOptions, spots, base, clusterMeta, locale],
   );
 
-  const tripDays = useMemo<TripDaysSummary>(
-    () =>
-      listTripDays(allClusters, clusterMeta, {
-        startDate: sharedTrip?.startDate ?? null,
-      }),
-    [allClusters, clusterMeta, sharedTrip?.startDate],
+  const effectiveSpotDays = useMemo(
+    () => resolveEffectiveSpotDays(spots, fullGeoClusters, clusterMeta),
+    [spots, fullGeoClusters, clusterMeta],
   );
 
+  const tripDays = useMemo<TripDaysSummary>(
+    () =>
+      listTripDaysFromSpots(spots, fullGeoClusters, clusterMeta, {
+        startDate: sharedTrip?.startDate ?? null,
+      }),
+    [spots, fullGeoClusters, clusterMeta, sharedTrip?.startDate],
+  );
+
+  const allDayClusters = useMemo<Cluster[]>(() => {
+    const dayClusters = buildDayClusters(spots, fullGeoClusters, clusterMeta, {
+      startDate: sharedTrip?.startDate ?? null,
+      includeUnscheduled: true,
+    });
+    return dayClusters.map((cluster) => {
+      const parsed = parseDayClusterKey(cluster.key);
+      let name = cluster.name;
+      if (typeof parsed === 'number') {
+        name = i18n.t('itinerary.dayLabel', { day: parsed });
+      } else if (parsed === 'unscheduled') {
+        name = i18n.t('itinerary.unscheduled');
+      }
+      return { ...cluster, name, spotIds: [...cluster.spotIds] };
+    });
+    // `locale` keeps localized day labels in sync when the language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spots, fullGeoClusters, clusterMeta, sharedTrip?.startDate, locale]);
+
+  const isDayMode = viewMode === 'days' || dayFilter !== 'all';
+  const displayAllClusters = isDayMode ? allDayClusters : fullGeoClusters;
+  const routeClusters = displayAllClusters;
+
   const clusters = useMemo<Cluster[]>(
-    () => filterClustersByDay(allClusters, clusterMeta, dayFilter),
-    [allClusters, clusterMeta, dayFilter],
+    () =>
+      isDayMode
+        ? filterDayClustersByDay(allDayClusters, dayFilter)
+        : filterClustersByDay(fullGeoClusters, clusterMeta, dayFilter),
+    [isDayMode, allDayClusters, dayFilter, fullGeoClusters, clusterMeta],
   );
 
   const spotById = useMemo(() => new Map(spots.map((spot) => [spot.id, spot])), [spots]);
@@ -487,22 +593,33 @@ export function SharedTripPage(): React.JSX.Element {
 
   const orderedByCluster = useMemo(() => {
     const map = new Map<string, Spot[]>();
-    for (const cluster of allClusters) {
-      map.set(cluster.key, orderedSpots(cluster));
+    for (const cluster of [...fullGeoClusters, ...allDayClusters]) {
+      if (!map.has(cluster.key)) {
+        map.set(cluster.key, orderedSpots(cluster));
+      }
     }
     return map;
-  }, [allClusters, orderedSpots]);
+  }, [fullGeoClusters, allDayClusters, orderedSpots]);
 
   const scheduleOfCluster = useCallback(
     (clusterKey: string): ClusterScheduleContext => {
+      const startDate = sharedTrip?.startDate ?? null;
+      const parsedDay = parseDayClusterKey(clusterKey);
+      if (typeof parsedDay === 'number') {
+        return {
+          startDate,
+          dayNumber: parsedDay,
+          startTime: resolveDayStartTime(parsedDay, clusterMeta, fullGeoClusters),
+        };
+      }
       const meta = clusterMeta.find((entry) => entry.clusterKey === clusterKey);
       return {
-        startDate: sharedTrip?.startDate ?? null,
+        startDate,
         dayNumber: meta?.dayNumber ?? null,
         startTime: meta?.startTime ?? null,
       };
     },
-    [clusterMeta, sharedTrip?.startDate],
+    [clusterMeta, fullGeoClusters, sharedTrip?.startDate],
   );
 
   const metaOfCluster = useCallback(
@@ -511,13 +628,30 @@ export function SharedTripPage(): React.JSX.Element {
     [clusterMeta],
   );
 
+  const spotDayOf = useCallback(
+    (spotId: string): number | null => effectiveSpotDays.get(spotId) ?? null,
+    [effectiveSpotDays],
+  );
+
+  const spotAreaOf = useCallback(
+    (spotId: string): SharedSpotAreaBadge | null => {
+      const geoCluster = fullGeoClusters.find((candidate) => candidate.spotIds.includes(spotId));
+      if (!geoCluster) {
+        return null;
+      }
+      const geoStyle = styleForClusterKey(geoCluster.key, fullGeoClusters);
+      return { name: geoCluster.name, color: geoStyle.color, badge: geoStyle.badge };
+    },
+    [fullGeoClusters],
+  );
+
   useEffect(() => {
     if (!sharedTrip) {
       setRoutes({});
       setRoutesLoading(false);
       return;
     }
-    const current = allClusters;
+    const current = routeClusters;
     if (current.length === 0) {
       setRoutes({});
       setRoutesLoading(false);
@@ -537,7 +671,7 @@ export function SharedTripPage(): React.JSX.Element {
             ...ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name })),
           ]
         : ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }));
-      if (stops.length < 2) {
+      if (stops.length < 2 || cluster.key === UNSCHEDULED_DAY_KEY) {
         return [
           cluster.key,
           buildHaversineRoute(spotsOfCluster(cluster), base, orderFor(cluster)),
@@ -595,7 +729,7 @@ export function SharedTripPage(): React.JSX.Element {
     };
   }, [
     sharedTrip,
-    allClusters,
+    routeClusters,
     spotsOfCluster,
     orderedSpots,
     base,
@@ -710,14 +844,35 @@ export function SharedTripPage(): React.JSX.Element {
     setMobileTab('map');
   }, []);
 
-  const handleDayFilterChange = useCallback((next: DayFilter) => {
-    setDayFilter(next);
+  const clearMapSelection = useCallback(() => {
     setHighlightedClusterKey(null);
     setFocusCluster(null);
     setSelectedClusterKey(null);
     setSelectedSpotId(null);
     setFocusSpot(null);
   }, []);
+
+  const handleDayFilterChange = useCallback(
+    (next: DayFilter) => {
+      setDayFilter(next);
+      if (next === 'all') {
+        setViewMode('clusters');
+      }
+      clearMapSelection();
+    },
+    [clearMapSelection],
+  );
+
+  const handleViewModeChange = useCallback(
+    (next: 'clusters' | 'days') => {
+      setViewMode(next);
+      if (next === 'clusters') {
+        setDayFilter('all');
+      }
+      clearMapSelection();
+    },
+    [clearMapSelection],
+  );
 
   if (loading || (!sharedTrip && !error && !notFound && shareToken !== null)) {
     return (
@@ -802,8 +957,10 @@ export function SharedTripPage(): React.JSX.Element {
     : [];
   const activeRoute = activeCluster ? routes[activeCluster.key] ?? null : null;
   const activeStyle = activeCluster
-    ? styleForClusterKey(activeCluster.key, allClusters)
+    ? styleForClusterKey(activeCluster.key, displayAllClusters)
     : null;
+  const activeDayParsed = activeCluster ? parseDayClusterKey(activeCluster.key) : null;
+  const activeDayNumber = typeof activeDayParsed === 'number' ? activeDayParsed : null;
 
   const dayFilterLabel =
     dayFilter === 'all'
@@ -909,7 +1066,7 @@ export function SharedTripPage(): React.JSX.Element {
               <p className="mt-0.5 text-xs font-medium text-slate-500">
                 {t('format.spotsAndClusters', {
                   spots: spots.length,
-                  clusters: allClusters.length,
+                  clusters: fullGeoClusters.length,
                 })}
               </p>
               {departureLabel ? (
@@ -930,7 +1087,17 @@ export function SharedTripPage(): React.JSX.Element {
             </div>
 
             {tripDays.days.length > 0 ? (
-              <div className="shrink-0 border-b border-slate-100 px-4 py-2.5">
+              <div className="shrink-0 space-y-2 border-b border-slate-100 px-4 py-2.5">
+                <Segmented<'clusters' | 'days'>
+                  ariaLabel={t('spotsList.viewModeAria')}
+                  size="sm"
+                  value={isDayMode ? 'days' : 'clusters'}
+                  onChange={handleViewModeChange}
+                  options={[
+                    { value: 'clusters', label: t('spotsList.byAreaTab') },
+                    { value: 'days', label: t('spotsList.byDayTab') },
+                  ]}
+                />
                 <DayFilterBar
                   tripDays={tripDays}
                   startDate={startDate}
@@ -959,7 +1126,9 @@ export function SharedTripPage(): React.JSX.Element {
                   <SharedClusterCard
                     key={cluster.key}
                     cluster={cluster}
-                    allClusters={allClusters}
+                    allClusters={displayAllClusters}
+                    geoClusters={fullGeoClusters}
+                    spotDayOf={spotDayOf}
                     ordered={orderedByCluster.get(cluster.key) ?? orderedSpots(cluster)}
                     route={routes[cluster.key] ?? null}
                     base={base}
@@ -983,7 +1152,7 @@ export function SharedTripPage(): React.JSX.Element {
               baseName={sharedTrip.baseName ?? null}
               base={base}
               clusters={clusters}
-              allClusters={allClusters}
+              allClusters={displayAllClusters}
               spotById={spotById}
               orderedSpots={orderedSpots}
               routes={routes}
@@ -1066,7 +1235,7 @@ export function SharedTripPage(): React.JSX.Element {
             baseName={sharedTrip.baseName ?? null}
             base={base}
             clusters={clusters}
-            allClusters={allClusters}
+            allClusters={displayAllClusters}
             spotById={spotById}
             orderedSpots={orderedSpots}
             routes={routes}
@@ -1121,8 +1290,21 @@ export function SharedTripPage(): React.JSX.Element {
               {clusters.length > 0 ? (
                 <div className="flex items-center gap-1.5 overflow-x-auto px-2 pt-2 no-scrollbar">
                   {clusters.map((candidate) => {
-                    const candidateStyle = styleForClusterKey(candidate.key, allClusters);
+                    const candidateStyle = styleForClusterKey(candidate.key, displayAllClusters);
                     const active = activeCluster?.key === candidate.key;
+                    const candidateDay = parseDayClusterKey(candidate.key);
+                    const candidateLabel =
+                      typeof candidateDay === 'number'
+                        ? formatDayChipLabel(candidateDay, startDate, 'mobile', t)
+                        : candidateDay === 'unscheduled'
+                          ? t('itinerary.unscheduled')
+                          : candidate.name;
+                    const candidateBadge =
+                      typeof candidateDay === 'number'
+                        ? t('itinerary.dayShortBadge', { day: candidateDay })
+                        : candidateDay === 'unscheduled'
+                          ? '…'
+                          : candidateStyle.badge;
                     return (
                       <button
                         key={candidate.key}
@@ -1142,9 +1324,9 @@ export function SharedTripPage(): React.JSX.Element {
                               : candidateStyle.color,
                           }}
                         >
-                          {candidateStyle.badge}
+                          {candidateBadge}
                         </span>
-                        <span className="max-w-[92px] truncate">{candidate.name}</span>
+                        <span className="max-w-[92px] truncate">{candidateLabel}</span>
                       </button>
                     );
                   })}
@@ -1183,11 +1365,17 @@ export function SharedTripPage(): React.JSX.Element {
                       className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
                       style={{ background: activeStyle.color }}
                     >
-                      {activeStyle.badge}
+                      {activeDayNumber !== null
+                        ? t('itinerary.dayShortBadge', { day: activeDayNumber })
+                        : activeDayParsed === 'unscheduled'
+                          ? '…'
+                          : activeStyle.badge}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-bold leading-snug text-slate-900">
-                        {activeCluster.name}
+                        {activeDayNumber !== null
+                          ? formatDayChipLabel(activeDayNumber, startDate, 'mobile', t)
+                          : activeCluster.name}
                       </p>
                       <p className="truncate text-[11px] leading-snug text-slate-500">
                         {t('share.clusterSummary', {
@@ -1209,6 +1397,8 @@ export function SharedTripPage(): React.JSX.Element {
                             schedule={scheduleOfCluster(activeCluster.key)}
                             selectedSpotId={selectedSpotId}
                             onSelectSpot={(spotId) => handleFocusSpotFromList(spotId, activeCluster.key)}
+                            spotArea={spotAreaOf}
+                            spotDayOf={isDayMode ? undefined : spotDayOf}
                           />
                         </div>
                       ) : null}
@@ -1236,7 +1426,7 @@ export function SharedTripPage(): React.JSX.Element {
             <p className="mt-0.5 text-[11.5px] font-medium text-slate-500">
               {t('format.spotsAndClusters', {
                 spots: spots.length,
-                clusters: allClusters.length,
+                clusters: fullGeoClusters.length,
               })}
             </p>
             {departureLabel ? (
@@ -1257,7 +1447,17 @@ export function SharedTripPage(): React.JSX.Element {
           </div>
 
           {tripDays.days.length > 0 ? (
-            <div className="mb-3 rounded-xl border border-slate-200 bg-white p-2.5">
+            <div className="mb-3 space-y-2 rounded-xl border border-slate-200 bg-white p-2.5">
+              <Segmented<'clusters' | 'days'>
+                ariaLabel={t('spotsList.viewModeAria')}
+                size="sm"
+                value={isDayMode ? 'days' : 'clusters'}
+                onChange={handleViewModeChange}
+                options={[
+                  { value: 'clusters', label: t('spotsList.byAreaTab') },
+                  { value: 'days', label: t('spotsList.byDayTab') },
+                ]}
+              />
               <DayFilterBar
                 tripDays={tripDays}
                 startDate={startDate}
@@ -1286,7 +1486,9 @@ export function SharedTripPage(): React.JSX.Element {
                 <SharedClusterCard
                   key={cluster.key}
                   cluster={cluster}
-                  allClusters={allClusters}
+                  allClusters={displayAllClusters}
+                  geoClusters={fullGeoClusters}
+                  spotDayOf={spotDayOf}
                   ordered={orderedByCluster.get(cluster.key) ?? orderedSpots(cluster)}
                   route={routes[cluster.key] ?? null}
                   base={base}

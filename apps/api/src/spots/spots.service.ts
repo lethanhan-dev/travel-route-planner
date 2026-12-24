@@ -1,5 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { MessageCode, type Spot } from '@travel-planner/shared';
+import {
+  isDayClusterKey,
+  isValidDayNumber,
+  MessageCode,
+  type Spot,
+} from '@travel-planner/shared';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { mapSpot } from '../trips/trip.mapper.js';
@@ -15,6 +20,13 @@ export class SpotsService {
     dto: CreateSpotDto,
   ): Promise<Spot> {
     await this.assertTripOwned(user, tripId);
+    if (
+      dto.manualClusterId !== undefined &&
+      dto.manualClusterId !== null &&
+      isDayClusterKey(dto.manualClusterId.trim())
+    ) {
+      throw new BadRequestException(MessageCode.VALIDATION_INVALID_INPUT);
+    }
 
     const nextOrder =
       dto.sortOrder ?? (await this.prisma.spot.count({ where: { tripId } }));
@@ -31,6 +43,10 @@ export class SpotsService {
         isCustomName: dto.isCustomName ?? false,
         visited: dto.visited ?? false,
         manualClusterId: dto.manualClusterId?.trim() || null,
+        dayNumber:
+          dto.dayNumber !== undefined && isValidDayNumber(dto.dayNumber)
+            ? dto.dayNumber
+            : null,
         sortOrder: nextOrder,
       },
     });
@@ -44,6 +60,13 @@ export class SpotsService {
     dto: UpdateSpotDto,
   ): Promise<Spot> {
     const existing = await this.requireSpot(user, tripId, spotId);
+    if (
+      dto.manualClusterId !== undefined &&
+      dto.manualClusterId !== null &&
+      isDayClusterKey(dto.manualClusterId.trim())
+    ) {
+      throw new BadRequestException(MessageCode.VALIDATION_INVALID_INPUT);
+    }
 
     const locationChanged =
       (dto.lat !== undefined && dto.lat !== existing.lat) ||
@@ -89,6 +112,9 @@ export class SpotsService {
     }
     if (dto.sortOrder !== undefined) {
       data.sortOrder = dto.sortOrder;
+    }
+    if (dto.dayNumber !== undefined) {
+      data.dayNumber = dto.dayNumber === null ? null : dto.dayNumber;
     }
 
     const updated = await this.prisma.spot.update({

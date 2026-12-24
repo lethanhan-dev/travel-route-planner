@@ -670,6 +670,14 @@ export function PlannerApp(): React.JSX.Element {
   }, [planner.activeTripId]);
 
   useEffect(() => {
+    setHighlightedClusterKey(null);
+    setFocusCluster(null);
+    setFocusSpot(null);
+    setSelectedSpotId(null);
+    setSelectedClusterKey(null);
+  }, [planner.viewMode, planner.dayFilter]);
+
+  useEffect(() => {
     if (selectedSpotId !== null && !planner.visibleSpots.some((spot) => spot.id === selectedSpotId)) {
       setSelectedSpotId(null);
       setFocusSpot(null);
@@ -731,7 +739,7 @@ export function PlannerApp(): React.JSX.Element {
       hideBottomControls={
         !isDesktop &&
         mobileTab === 'map' &&
-        (mobileSheetOpen || mobileClusterOpen || mapPickSession !== null)
+        ((!isMobileFullscreen && mobileSheetOpen) || mobileClusterOpen || mapPickSession !== null)
       }
       mobileBottomInset={!isDesktop && (!isMobileFullscreen || tripRunner.status !== 'idle')}
       mobileSheetOpen={!isDesktop && mobileTab === 'map' && mobileSheetOpen && !isMobileFullscreen}
@@ -838,6 +846,14 @@ export function PlannerApp(): React.JSX.Element {
         pickedLocation={pickedLocation?.target === 'spotModal' ? pickedLocation : null}
         onPickOnMap={(query) => startMapPick('spotModal', query)}
         existingSpots={planner.spots}
+        days={planner.tripDays.days}
+        startDate={planner.activeTrip?.startDate ?? null}
+        initialDayNumber={
+          modal.spot
+            ? (planner.effectiveSpotDays.get(modal.spot.id) ?? modal.spot.dayNumber ?? null)
+            : null
+        }
+        onAddDay={planner.addDay}
         onFocusExistingSpot={(spotId) => {
           closeModal();
           handlers.onFocusSpot(spotId);

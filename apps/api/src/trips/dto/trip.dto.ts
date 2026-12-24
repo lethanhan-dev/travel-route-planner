@@ -10,6 +10,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Matches,
@@ -98,6 +99,14 @@ export class SpotInputDto {
   @IsString()
   @MaxLength(60)
   manualClusterId?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber?: number | null;
 
   @IsOptional()
   @IsString()
@@ -324,4 +333,48 @@ export class ImportTripDto {
   @ValidateNested()
   @Type(() => ImportTripPayloadDto)
   trip!: ImportTripPayloadDto;
+}
+
+export class SpotDayAssignmentDto {
+  @IsUUID(undefined, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  spotId!: string;
+
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber!: number | null;
+}
+
+export class DayStartTimeDto {
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber!: number;
+
+  @ValidateIf((_, value) => value !== null)
+  @IsString({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  startTime!: string | null;
+}
+
+export class BatchAssignSpotDaysDto {
+  @IsArray({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @ArrayMaxSize(200, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @ValidateNested({ each: true })
+  @Type(() => SpotDayAssignmentDto)
+  assignments!: SpotDayAssignmentDto[];
+
+  @IsOptional()
+  @IsBoolean({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  clearLegacyClusterDays?: boolean;
+
+  @IsOptional()
+  @IsArray({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @ArrayMaxSize(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @ValidateNested({ each: true })
+  @Type(() => DayStartTimeDto)
+  dayStartTimes?: DayStartTimeDto[];
 }

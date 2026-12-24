@@ -5,11 +5,14 @@ import {
   IsLongitude,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { MAX_TRIP_DAYS, MessageCode } from '@travel-planner/shared';
 
 export class CreateSpotDto {
   @IsString()
@@ -58,6 +61,14 @@ export class CreateSpotDto {
   @Min(0)
   @Type(() => Number)
   sortOrder?: number;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber?: number | null;
 }
 
 export class UpdateSpotDto {
@@ -110,4 +121,12 @@ export class UpdateSpotDto {
   @Min(0)
   @Type(() => Number)
   sortOrder?: number;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsInt({ message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Min(1, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Max(MAX_TRIP_DAYS, { message: MessageCode.VALIDATION_INVALID_INPUT })
+  @Type(() => Number)
+  dayNumber?: number | null;
 }

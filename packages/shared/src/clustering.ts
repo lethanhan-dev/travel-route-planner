@@ -14,6 +14,7 @@ import {
   OUTLIER_CLUSTER_KEY,
   OUTLIER_CLUSTER_NAME,
 } from './types.js';
+import { isDayClusterKey } from './itinerary.js';
 import type {
   Cluster,
   ClusterMetaEntry,
@@ -354,7 +355,7 @@ export function applyManualOverrides(
   const manualAssignments = new Map<string, string>();
   for (const spot of spots) {
     const manual = spot.manualClusterId?.trim();
-    if (manual) {
+    if (manual && !isDayClusterKey(manual)) {
       manualAssignments.set(spot.id, manual);
     }
   }

@@ -20,19 +20,27 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { ClusteringAlgorithm, MessageCode, type GeoPoint } from '@travel-planner/shared';
+import {
+  ClusteringAlgorithm,
+  MAX_TRIP_DAYS,
+  MessageCode,
+  parseDayClusterKey,
+  type GeoPoint,
+} from '@travel-planner/shared';
 import type { TripPlanner } from '../hooks/useTripPlanner';
 import { useAuth } from '../contexts/AuthContext';
 import { translateMessage } from '../i18n';
 import { SpotFilterBar } from './SpotFilterBar';
-import { styleForClusterKey } from '../lib/clusterColors';
+import { dayColorForNumber, styleForClusterKey } from '../lib/clusterColors';
 import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { navigateTo } from '../lib/routes';
 import { AccountModal } from './AccountModal';
 import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard } from './ClusterCard';
+import { DayCalendarBadge } from './DayBadge';
 import { ClusterSettings, sectorPresetOf } from './ClusterSettings';
+import { DaySpotPickerModal } from './DaySpotPickerModal';
 import { Omnibox } from './Omnibox';
 import { ConfirmModal, EmptyState, LanguageSwitcher, Segmented, Spinner } from './common';
 import { DayFilterBar, formatDayChipLabel } from './DayFilterBar';
@@ -68,13 +76,12 @@ export function TripSidebar({
   const [baseOpen, setBaseOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clustersExpanded, setClustersExpanded] = useState(false);
-  const [listView, setListView] = useState<'clusters' | 'all'>('clusters');
+  const [dayPickerDay, setDayPickerDay] = useState<number | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const tripMenuRef = useRef<HTMLDivElement>(null);
   const baseTouchedRef = useRef(false);
   const lastTripIdRef = useRef<string | null>(null);
-  const listViewTripIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (planner.hasBase && !baseTouchedRef.current) {
@@ -92,15 +99,12 @@ export function TripSidebar({
     setClustersExpanded(false);
   }, [planner.activeTripId, planner.hasBase]);
 
-  useEffect(() => {
-    if (listViewTripIdRef.current === planner.activeTripId) {
-      return;
+  const handleViewModeChange = (mode: 'clusters' | 'days' | 'all'): void => {
+    planner.setViewMode(mode);
+    if (mode === 'clusters' && planner.dayFilter !== 'all') {
+      planner.setDayFilter('all');
     }
-    listViewTripIdRef.current = planner.activeTripId;
-    if (planner.spots.length === 0) {
-      setListView('clusters');
-    }
-  }, [planner.activeTripId, planner.spots.length]);
+  };
 
   useEffect(() => {
     if (!userMenu) {
@@ -153,6 +157,13 @@ export function TripSidebar({
     !filteredEmpty && planner.dayFilter !== 'all' && clusters.length === 0;
   const quickAssignTargetDay =
     typeof planner.dayFilter === 'number' ? planner.dayFilter : null;
+  const isDayRouteView =
+    planner.viewMode !== 'all' && (planner.viewMode === 'days' || planner.dayFilter !== 'all');
+  const segmentedView =
+    planner.dayFilter !== 'all' && planner.viewMode !== 'all' ? 'days' : planner.viewMode;
+  const daysEmpty = planner.tripDays.days.length === 0;
+  const unscheduledCluster =
+    planner.clusters.find((cluster) => parseDayClusterKey(cluster.key) === 'unscheduled') ?? null;
 
   const useCurrentLocation = async (): Promise<void> => {
     setLocating(true);
@@ -567,17 +578,21 @@ export function TripSidebar({
       </div>
 
       {/* --------------------------------------------------------- clusters */}
-      <div className="shrink-0 space-y-1.5 border-b border-slate-100 bg-white px-3 pt-2.5 pb-2">
+      <div
+        data-tour="day-itinerary"
+        className="shrink-0 space-y-1.5 border-b border-slate-100 bg-white px-3 pt-2.5 pb-2"
+      >
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
-            <Segmented<'clusters' | 'all'>
+            <Segmented<'clusters' | 'days' | 'all'>
               ariaLabel={t('spotsList.viewModeAria')}
               size="sm"
-              value={listView}
-              onChange={setListView}
+              value={segmentedView}
+              onChange={handleViewModeChange}
               options={[
-                { value: 'clusters', label: t('spotsList.byClusterTab', { count: clusters.length }) },
-                { value: 'all', label: t('spotsList.allSpotsTab', { count: planner.visibleSpots.length }) },
+                { value: 'clusters', label: t('spotsList.byAreaTab') },
+                { value: 'days', label: t('spotsList.byDayTab') },
+                { value: 'all', label: t('spotsList.allSpotsShort') },
               ]}
             />
           </div>
@@ -595,7 +610,26 @@ export function TripSidebar({
             )}
           </button>
         </div>
-        {listView === 'clusters' ? (
+        {planner.viewMode === 'days' || isDayRouteView ? (
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <p className="text-xs font-medium tabular-nums text-slate-500">
+              {t('itinerary.daysSummary', {
+                days: planner.tripDays.days.length,
+                spots: planner.visibleSpots.length,
+              })}
+            </p>
+            {planner.tripDays.days.length < MAX_TRIP_DAYS ? (
+              <button
+                type="button"
+                onClick={() => planner.addDay()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                {t('itinerary.addDay')}
+              </button>
+            ) : null}
+          </div>
+        ) : planner.viewMode === 'clusters' ? (
           <div className="flex items-center justify-between gap-2 px-0.5">
             <p className="text-xs font-semibold text-slate-700">
               {t('sidebar.clustersHeading')}
@@ -610,6 +644,7 @@ export function TripSidebar({
           startDate={activeTrip?.startDate}
           value={planner.dayFilter}
           onChange={planner.setDayFilter}
+          onDeleteDay={planner.deleteDay}
           variant="desktop"
           className="pt-0.5"
         />
@@ -650,22 +685,20 @@ export function TripSidebar({
             <p className="text-[12.5px] font-semibold text-slate-700">
               {t('itinerary.emptyDayTitle', { label: dayFilterLabel ?? '' })}
             </p>
-            {quickAssignTargetDay !== null && planner.allClusters.length > 0 ? (
+            {quickAssignTargetDay !== null && planner.fullGeoClusters.length > 0 ? (
               <>
                 <p className="text-[11px] leading-snug text-slate-400">
                   {t('itinerary.quickAssignHint')}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5">
-                  {planner.allClusters.map((cluster) => {
-                    const pillStyle = styleForClusterKey(cluster.key, planner.allClusters);
+                  {planner.fullGeoClusters.map((cluster) => {
+                    const pillStyle = styleForClusterKey(cluster.key, planner.fullGeoClusters);
                     return (
                       <button
                         key={cluster.key}
                         type="button"
                         onClick={() =>
-                          void planner.updateClusterSchedule(cluster.key, {
-                            dayNumber: quickAssignTargetDay,
-                          })
+                          void planner.assignClusterToDay(cluster.key, quickAssignTargetDay, 'all')
                         }
                         className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
                       >
@@ -732,7 +765,7 @@ export function TripSidebar({
               />
             )}
           </div>
-        ) : listView === 'all' ? (
+        ) : planner.viewMode === 'all' ? (
           <AllSpotsList
             planner={planner}
             variant="desktop"
@@ -740,28 +773,117 @@ export function TripSidebar({
             onFocusSpot={handlers.onFocusSpot}
             onStartNavigation={handlers.onStartNavigation}
           />
+        ) : isDayRouteView && daysEmpty ? (
+          <div className="space-y-1.5">
+            <div className="space-y-2.5 rounded-2xl border border-brand-200 bg-white p-3 shadow-sm">
+              <div className="flex items-center gap-2">
+                <DayCalendarBadge dayNumber={1} color={dayColorForNumber(1)} />
+                <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-slate-900">
+                  {formatDayChipLabel(1, activeTrip?.startDate, 'desktop', t)}
+                </span>
+                <span className="shrink-0 text-[11px] font-medium tabular-nums text-slate-500">
+                  {t('format.spotCount', { count: 0 })}
+                </span>
+              </div>
+              <p className="text-[11.5px] leading-relaxed text-slate-500">
+                {t('itinerary.pickSpotsEmptyHint')}
+              </p>
+              <button
+                type="button"
+                onClick={() => setDayPickerDay(1)}
+                className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('itinerary.pickSpotsForDay', { day: 1 })}
+              </button>
+              {planner.fullGeoClusters.length > 0 ? (
+                <div>
+                  <p className="mb-1 text-[10.5px] font-semibold text-slate-500">
+                    {t('itinerary.assignWholeGroup')}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {planner.fullGeoClusters.map((geoCluster) => {
+                      const pillStyle = styleForClusterKey(
+                        geoCluster.key,
+                        planner.fullGeoClusters,
+                      );
+                      return (
+                        <button
+                          key={geoCluster.key}
+                          type="button"
+                          onClick={() => void planner.assignClusterToDay(geoCluster.key, 1, 'all')}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
+                        >
+                          <span
+                            className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+                            style={{ background: pillStyle.soft, color: pillStyle.text }}
+                            aria-hidden="true"
+                          >
+                            {pillStyle.badge}
+                          </span>
+                          <span className="max-w-[120px] truncate">{geoCluster.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {unscheduledCluster ? (
+              <ClusterCard
+                planner={planner}
+                cluster={unscheduledCluster}
+                defaultOpen
+                highlightedClusterKey={highlightedClusterKey}
+                recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
+                recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
+                onEditSpot={handlers.onEditSpot}
+                onOpenMaps={handlers.onOpenMaps}
+                onFocusCluster={handlers.onFocusCluster}
+                onFocusSpot={handlers.onFocusSpot}
+                onStartNavigation={handlers.onStartNavigation}
+              />
+            ) : null}
+          </div>
         ) : (
           <div className="space-y-1.5">
-            {clusters.map((cluster, index) => (
-              <div key={cluster.key} data-tour={index === 0 ? 'cluster-list' : undefined}>
-                <ClusterCard
-                  planner={planner}
-                  cluster={cluster}
-                  defaultOpen={index === 0}
-                  highlightedClusterKey={highlightedClusterKey}
-                  recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
-                  recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
-                  onEditSpot={handlers.onEditSpot}
-                  onOpenMaps={handlers.onOpenMaps}
-                  onFocusCluster={handlers.onFocusCluster}
-                  onFocusSpot={handlers.onFocusSpot}
-                  onStartNavigation={handlers.onStartNavigation}
-                />
-              </div>
-            ))}
+            {clusters.map((cluster, index) => {
+              const parsed = parseDayClusterKey(cluster.key);
+              const defaultOpenForCard =
+                index === 0 && !(parsed === 'unscheduled' && planner.tripDays.days.length > 0);
+              return (
+                <div key={cluster.key} data-tour={index === 0 ? 'cluster-list' : undefined}>
+                  <ClusterCard
+                    planner={planner}
+                    cluster={cluster}
+                    defaultOpen={defaultOpenForCard}
+                    highlightedClusterKey={highlightedClusterKey}
+                    recentSpotId={planner.lastMutatedSpot?.spotId ?? null}
+                    recentSpotKind={planner.lastMutatedSpot?.kind ?? null}
+                    onEditSpot={handlers.onEditSpot}
+                    onOpenMaps={handlers.onOpenMaps}
+                    onFocusCluster={handlers.onFocusCluster}
+                    onFocusSpot={handlers.onFocusSpot}
+                    onStartNavigation={handlers.onStartNavigation}
+                  />
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
+
+      <DaySpotPickerModal
+        open={dayPickerDay !== null}
+        dayNumber={dayPickerDay ?? 1}
+        startDate={activeTrip?.startDate ?? null}
+        geoClusters={planner.fullGeoClusters}
+        spotById={planner.spotById}
+        effectiveSpotDays={planner.effectiveSpotDays}
+        variant="desktop"
+        onSave={planner.assignSpotsToDay}
+        onClose={() => setDayPickerDay(null)}
+      />
 
       <ConfirmModal
         open={deleteOpen && activeTrip !== null}

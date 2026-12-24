@@ -4,8 +4,9 @@ export type TourStepId =
   | 'trip-selector'
   | 'starting-point'
   | 'omnibox'
-  | 'cluster-itinerary'
+  | 'day-itinerary'
   | 'explore'
+  | 'map-controls'
   | 'share-trip';
 
 export interface TourStep {
@@ -95,10 +96,10 @@ export const TOUR_STEPS: readonly TourStep[] = [
     preferredPlacement: 'right',
   },
   {
-    id: 'cluster-itinerary',
-    titleKey: 'tour.steps.clusterItinerary.title',
-    descriptionKey: 'tour.steps.clusterItinerary.description',
-    selectors: ['[data-tour="cluster-list"]', '[data-tour="clustering"]'],
+    id: 'day-itinerary',
+    titleKey: 'tour.steps.dayItinerary.title',
+    descriptionKey: 'tour.steps.dayItinerary.description',
+    selectors: ['[data-tour="day-itinerary"]', '[data-tour="cluster-list"]', '[data-tour="clustering"]'],
     mobileTab: 'list',
     preferredPlacement: 'right',
   },
@@ -109,6 +110,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     selectors: ['[data-tour="explore"]'],
     mobileTab: 'map',
     preferredPlacement: 'bottom',
+  },
+  {
+    id: 'map-controls',
+    titleKey: 'tour.steps.mapControls.title',
+    descriptionKey: 'tour.steps.mapControls.description',
+    selectors: ['[data-tour="map-controls"]'],
+    mobileTab: 'map',
+    preferredPlacement: 'left',
   },
   {
     id: 'share-trip',

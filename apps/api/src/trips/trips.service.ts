@@ -6,13 +6,17 @@ import {
 } from '@nestjs/common';
 import {
   ClusteringAlgorithm,
+  dayClusterKey,
   ExportFormat,
   getSampleTripTemplate,
   isClusterMetaEmpty,
+  isDayClusterKey,
   isValidDayNumber,
   isValidIsoDate,
   isValidStartTime,
+  MAX_TRIP_DAYS,
   MessageCode,
+  parseDayClusterKey,
   type SharedTrip,
   type Trip,
   type TripExport,
@@ -22,6 +26,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import {
+  BatchAssignSpotDaysDto,
   CreateTripDto,
   ImportTripDto,
   SeedDalatDto,
@@ -106,6 +111,7 @@ export class TripsService {
             isCustomName: spot.isCustomName ?? false,
             visited: spot.visited ?? false,
             manualClusterId: spot.manualClusterId?.trim() || null,
+            dayNumber: isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null,
             sortOrder: spot.sortOrder ?? index,
           })),
         });
@@ -167,6 +173,232 @@ export class TripsService {
       data: settingsPatch(settings),
       include: TRIP_WITH_RELATIONS,
     });
+    return mapTrip(updated);
+  }
+
+  async batchAssignSpotDays(
+    user: AuthenticatedUser,
+    tripId: string,
+    dto: BatchAssignSpotDaysDto,
+  ): Promise<Trip> {
+    const trip = await this.requireTrip(user, tripId);
+    const tripSpotIds = new Set(trip.spots.map((spot) => spot.id));
+
+    const assignmentsBySpot = new Map<string, number | null>();
+    for (const assignment of dto.assignments) {
+      if (!tripSpotIds.has(assignment.spotId)) {
+        throw new NotFoundException(MessageCode.SPOT_NOT_FOUND);
+      }
+      assignmentsBySpot.set(
+        assignment.spotId,
+        isValidDayNumber(assignment.dayNumber) ? assignment.dayNumber : null,
+      );
+    }
+
+    const effectiveDayBySpotId = new Map<string, number | null>();
+    for (const spot of trip.spots) {
+      effectiveDayBySpotId.set(
+        spot.id,
+        isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null,
+      );
+    }
+    for (const [spotId, dayNumber] of assignmentsBySpot) {
+      effectiveDayBySpotId.set(spotId, dayNumber);
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const idsByDay = new Map<number | null, string[]>();
+      for (const [spotId, dayNumber] of assignmentsBySpot) {
+        const ids = idsByDay.get(dayNumber) ?? [];
+        ids.push(spotId);
+        idsByDay.set(dayNumber, ids);
+      }
+      for (const [dayNumber, ids] of idsByDay) {
+        await tx.spot.updateMany({
+          where: { tripId, id: { in: ids } },
+          data: { dayNumber },
+        });
+      }
+
+      for (const meta of trip.clusterMeta) {
+        const day = parseDayClusterKey(meta.clusterKey);
+        if (typeof day !== 'number') {
+          continue;
+        }
+        const currentOrder = meta.customOrder ?? [];
+        const prunedOrder = currentOrder.filter(
+          (spotId) => effectiveDayBySpotId.get(spotId) === day,
+        );
+        if (prunedOrder.length === currentOrder.length) {
+          continue;
+        }
+        const customName = meta.customName ?? '';
+        const dayNumber = meta.dayNumber ?? null;
+        const startTime = meta.startTime ?? null;
+        if (
+          isClusterMetaEmpty({
+            customName,
+            customOrder: prunedOrder,
+            dayNumber,
+            startTime,
+          })
+        ) {
+          await tx.clusterMeta.delete({ where: { id: meta.id } });
+        } else {
+          await tx.clusterMeta.update({
+            where: { id: meta.id },
+            data: { customOrder: prunedOrder },
+          });
+        }
+      }
+
+      if (dto.clearLegacyClusterDays === true) {
+        for (const meta of trip.clusterMeta) {
+          if (isDayClusterKey(meta.clusterKey)) {
+            continue;
+          }
+          if (meta.dayNumber === null || meta.dayNumber === undefined) {
+            continue;
+          }
+          const customName = meta.customName ?? '';
+          const customOrder = meta.customOrder ?? [];
+          const startTime = meta.startTime ?? null;
+          if (
+            isClusterMetaEmpty({
+              customName,
+              customOrder,
+              dayNumber: null,
+              startTime,
+            })
+          ) {
+            await tx.clusterMeta.delete({ where: { id: meta.id } });
+          } else {
+            await tx.clusterMeta.update({
+              where: { id: meta.id },
+              data: { dayNumber: null },
+            });
+          }
+        }
+      }
+
+      if (dto.dayStartTimes) {
+        for (const entry of dto.dayStartTimes) {
+          const clusterKey = dayClusterKey(entry.dayNumber);
+          const existing = await tx.clusterMeta.findUnique({
+            where: { tripId_clusterKey: { tripId, clusterKey } },
+          });
+          const startTime = entry.startTime;
+          if (
+            isClusterMetaEmpty({
+              customName: existing?.customName ?? '',
+              customOrder: existing?.customOrder ?? [],
+              dayNumber: null,
+              startTime,
+            })
+          ) {
+            if (existing) {
+              await tx.clusterMeta.delete({ where: { id: existing.id } });
+            }
+          } else {
+            await tx.clusterMeta.upsert({
+              where: { tripId_clusterKey: { tripId, clusterKey } },
+              create: { tripId, clusterKey, startTime },
+              update: { startTime },
+            });
+          }
+        }
+      }
+
+      return tx.trip.findUniqueOrThrow({
+        where: { id: tripId },
+        include: TRIP_WITH_RELATIONS,
+      });
+    });
+
+    return mapTrip(updated);
+  }
+
+  async deleteDay(
+    user: AuthenticatedUser,
+    tripId: string,
+    rawDayNumber: string | number,
+  ): Promise<Trip> {
+    const dayNumber =
+      typeof rawDayNumber === 'number'
+        ? rawDayNumber
+        : /^\d+$/.test(rawDayNumber)
+          ? Number(rawDayNumber)
+          : Number.NaN;
+    if (!isValidDayNumber(dayNumber) || dayNumber > MAX_TRIP_DAYS) {
+      throw new BadRequestException(MessageCode.VALIDATION_INVALID_INPUT);
+    }
+
+    const trip = await this.requireTrip(user, tripId);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.spot.updateMany({
+        where: { tripId, dayNumber },
+        data: { dayNumber: null },
+      });
+      await tx.spot.updateMany({
+        where: { tripId, dayNumber: { gt: dayNumber } },
+        data: { dayNumber: { decrement: 1 } },
+      });
+      await tx.clusterMeta.deleteMany({
+        where: { tripId, clusterKey: dayClusterKey(dayNumber) },
+      });
+
+      const dayMetas = trip.clusterMeta
+        .map((meta) => ({ meta, day: parseDayClusterKey(meta.clusterKey) }))
+        .filter(
+          (entry): entry is { meta: (typeof trip.clusterMeta)[number]; day: number } =>
+            typeof entry.day === 'number' && entry.day > dayNumber,
+        )
+        .sort((a, b) => a.day - b.day);
+      for (const { meta, day } of dayMetas) {
+        await tx.clusterMeta.update({
+          where: { id: meta.id },
+          data: { clusterKey: dayClusterKey(day - 1) },
+        });
+      }
+
+      for (const meta of trip.clusterMeta) {
+        if (isDayClusterKey(meta.clusterKey)) {
+          continue;
+        }
+        if (meta.dayNumber === null || meta.dayNumber === undefined) {
+          continue;
+        }
+        if (meta.dayNumber < dayNumber) {
+          continue;
+        }
+        const nextDay = meta.dayNumber === dayNumber ? null : meta.dayNumber - 1;
+        const customName = meta.customName ?? '';
+        const customOrder = meta.customOrder ?? [];
+        const startTime = meta.startTime ?? null;
+        if (
+          isClusterMetaEmpty({
+            customName,
+            customOrder,
+            dayNumber: nextDay,
+            startTime,
+          })
+        ) {
+          await tx.clusterMeta.delete({ where: { id: meta.id } });
+        } else {
+          await tx.clusterMeta.update({
+            where: { id: meta.id },
+            data: { dayNumber: nextDay },
+          });
+        }
+      }
+
+      return tx.trip.findUniqueOrThrow({
+        where: { id: tripId },
+        include: TRIP_WITH_RELATIONS,
+      });
+    });
+
     return mapTrip(updated);
   }
 
@@ -294,6 +526,7 @@ export class TripsService {
               visited: false,
               sortOrder: index,
               manualClusterId: spot.manualClusterId,
+              dayNumber: isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null,
             };
           }),
         });
@@ -496,6 +729,7 @@ export class TripsService {
               isCustomName: spot.isCustomName ?? false,
               visited: spot.visited ?? false,
               manualClusterId: spot.manualClusterId?.trim() || null,
+              dayNumber: isValidDayNumber(spot.dayNumber) ? spot.dayNumber : null,
               sortOrder: spot.sortOrder ?? index,
             };
           }),

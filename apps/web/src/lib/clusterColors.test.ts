@@ -1,15 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { CORE_CLUSTER_KEY, OUTLIER_CLUSTER_KEY, type Cluster } from '@travel-planner/shared';
+import {
+  CORE_CLUSTER_KEY,
+  OUTLIER_CLUSTER_KEY,
+  UNSCHEDULED_DAY_KEY,
+  type Cluster,
+} from '@travel-planner/shared';
 import {
   BASE_COLOR,
   CLUSTER_PALETTE,
   CORE_COLOR,
+  DAY_PALETTE,
   OUTLIER_COLOR,
   baseTone,
   categoryColor,
   clusterBadgeLabel,
   clusterIndexForKey,
   colorForKey,
+  dayColorForNumber,
+  dayToneForNumber,
   styleClusters,
   styleForClusterKey,
   toneForKey,
@@ -110,5 +118,43 @@ describe('cluster palette', () => {
     expect(categoryColor('food')).toBe('#EA580C');
     expect(categoryColor('lodging')).toBe(BASE_COLOR);
     expect(categoryColor('nope')).toBe(OUTLIER_COLOR);
+  });
+
+  it('assigns stable palette colours for day cluster keys and slate for unscheduled', () => {
+    expect(colorForKey('day-1')).toBe('#0D9488');
+    expect(colorForKey('day-2')).toBe('#EA580C');
+    expect(colorForKey('day-3')).toBe('#4F46E5');
+    expect(colorForKey(UNSCHEDULED_DAY_KEY)).toBe(OUTLIER_COLOR);
+    expect(clusterIndexForKey('day-2')).toBe(2);
+    expect(clusterIndexForKey(UNSCHEDULED_DAY_KEY)).toBeNull();
+    expect(styleForClusterKey(UNSCHEDULED_DAY_KEY, []).badge).toBe('?');
+    const reversed = styleClusters([cluster('day-2'), cluster('day-1')]);
+    expect(reversed.find((style) => style.key === 'day-1')?.color).toBe('#0D9488');
+    expect(reversed.find((style) => style.key === 'day-2')?.color).toBe('#EA580C');
+  });
+
+  it('exposes ten distinct day colours and wraps after day 10', () => {
+    expect(DAY_PALETTE).toHaveLength(10);
+    const dayColors = Array.from({ length: 10 }, (_, index) => colorForKey(`day-${index + 1}`));
+    expect(dayColors).toEqual(Array.from(DAY_PALETTE));
+    expect(new Set(dayColors).size).toBe(10);
+    expect(colorForKey('day-11')).toBe('#0D9488');
+    expect(colorForKey('day-12')).toBe('#EA580C');
+  });
+
+  it('maps day numbers to colours and tones with safe fallbacks', () => {
+    expect(dayColorForNumber(1)).toBe('#0D9488');
+    expect(dayColorForNumber(10)).toBe('#0891B2');
+    expect(dayColorForNumber(11)).toBe('#0D9488');
+    expect(dayColorForNumber(0)).toBe('#0D9488');
+    expect(dayColorForNumber(-3)).toBe('#0D9488');
+    expect(dayColorForNumber(Number.NaN)).toBe('#0D9488');
+    expect(dayColorForNumber(Number.POSITIVE_INFINITY)).toBe('#0D9488');
+
+    expect(dayToneForNumber(3)).toEqual({
+      color: '#4F46E5',
+      soft: 'rgba(79, 70, 229, 0.12)',
+      text: '#4F46E5',
+    });
   });
 });

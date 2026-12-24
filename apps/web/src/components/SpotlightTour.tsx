@@ -19,10 +19,12 @@ type TourCopyKey =
   | 'tour.steps.startingPoint.description'
   | 'tour.steps.omnibox.title'
   | 'tour.steps.omnibox.description'
-  | 'tour.steps.clusterItinerary.title'
-  | 'tour.steps.clusterItinerary.description'
+  | 'tour.steps.dayItinerary.title'
+  | 'tour.steps.dayItinerary.description'
   | 'tour.steps.explore.title'
   | 'tour.steps.explore.description'
+  | 'tour.steps.mapControls.title'
+  | 'tour.steps.mapControls.description'
   | 'tour.steps.shareTrip.title'
   | 'tour.steps.shareTrip.description';
 

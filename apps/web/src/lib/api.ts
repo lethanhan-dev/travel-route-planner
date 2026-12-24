@@ -219,6 +219,23 @@ export interface SpotPayload {
   visited?: boolean;
   manualClusterId?: string | null;
   sortOrder?: number;
+  dayNumber?: number | null;
+}
+
+export interface SpotDayAssignment {
+  spotId: string;
+  dayNumber: number | null;
+}
+
+export interface DayStartTimePatch {
+  dayNumber: number;
+  startTime: string | null;
+}
+
+export interface BatchAssignSpotDaysPayload {
+  assignments: SpotDayAssignment[];
+  clearLegacyClusterDays?: boolean;
+  dayStartTimes?: DayStartTimePatch[];
 }
 
 export interface RouteStopPayload {
@@ -311,6 +328,11 @@ export interface ApiClient {
   createSpot: (tripId: string, payload: SpotPayload) => Promise<Spot>;
   updateSpot: (tripId: string, spotId: string, payload: SpotPayload) => Promise<Spot>;
   deleteSpot: (tripId: string, spotId: string) => Promise<void>;
+  batchAssignSpotDays: (
+    tripId: string,
+    payload: BatchAssignSpotDaysPayload,
+  ) => Promise<Trip>;
+  deleteTripDay: (tripId: string, dayNumber: number) => Promise<Trip>;
   renameCluster: (tripId: string, clusterKey: string, customName: string) => Promise<ClusterMetaEntry>;
   reorderCluster: (tripId: string, clusterKey: string, spotIds: string[]) => Promise<ClusterMetaEntry>;
   updateClusterSchedule: (
@@ -563,6 +585,15 @@ export function createApiClient(deps: ApiClientDeps = {}): ApiClient {
       ),
     deleteSpot: (tripId, spotId) =>
       request<void>(`/trips/${encodeURIComponent(tripId)}/spots/${encodeURIComponent(spotId)}`, {
+        method: 'DELETE',
+      }),
+    batchAssignSpotDays: (tripId, payload) =>
+      request<Trip>(`/trips/${encodeURIComponent(tripId)}/spots/days`, {
+        method: 'PUT',
+        body: payload,
+      }),
+    deleteTripDay: (tripId, dayNumber) =>
+      request<Trip>(`/trips/${encodeURIComponent(tripId)}/days/${dayNumber}`, {
         method: 'DELETE',
       }),
     renameCluster: (tripId, clusterKey, customName) =>

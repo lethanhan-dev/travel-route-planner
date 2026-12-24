@@ -6,11 +6,14 @@ import {
   ExportFormat,
   MessageCode,
   SpotCategory,
+  dayClusterKey,
   getSampleTripTemplate,
   isClusterMetaEmpty,
+  isDayClusterKey,
   isValidDayNumber,
   isValidIsoDate,
   isValidStartTime,
+  parseDayClusterKey,
   type ClusterMetaEntry,
   type SampleTripTemplateId,
   type SharedTrip,
@@ -18,7 +21,12 @@ import {
   type Trip,
   type TripExport,
 } from '@travel-planner/shared';
-import { ApiError, type ApiClient, type ClusterSchedulePayload } from './api';
+import {
+  ApiError,
+  type ApiClient,
+  type BatchAssignSpotDaysPayload,
+  type ClusterSchedulePayload,
+} from './api';
 
 export const GUEST_STORAGE_KEY = 'travel-route-planner.guest.v1';
 
@@ -179,6 +187,7 @@ function sanitizeSpot(tripId: string, value: unknown, fallbackIndex: number): Sp
     visited: record.visited === true,
     manualClusterId: readString(record.manualClusterId),
     sortOrder: readNumber(record.sortOrder) ?? fallbackIndex,
+    dayNumber: sanitizeDayNumber(record.dayNumber),
   };
 }
 
@@ -337,6 +346,7 @@ function seedTemplateTrip(
     visited: false,
     manualClusterId: null,
     sortOrder: index,
+    dayNumber: null,
   }));
 
   const clusterMeta: ClusterMetaEntry[] = template.clusters.map((cluster) => ({
@@ -416,6 +426,7 @@ export function saveSharedTripAsGuest(sharedTrip: SharedTrip): Trip {
       visited: false,
       manualClusterId: spot.manualClusterId ?? null,
       sortOrder: spot.sortOrder ?? index,
+      dayNumber: sanitizeDayNumber(spot.dayNumber),
     };
   });
 
@@ -558,6 +569,7 @@ function buildImportedSpot(tripId: string, value: unknown, fallbackIndex: number
     visited: record.visited === true,
     manualClusterId: readString(record.manualClusterId),
     sortOrder: readNumber(record.sortOrder) ?? fallbackIndex,
+    dayNumber: sanitizeDayNumber(record.dayNumber),
   };
 }
 
@@ -648,6 +660,7 @@ function buildImportPayload(trip: Trip): unknown {
         visited: spot.visited ?? false,
         manualClusterId: spot.manualClusterId,
         sortOrder: spot.sortOrder ?? index,
+        dayNumber: sanitizeDayNumber(spot.dayNumber),
       })),
       clusterMeta: trip.clusterMeta.map((meta) => ({
         clusterKey: meta.clusterKey,
@@ -682,6 +695,7 @@ const CSV_COLUMNS = [
   'sortOrder',
   'notes',
   'openingHours',
+  'dayNumber',
 ] as const;
 
 function escapeCsvValue(value: string | number | null | undefined): string {
@@ -706,6 +720,7 @@ function spotsToCsv(spots: readonly Spot[]): string {
       spot.sortOrder,
       spot.notes ?? '',
       spot.openingHours ?? '',
+      spot.dayNumber ?? '',
     ]
       .map(escapeCsvValue)
       .join(','),
@@ -840,6 +855,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
           visited: spot.visited ?? false,
           manualClusterId: spot.manualClusterId ?? null,
           sortOrder: spot.sortOrder ?? index,
+          dayNumber: sanitizeDayNumber(spot.dayNumber),
         })),
         clusterMeta: [],
         createdAt: now,
@@ -970,6 +986,12 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
     createSpot: async (tripId, payload) => {
       const state = loadOrInitState();
       const trip = requireTrip(state, tripId);
+      if (
+        typeof payload.manualClusterId === 'string' &&
+        isDayClusterKey(payload.manualClusterId.trim())
+      ) {
+        throw new ApiError(400, MessageCode.VALIDATION_INVALID_INPUT);
+      }
       const spot: Spot = {
         id: generateLocalId(),
         tripId,
@@ -983,6 +1005,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
         visited: payload.visited ?? false,
         manualClusterId: payload.manualClusterId ?? null,
         sortOrder: payload.sortOrder ?? trip.spots.length,
+        dayNumber: sanitizeDayNumber(payload.dayNumber),
       };
       trip.spots = [...trip.spots, spot];
       trip.updatedAt = new Date().toISOString();
@@ -997,6 +1020,12 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       const spot = trip.spots.find((entry) => entry.id === spotId);
       if (!spot) {
         throw new ApiError(404, MessageCode.SPOT_NOT_FOUND);
+      }
+      if (
+        typeof payload.manualClusterId === 'string' &&
+        isDayClusterKey(payload.manualClusterId.trim())
+      ) {
+        throw new ApiError(400, MessageCode.VALIDATION_INVALID_INPUT);
       }
       const locationChanged =
         (payload.lat !== undefined && payload.lat !== spot.lat) ||
@@ -1038,6 +1067,9 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       if (payload.sortOrder !== undefined) {
         spot.sortOrder = payload.sortOrder;
       }
+      if (payload.dayNumber !== undefined) {
+        spot.dayNumber = sanitizeDayNumber(payload.dayNumber);
+      }
       if (payload.isCustomName !== undefined) {
         spot.isCustomName = payload.isCustomName === true;
       } else {
@@ -1062,6 +1094,127 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       trip.updatedAt = new Date().toISOString();
       markDirty(state, tripId);
       writePersistedState(state);
+    },
+
+    batchAssignSpotDays: async (tripId, payload: BatchAssignSpotDaysPayload) => {
+      const state = loadOrInitState();
+      const trip = requireTrip(state, tripId);
+      const spotById = new Map(trip.spots.map((spot) => [spot.id, spot]));
+      const assignments = new Map<string, number | null>();
+      for (const assignment of payload.assignments) {
+        if (!spotById.has(assignment.spotId)) {
+          throw new ApiError(404, MessageCode.SPOT_NOT_FOUND);
+        }
+        assignments.set(assignment.spotId, sanitizeDayNumber(assignment.dayNumber));
+      }
+
+      const effectiveDayBySpotId = new Map<string, number | null>();
+      for (const spot of trip.spots) {
+        effectiveDayBySpotId.set(spot.id, sanitizeDayNumber(spot.dayNumber));
+      }
+      for (const [spotId, dayNumber] of assignments) {
+        effectiveDayBySpotId.set(spotId, dayNumber);
+        const spot = spotById.get(spotId);
+        if (spot) {
+          spot.dayNumber = dayNumber;
+        }
+      }
+
+      trip.clusterMeta = trip.clusterMeta.flatMap((meta) => {
+        const day = parseDayClusterKey(meta.clusterKey);
+        if (typeof day !== 'number') {
+          return [meta];
+        }
+        const currentOrder = meta.customOrder ?? [];
+        const prunedOrder = currentOrder.filter(
+          (spotId) => effectiveDayBySpotId.get(spotId) === day,
+        );
+        if (prunedOrder.length === currentOrder.length) {
+          return [meta];
+        }
+        const next: ClusterMetaEntry = { ...meta, customOrder: prunedOrder };
+        return isClusterMetaEmpty(next) ? [] : [next];
+      });
+
+      if (payload.clearLegacyClusterDays === true) {
+        trip.clusterMeta = trip.clusterMeta.flatMap((meta) => {
+          if (isDayClusterKey(meta.clusterKey)) {
+            return [meta];
+          }
+          if (meta.dayNumber === null || meta.dayNumber === undefined) {
+            return [meta];
+          }
+          const next: ClusterMetaEntry = { ...meta, dayNumber: null };
+          return isClusterMetaEmpty(next) ? [] : [next];
+        });
+      }
+
+      if (payload.dayStartTimes) {
+        for (const patch of payload.dayStartTimes) {
+          if (!isValidDayNumber(patch.dayNumber)) {
+            continue;
+          }
+          const clusterKey = dayClusterKey(patch.dayNumber);
+          const existing = trip.clusterMeta.find((meta) => meta.clusterKey === clusterKey);
+          upsertMeta(
+            trip,
+            clusterKey,
+            existing?.customName ?? '',
+            existing?.customOrder ? [...existing.customOrder] : [],
+            existing?.dayNumber ?? null,
+            sanitizeStartTime(patch.startTime),
+          );
+        }
+      }
+
+      trip.updatedAt = new Date().toISOString();
+      markDirty(state, tripId);
+      writePersistedState(state);
+      return cloneTrip(trip);
+    },
+
+    deleteTripDay: async (tripId, dayNumber) => {
+      if (!isValidDayNumber(dayNumber)) {
+        throw new ApiError(400, MessageCode.VALIDATION_INVALID_INPUT);
+      }
+      const state = loadOrInitState();
+      const trip = requireTrip(state, tripId);
+      for (const spot of trip.spots) {
+        const current = sanitizeDayNumber(spot.dayNumber);
+        if (current === dayNumber) {
+          spot.dayNumber = null;
+        } else if (current !== null && current > dayNumber) {
+          spot.dayNumber = current - 1;
+        }
+      }
+
+      const removedKey = dayClusterKey(dayNumber);
+      trip.clusterMeta = trip.clusterMeta
+        .filter((meta) => meta.clusterKey !== removedKey)
+        .map((meta) => {
+          const day = parseDayClusterKey(meta.clusterKey);
+          if (typeof day === 'number' && day > dayNumber) {
+            return { ...meta, clusterKey: dayClusterKey(day - 1) };
+          }
+          return meta;
+        })
+        .flatMap((meta) => {
+          if (isDayClusterKey(meta.clusterKey)) {
+            return [meta];
+          }
+          const legacyDay = sanitizeDayNumber(meta.dayNumber);
+          if (legacyDay === null || legacyDay < dayNumber) {
+            return [meta];
+          }
+          const nextDay = legacyDay === dayNumber ? null : legacyDay - 1;
+          const next: ClusterMetaEntry = { ...meta, dayNumber: nextDay };
+          return isClusterMetaEmpty(next) ? [] : [next];
+        });
+
+      trip.updatedAt = new Date().toISOString();
+      markDirty(state, tripId);
+      writePersistedState(state);
+      return cloneTrip(trip);
     },
 
     renameCluster: async (tripId, clusterKey, customName) => {
