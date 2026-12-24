@@ -46,6 +46,8 @@ export interface SpotModalProps {
   /** Prefills a brand-new spot (map pin or omnibox pick). */
   initialPoint?: { lat: number; lng: number } | null;
   initialName?: string | null;
+  /** Prefills full address for a brand-new spot (omnibox/search pick). */
+  initialAddress?: string | null;
   /** Prefills opening hours for a brand-new spot (omnibox/POI pick). */
   initialOpeningHours?: string | null;
   initialIsCustomName?: boolean;
@@ -77,6 +79,7 @@ const SEARCH_DEBOUNCE_MS = 450;
 
 interface FormState {
   name: string;
+  address: string;
   lat: string;
   lng: string;
   category: SpotCategory;
@@ -86,11 +89,12 @@ interface FormState {
   dayNumber: number | null;
 }
 
-type LookupResult = GeoSearchResult & { isCustomName?: boolean };
+type LookupResult = GeoSearchResult & { isCustomName?: boolean; hasRealAddress?: boolean };
 
 function toForm(spot: Spot | null | undefined): FormState {
   return {
     name: spot?.name ?? '',
+    address: spot?.address ?? '',
     lat: spot ? String(spot.lat) : '',
     lng: spot ? String(spot.lng) : '',
     category: normalizeCategory(spot?.category),
@@ -107,14 +111,23 @@ function toDraftForm(
   fallback: FormState,
   initialOpeningHours: string | null = null,
   initialIsCustomName = true,
+  initialAddress: string | null = null,
 ): FormState {
   const openingHours = initialOpeningHours ?? fallback.openingHours;
+  const address = initialAddress ?? fallback.address;
   if (!point) {
-    return { ...fallback, name: name ?? fallback.name, openingHours, isCustomName: initialIsCustomName };
+    return {
+      ...fallback,
+      name: name ?? fallback.name,
+      address,
+      openingHours,
+      isCustomName: initialIsCustomName,
+    };
   }
   return {
     ...fallback,
     name: name ?? fallback.name,
+    address,
     lat: String(point.lat),
     lng: String(point.lng),
     openingHours,
@@ -125,6 +138,7 @@ function toDraftForm(
 function toBaseForm(baseName: string | null | undefined, base: { lat: number; lng: number } | null | undefined): FormState {
   return {
     name: baseName ?? '',
+    address: '',
     lat: base ? String(base.lat) : '',
     lng: base ? String(base.lng) : '',
     category: SpotCategory.LODGING,
@@ -149,6 +163,7 @@ export function SpotModal({
   base,
   initialPoint = null,
   initialName = null,
+  initialAddress = null,
   initialOpeningHours = null,
   initialIsCustomName = true,
   onClose,
@@ -200,7 +215,16 @@ export function SpotModal({
       return;
     }
     if (mode === 'create') {
-      setForm(toDraftForm(initialPoint, initialName, toForm(null), initialOpeningHours, initialIsCustomName));
+      setForm(
+        toDraftForm(
+          initialPoint,
+          initialName,
+          toForm(null),
+          initialOpeningHours,
+          initialIsCustomName,
+          initialAddress,
+        ),
+      );
       return;
     }
     const resolvedDay = initialDayNumber ?? spot?.dayNumber ?? null;
@@ -216,6 +240,7 @@ export function SpotModal({
     base,
     initialPoint,
     initialName,
+    initialAddress,
     initialOpeningHours,
     initialIsCustomName,
     initialDayNumber,
@@ -234,6 +259,7 @@ export function SpotModal({
       lat: String(pickedLocation.point.lat),
       lng: String(pickedLocation.point.lng),
       name: current.name.trim().length > 0 ? current.name : pickedLocation.initialName || '',
+      address: '',
       isCustomName: true,
     }));
     setQuery('');
@@ -349,7 +375,9 @@ export function SpotModal({
           )
           .then((found) => {
             if (!cancelled) {
-              setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
+              setResults(
+                found.map((entry) => ({ ...entry, isCustomName: false, hasRealAddress: true })),
+              );
             }
           })
           .catch(() => {
@@ -453,6 +481,10 @@ export function SpotModal({
     const commit = (resolved: LookupResult): void => {
       const isRawCoordName = parseMapLink(resolved.name).kind === 'coordinates';
       const resultIsCustom = resolved.isCustomName === true || isRawCoordName;
+      const nextAddress =
+        !resultIsCustom && resolved.hasRealAddress && resolved.displayName.trim().length > 0
+          ? resolved.displayName.trim()
+          : '';
       setForm((current) => ({
         ...current,
         // Adopt the searched name unless the user only picked raw pasted
@@ -461,6 +493,7 @@ export function SpotModal({
           !isRawCoordName || mode === 'base' || current.name.trim().length === 0
             ? resolved.name
             : current.name,
+        address: nextAddress,
         lat: String(resolved.lat),
         lng: String(resolved.lng),
         openingHours: !isRawCoordName
@@ -518,6 +551,7 @@ export function SpotModal({
       } else if (mode === 'create') {
         const created = await onCreate({
           name: form.name.trim(),
+          address: form.address.trim() || null,
           lat,
           lng,
           category: form.category,
@@ -533,6 +567,7 @@ export function SpotModal({
       } else if (spot) {
         const updated = await onUpdate(spot.id, {
           name: form.name.trim(),
+          address: form.address.trim() || null,
           lat,
           lng,
           category: form.category,

@@ -14,6 +14,11 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 - **Root Cause:** Cross-site redirects treat Render and Vercel as third-party origins for `SameSite=Lax` `httpOnly` cookies.
 - **Prevention:** Point `GOOGLE_CALLBACK_URL` to `https://<vercel-domain>/api/auth/google/callback` (proxied by `apps/web/vercel.json`) and redirect only to `/?oauth=google_success` or `/?oauth_error=<MessageCode>`.
 
+### [2026-12-24] Custom domain OAuth redirect mismatch & host-bound cookies (`oauth`, `render`, `vercel`)
+- **Symptom:** Logging in with Google on `https://xepchuyendi.com/` redirected to `https://travel-route-planner-pink.vercel.app/app` in Guest mode.
+- **Root Cause:** `trp_oauth_state` and `trp_refresh` are host-bound `httpOnly` cookies; Render env vars (`FRONTEND_URL`, `GOOGLE_CALLBACK_URL`) still pointed to `.vercel.app`, causing state verification or `/api/auth/refresh` to miss the cookie.
+- **Prevention:** Sync `FRONTEND_URL`, `GOOGLE_CALLBACK_URL`, `CORS_ORIGIN` on Render and Google Auth Platform to the canonical domain `https://xepchuyendi.com`, and permanently redirect the legacy `travel-route-planner-pink.vercel.app` host in [apps/web/vercel.json](../apps/web/vercel.json).
+
 ### [2026-12-18] `GOONG_API_KEY` is optional; new Goong accounts return `E218` until admin activation (`render`, `apps/api/src/geo`)
 - **Symptom:** Creating a Goong REST API key on `account.goong.io` fails with `E218` (`Bạn chỉ có thể tạo key khi được admin kích hoạt`).
 - **Root Cause:** Since 04/2026 Goong requires manual admin activation (`admin@goong.io` / `0869697502`) before new accounts can generate keys.

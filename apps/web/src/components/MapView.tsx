@@ -36,6 +36,7 @@ import {
   SpotCategory,
   UNSCHEDULED_DAY_KEY,
   bearingDeg,
+  buildGoogleMapsSpotUrl,
   circularMeanBearingDeg,
   haversineKm,
   roundTo,
@@ -107,7 +108,7 @@ function easeGpsGlide(t: number): number {
 }
 
 function googleMapsSpotUrl(spot: Spot): string {
-  return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+  return buildGoogleMapsSpotUrl(spot);
 }
 
 /* --------------------------------------------------------------- poi layer */
@@ -1528,6 +1529,7 @@ export function MapView({
       try {
         const created = await planner.createSpot({
           name: poi.name,
+          address: poi.address ?? null,
           lat: poi.lat,
           lng: poi.lng,
           category: poi.category,
@@ -2452,7 +2454,12 @@ export function MapView({
               </>
             ) : null}
             <a
-              href={`https://www.google.com/maps/search/?api=1&query=${poi.lat},${poi.lng}`}
+              href={buildGoogleMapsSpotUrl({
+                name: poi.name,
+                address: poi.address,
+                lat: poi.lat,
+                lng: poi.lng,
+              })}
               target="_blank"
               rel="noreferrer noopener"
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 transition hover:text-emerald-700"

@@ -91,6 +91,7 @@ export function EditTripModal({
           key: nextStagedSpotKey(),
           id: spot.id,
           name: spot.name,
+          address: spot.address ?? null,
           lat: spot.lat,
           lng: spot.lng,
           category: normalizeCategory(spot.category),
@@ -196,6 +197,7 @@ export function EditTripModal({
         const trimmedName = staged.name.trim();
         added.push({
           name: trimmedName.length > 0 ? trimmedName : t('mapPicker.defaultPickedName'),
+          address: staged.address ?? null,
           lat: staged.lat,
           lng: staged.lng,
           category: staged.category,

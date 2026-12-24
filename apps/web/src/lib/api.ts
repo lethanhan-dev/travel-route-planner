@@ -210,6 +210,7 @@ export interface TripSharePayload {
 
 export interface SpotPayload {
   name?: string;
+  address?: string | null;
   lat?: number;
   lng?: number;
   category?: string;

@@ -178,6 +178,7 @@ function sanitizeSpot(tripId: string, value: unknown, fallbackIndex: number): Sp
     id,
     tripId,
     name: readString(record.name) ?? '',
+    address: readString(record.address),
     lat: readNumber(record.lat) ?? 0,
     lng: readNumber(record.lng) ?? 0,
     category: readString(record.category) ?? SpotCategory.OTHER,
@@ -337,6 +338,7 @@ function seedTemplateTrip(
     id: generateLocalId(),
     tripId,
     name: spot.name,
+    address: spot.address,
     lat: spot.lat,
     lng: spot.lng,
     category: spot.category,
@@ -417,6 +419,7 @@ export function saveSharedTripAsGuest(sharedTrip: SharedTrip): Trip {
       id: newId,
       tripId,
       name: spot.name,
+      address: spot.address ?? null,
       lat: spot.lat,
       lng: spot.lng,
       category: spot.category,
@@ -560,6 +563,7 @@ function buildImportedSpot(tripId: string, value: unknown, fallbackIndex: number
     id: generateLocalId(),
     tripId,
     name,
+    address: readString(record.address),
     lat: readNumber(record.lat) ?? 0,
     lng: readNumber(record.lng) ?? 0,
     category: readString(record.category) ?? SpotCategory.OTHER,
@@ -651,6 +655,7 @@ function buildImportPayload(trip: Trip): unknown {
       spots: trip.spots.map((spot, index) => ({
         clientId: spot.id,
         name: spot.name,
+        address: spot.address ?? null,
         lat: spot.lat,
         lng: spot.lng,
         category: spot.category,
@@ -696,6 +701,7 @@ const CSV_COLUMNS = [
   'notes',
   'openingHours',
   'dayNumber',
+  'address',
 ] as const;
 
 function escapeCsvValue(value: string | number | null | undefined): string {
@@ -721,6 +727,7 @@ function spotsToCsv(spots: readonly Spot[]): string {
       spot.notes ?? '',
       spot.openingHours ?? '',
       spot.dayNumber ?? '',
+      spot.address ?? '',
     ]
       .map(escapeCsvValue)
       .join(','),
@@ -846,6 +853,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
           id: generateLocalId(),
           tripId,
           name: spot.name?.trim() ?? '',
+          address: spot.address?.trim() || null,
           lat: spot.lat ?? 0,
           lng: spot.lng ?? 0,
           category: spot.category ?? SpotCategory.OTHER,
@@ -996,6 +1004,7 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
         id: generateLocalId(),
         tripId,
         name: payload.name?.trim() ?? '',
+        address: payload.address?.trim() || null,
         lat: payload.lat ?? 0,
         lng: payload.lng ?? 0,
         category: payload.category ?? SpotCategory.OTHER,
@@ -1042,6 +1051,9 @@ export function createGuestClient(remoteClient: ApiClient): ApiClient {
       }
       if (payload.name !== undefined) {
         spot.name = payload.name.trim();
+      }
+      if (payload.address !== undefined) {
+        spot.address = payload.address?.trim() || null;
       }
       if (payload.lat !== undefined) {
         spot.lat = payload.lat;

@@ -14,6 +14,7 @@ import {
 } from '../lib/api';
 import { i18n, LOCALE_STORAGE_KEY, translateMessage } from '../i18n';
 import { GUEST_STORAGE_KEY, migrateGuestTrips, type GuestMigrationResult } from '../lib/guestStore';
+import { TOUR_STORAGE_KEY } from '../lib/onboardingTour';
 
 export type AuthStatus = 'loading' | 'guest' | 'anonymous' | 'authenticated';
 
@@ -49,6 +50,13 @@ export interface AuthContextValue {
 /** Every key written by this app shares this prefix, so a sign-out can purge the cache. */
 const STORAGE_PREFIX = 'travel-route-planner';
 
+/** Device-scoped keys kept across sign-out and account registration. */
+const PRESERVED_DEVICE_STORAGE_KEYS = new Set<string>([
+  LOCALE_STORAGE_KEY,
+  GUEST_STORAGE_KEY,
+  TOUR_STORAGE_KEY,
+]);
+
 /** Session-scoped key remembering where to return after the Google redirect. */
 const OAUTH_RETURN_STORAGE_KEY = `${STORAGE_PREFIX}.oauthReturn`;
 
@@ -76,7 +84,7 @@ function persistToken(token: string | null): void {
 }
 
 /** Removes the access token plus any cached trip data left by the previous account. */
-function clearStoredAuth(): void {
+export function clearStoredAuth(): void {
   try {
     window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
     const stale: string[] = [];
@@ -85,8 +93,7 @@ function clearStoredAuth(): void {
       if (
         key &&
         key.startsWith(`${STORAGE_PREFIX}.`) &&
-        key !== LOCALE_STORAGE_KEY &&
-        key !== GUEST_STORAGE_KEY
+        !PRESERVED_DEVICE_STORAGE_KEYS.has(key)
       ) {
         stale.push(key);
       }

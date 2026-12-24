@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react';
 import {
   UNSCHEDULED_DAY_KEY,
+  buildGoogleMapsSpotUrl,
   type Cluster,
   type ClusterScheduleContext,
   type GeoPoint,
@@ -41,7 +42,7 @@ function googleMapsPointUrl(point: GeoPoint): string {
 }
 
 function googleMapsSpotUrl(spot: Spot): string {
-  return `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+  return buildGoogleMapsSpotUrl(spot);
 }
 
 function createBaseMarkerElement(title: string): HTMLDivElement {

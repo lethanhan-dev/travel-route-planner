@@ -170,6 +170,7 @@ export function CreateTripModal({
           const trimmedName = spot.name.trim();
           return {
             name: trimmedName.length > 0 ? trimmedName : t('mapPicker.defaultPickedName'),
+            address: spot.address ?? null,
             lat: spot.lat,
             lng: spot.lng,
             category: spot.category,

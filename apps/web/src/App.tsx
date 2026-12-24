@@ -84,11 +84,11 @@ export function App(): React.JSX.Element {
 
   if (
     (route === 'welcome' && status !== 'authenticated') ||
-    (route === 'root' && status === 'guest' && countDirtyGuestTrips() === 0)
+    (route === 'root' && (status === 'anonymous' || (status === 'guest' && countDirtyGuestTrips() === 0)))
   ) {
     return (
       <Suspense fallback={SUSPENSE_FALLBACK}>
-        <LandingPage />
+        <LandingPage initialAuthOpen={status === 'anonymous'} />
       </Suspense>
     );
   }

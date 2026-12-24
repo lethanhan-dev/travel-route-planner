@@ -24,6 +24,7 @@ import {
   isValidStartTime,
   listTripDaysFromSpots,
   orderClusterSpots,
+  orderRouteNearestNeighbor,
   parseDayClusterKey,
   resolveDayStartTime,
   resolveEffectiveSpotDays,
@@ -81,6 +82,7 @@ export type PlannerViewMode = 'clusters' | 'days' | 'all';
 
 export interface SpotDraft {
   name: string;
+  address?: string | null;
   lat: number;
   lng: number;
   category: SpotCategory;
@@ -1210,6 +1212,9 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         lng: draft.lng,
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
+        ...(draft.address !== undefined
+          ? { address: draft.address?.trim() || null }
+          : {}),
         ...(draft.openingHours !== undefined
           ? { openingHours: draft.openingHours?.trim() || null }
           : {}),
@@ -1268,6 +1273,9 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         lng: draft.lng,
         category: draft.category,
         notes: draft.notes.trim().length > 0 ? draft.notes.trim() : null,
+        ...(draft.address !== undefined
+          ? { address: draft.address?.trim() || null }
+          : {}),
         ...(draft.openingHours !== undefined
           ? { openingHours: draft.openingHours?.trim() || null }
           : {}),
@@ -1476,6 +1484,20 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       }
       const tripId = activeTripId;
       const uniqueIds = dedupeIds(spotIds);
+      const cluster = clustersRef.current.find((candidate) => candidate.key === clusterKey);
+      const clusterSpots = cluster
+        ? cluster.spotIds
+            .map((id) => spotByIdRef.current.get(id))
+            .filter((spot): spot is Spot => spot !== undefined)
+        : [];
+      const autoIds = orderRouteNearestNeighbor(clusterSpots, baseRef.current).spots.map(
+        (spot) => spot.id,
+      );
+      const matchesAutoOrder =
+        clusterSpots.length >= 2 &&
+        uniqueIds.length === autoIds.length &&
+        uniqueIds.every((id, index) => id === autoIds[index]);
+      const effectiveIds = matchesAutoOrder ? [] : uniqueIds;
       const currentMeta =
         rawActiveTrip?.clusterMeta.find((meta) => meta.clusterKey === clusterKey) ?? null;
       if (!orderBaselineRef.current.has(clusterKey)) {
@@ -1485,16 +1507,23 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       const optimistic: ClusterMetaEntry = {
         clusterKey,
         customName: currentMeta?.customName ?? '',
-        customOrder: uniqueIds,
+        customOrder: effectiveIds,
         dayNumber: currentMeta?.dayNumber ?? null,
         startTime: currentMeta?.startTime ?? null,
       };
       setTrips((current) =>
-        current.map((trip) =>
-          trip.id === tripId
-            ? { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, optimistic) }
-            : trip,
-        ),
+        current.map((trip) => {
+          if (trip.id !== tripId) {
+            return trip;
+          }
+          if (effectiveIds.length === 0 && isClusterMetaEmpty(optimistic)) {
+            return {
+              ...trip,
+              clusterMeta: trip.clusterMeta.filter((meta) => meta.clusterKey !== clusterKey),
+            };
+          }
+          return { ...trip, clusterMeta: mergeMeta(trip.clusterMeta, optimistic) };
+        }),
       );
 
       const pending = orderTimersRef.current.get(clusterKey);
@@ -1509,7 +1538,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         orderTimersRef.current.delete(clusterKey);
         void (async () => {
           try {
-            const saved = await client.reorderCluster(tripId, clusterKey, uniqueIds);
+            const saved = await client.reorderCluster(tripId, clusterKey, effectiveIds);
             if (seq !== orderSeqRef.current.get(clusterKey) || activeTripIdRef.current !== tripId) {
               return;
             }

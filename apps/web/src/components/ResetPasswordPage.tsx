@@ -128,14 +128,14 @@ export function ResetPasswordPage(): React.JSX.Element {
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => navigateTo('/app?auth=forgot')}
+                  onClick={() => navigateTo('/?auth=forgot')}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
                 >
                   {t('auth.reset.requestNewLink')}
                 </button>
                 <button
                   type="button"
-                  onClick={() => navigateTo('/app?auth=login')}
+                  onClick={() => navigateTo('/?auth=login')}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-800"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -160,7 +160,7 @@ export function ResetPasswordPage(): React.JSX.Element {
               </div>
               <button
                 type="button"
-                onClick={() => navigateTo('/app?auth=login')}
+                onClick={() => navigateTo('/?auth=login')}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
               >
                 {t('auth.reset.signInNow')}

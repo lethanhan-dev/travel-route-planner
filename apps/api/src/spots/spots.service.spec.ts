@@ -12,6 +12,7 @@ function sampleSpot(overrides?: Record<string, unknown>) {
     id: 'spot-1',
     tripId: 'trip-1',
     name: 'Chợ Đà Lạt',
+    address: null,
     lat: 11.9428,
     lng: 108.4374,
     category: 'shopping',

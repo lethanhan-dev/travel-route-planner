@@ -103,6 +103,7 @@ export class TripsService {
           data: spots.map((spot, index) => ({
             tripId: trip.id,
             name: spot.name.trim(),
+            address: spot.address?.trim() || null,
             lat: spot.lat,
             lng: spot.lng,
             category: spot.category ?? 'other',
@@ -517,6 +518,7 @@ export class TripsService {
               id,
               tripId: trip.id,
               name: spot.name,
+              address: spot.address,
               lat: spot.lat,
               lng: spot.lng,
               category: spot.category,
@@ -609,6 +611,7 @@ export class TripsService {
         data: template.spots.map((spot, index) => ({
           tripId: trip.id,
           name: spot.name,
+          address: spot.address,
           lat: spot.lat,
           lng: spot.lng,
           category: spot.category,
@@ -721,6 +724,7 @@ export class TripsService {
               id,
               tripId: trip.id,
               name: spot.name.trim(),
+              address: spot.address?.trim() || null,
               lat: spot.lat,
               lng: spot.lng,
               category: spot.category ?? 'other',

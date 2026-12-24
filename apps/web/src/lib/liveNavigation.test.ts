@@ -1,5 +1,6 @@
 import {
   SpotCategory,
+  buildGoogleMapsSpotUrl,
   buildGoogleMapsUrl,
   haversineKm,
   type GeoPoint,
@@ -642,8 +643,38 @@ describe('buildLiveGoogleMapsUrl', () => {
   });
 
   it('builds a maps search URL when the origin is null', () => {
-    expect(buildLiveGoogleMapsUrl(null, target)).toBe(
-      'https://www.google.com/maps/search/?api=1&query=10.772,106.698',
+    const addressedTarget = makeSpot('named', {
+      name: 'Ben Thanh Market',
+      address: 'District 1, Ho Chi Minh City',
+      lat: 10.772,
+      lng: 106.698,
+    });
+    expect(buildLiveGoogleMapsUrl(null, addressedTarget)).toBe(
+      buildGoogleMapsSpotUrl(addressedTarget),
+    );
+    expect(buildLiveGoogleMapsUrl(null, addressedTarget)).toBe(
+      'https://www.google.com/maps/search/?api=1&query=Ben+Thanh+Market%2C+District+1%2C+Ho+Chi+Minh+City',
+    );
+
+    const noAddressTarget = makeSpot('no-addr', {
+      name: 'Hồ Xuân Hương',
+      lat: 11.9428,
+      lng: 108.4465,
+    });
+    expect(buildLiveGoogleMapsUrl(null, noAddressTarget)).toBe(
+      'https://www.google.com/maps/search/?api=1&query=11.9428%2C108.4465',
+    );
+
+    const customTarget = makeSpot('custom', {
+      name: 'My pin',
+      address: 'District 1, Ho Chi Minh City',
+      lat: 10.772,
+      lng: 106.698,
+      isCustomName: true,
+    });
+    expect(buildLiveGoogleMapsUrl(null, customTarget)).toBe(buildGoogleMapsSpotUrl(customTarget));
+    expect(buildLiveGoogleMapsUrl(null, customTarget)).toBe(
+      'https://www.google.com/maps/search/?api=1&query=10.772%2C106.698',
     );
   });
 });

@@ -13,6 +13,10 @@ export interface AuthModalProps {
   reason?: 'default' | 'limit';
   dirtyTripCount: number;
   onClose: () => void;
+  /** Optional handler for "Continue as Guest" when distinct from simply closing the popup. */
+  onContinueAsGuest?: () => void;
+  /** Optional handler invoked after successful sign-in or registration. */
+  onSuccess?: () => void;
 }
 
 export function AuthModal({
@@ -22,6 +26,8 @@ export function AuthModal({
   reason = 'default',
   dirtyTripCount,
   onClose,
+  onContinueAsGuest,
+  onSuccess,
 }: AuthModalProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const { oauthModalError, clearOAuthModalError } = useAuth();
@@ -76,7 +82,7 @@ export function AuthModal({
           onModeChange={setMode}
           initialForgot={forgot}
           submitRegisterLabel={dirtyTripCount > 0 ? t('guest.submitRegisterAndSave') : undefined}
-          onSuccess={handleClose}
+          onSuccess={onSuccess ?? handleClose}
           oauthOrigin="auth-modal"
           externalError={oauthModalError}
           onClearExternalError={clearOAuthModalError}
@@ -85,7 +91,7 @@ export function AuthModal({
         <div className="border-t border-slate-100 pt-3">
           <button
             type="button"
-            onClick={handleClose}
+            onClick={onContinueAsGuest ?? handleClose}
             className="w-full text-center text-xs font-semibold text-slate-500 transition hover:text-slate-700"
           >
             {t('guest.continueAsGuest')}

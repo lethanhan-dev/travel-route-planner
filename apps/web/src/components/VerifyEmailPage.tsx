@@ -158,7 +158,7 @@ export function VerifyEmailPage(): React.JSX.Element {
               </div>
               <button
                 type="button"
-                onClick={() => navigateTo(status === 'authenticated' ? '/app' : '/app?auth=login')}
+                onClick={() => navigateTo(status === 'authenticated' ? '/app' : '/?auth=login')}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-700"
               >
                 {status === 'authenticated'

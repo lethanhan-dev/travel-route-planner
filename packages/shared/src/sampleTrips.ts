@@ -38,6 +38,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Bến Thành',
         nameEn: 'Ben Thanh Market',
+        address: 'Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
         lat: 10.7725,
         lng: 106.698,
         category: SpotCategory.SHOPPING,
@@ -48,6 +49,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Dinh Độc Lập',
         nameEn: 'Independence Palace',
+        address: 'Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
         lat: 10.777,
         lng: 106.6953,
         category: SpotCategory.LANDMARK,
@@ -58,6 +60,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Phố đi bộ Nguyễn Huệ',
         nameEn: 'Nguyen Hue Walking Street',
+        address: 'Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh',
         lat: 10.774,
         lng: 106.7036,
         category: SpotCategory.LANDMARK,
@@ -68,6 +71,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bảo tàng Chứng tích Chiến tranh',
         nameEn: 'War Remnants Museum',
+        address: 'Phường Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh',
         lat: 10.7795,
         lng: 106.6921,
         category: SpotCategory.LANDMARK,
@@ -78,6 +82,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chùa Bà Thiên Hậu',
         nameEn: 'Thien Hau Pagoda',
+        address: '710 Nguyễn Trãi, Quận 5, TP. Hồ Chí Minh',
         lat: 10.7532,
         lng: 106.6615,
         category: SpotCategory.LANDMARK,
@@ -88,6 +93,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Bình Tây',
         nameEn: 'Binh Tay Market',
+        address: '57A Tháp Mười, Quận 6, TP. Hồ Chí Minh',
         lat: 10.7495,
         lng: 106.6512,
         category: SpotCategory.SHOPPING,
@@ -98,6 +104,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Phố cafe Thảo Điền',
         nameEn: 'Thao Dien Cafe Street',
+        address: 'Phường Thảo Điền, TP. Thủ Đức, TP. Hồ Chí Minh',
         lat: 10.804,
         lng: 106.7336,
         category: SpotCategory.CAFE,
@@ -108,6 +115,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bờ sông Thảo Điền',
         nameEn: 'Thao Dien Riverside',
+        address: 'Phường Thảo Điền, TP. Thủ Đức, TP. Hồ Chí Minh',
         lat: 10.809,
         lng: 106.7385,
         category: SpotCategory.FOOD,
@@ -144,6 +152,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Đà Lạt',
         nameEn: 'Da Lat Market',
+        address: 'Phường 1, Đà Lạt, Lâm Đồng',
         lat: 11.9435,
         lng: 108.4372,
         category: SpotCategory.SHOPPING,
@@ -154,8 +163,9 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Hồ Xuân Hương',
         nameEn: 'Xuan Huong Lake',
-        lat: 11.939,
-        lng: 108.4448,
+        address: 'Phường 1, Đà Lạt, Lâm Đồng',
+        lat: 11.9428,
+        lng: 108.4465,
         category: SpotCategory.NATURE,
         notes: 'Đi bộ quanh hồ, ngắm hoàng hôn.',
         notesEn: 'Walk around the lake and watch the sunset.',
@@ -164,6 +174,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Nhà thờ Con Gà',
         nameEn: 'Rooster Church',
+        address: '15 Trần Phú, Phường 3, Đà Lạt, Lâm Đồng',
         lat: 11.9362,
         lng: 108.4377,
         category: SpotCategory.LANDMARK,
@@ -174,6 +185,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chùa Linh Phước',
         nameEn: 'Linh Phuoc Pagoda',
+        address: '120 Tự Phước, Trại Mát, Phường 11, Đà Lạt, Lâm Đồng',
         lat: 11.9443,
         lng: 108.4994,
         category: SpotCategory.LANDMARK,
@@ -184,6 +196,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Ga Trại Mát',
         nameEn: 'Trai Mat Station',
+        address: 'Trại Mát, Phường 11, Đà Lạt, Lâm Đồng',
         lat: 11.9461,
         lng: 108.502,
         category: SpotCategory.LANDMARK,
@@ -194,6 +207,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Thiền viện Trúc Lâm',
         nameEn: 'Truc Lam Zen Monastery',
+        address: 'Phường 3, Đà Lạt, Lâm Đồng',
         lat: 11.9042,
         lng: 108.4348,
         category: SpotCategory.LANDMARK,
@@ -204,6 +218,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Hồ Tuyền Lâm',
         nameEn: 'Tuyen Lam Lake',
+        address: 'Phường 4, Đà Lạt, Lâm Đồng',
         lat: 11.8996,
         lng: 108.4373,
         category: SpotCategory.NATURE,
@@ -214,6 +229,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Thác Datanla',
         nameEn: 'Datanla Waterfall',
+        address: 'QL20 Đèo Prenn, Phường 3, Đà Lạt, Lâm Đồng',
         lat: 11.9012,
         lng: 108.4488,
         category: SpotCategory.NATURE,
@@ -250,6 +266,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Hồ Hoàn Kiếm',
         nameEn: 'Hoan Kiem Lake',
+        address: 'Quận Hoàn Kiếm, Hà Nội',
         lat: 21.0306,
         lng: 105.8534,
         category: SpotCategory.LANDMARK,
@@ -260,6 +277,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Nhà thờ Lớn Hà Nội',
         nameEn: 'St. Joseph Cathedral',
+        address: '40 Nhà Chung, Quận Hoàn Kiếm, Hà Nội',
         lat: 21.0287,
         lng: 105.849,
         category: SpotCategory.LANDMARK,
@@ -270,6 +288,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Đồng Xuân',
         nameEn: 'Dong Xuan Market',
+        address: 'Phường Đồng Xuân, Quận Hoàn Kiếm, Hà Nội',
         lat: 21.0381,
         lng: 105.8496,
         category: SpotCategory.SHOPPING,
@@ -280,6 +299,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Lăng Chủ tịch Hồ Chí Minh',
         nameEn: 'Ho Chi Minh Mausoleum',
+        address: '2 Hùng Vương, Quận Ba Đình, Hà Nội',
         lat: 21.0369,
         lng: 105.8347,
         category: SpotCategory.LANDMARK,
@@ -290,6 +310,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chùa Một Cột',
         nameEn: 'One Pillar Pagoda',
+        address: 'Phường Đội Cấn, Quận Ba Đình, Hà Nội',
         lat: 21.0358,
         lng: 105.8336,
         category: SpotCategory.LANDMARK,
@@ -300,6 +321,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Văn Miếu – Quốc Tử Giám',
         nameEn: 'Temple of Literature',
+        address: '58 Quốc Tử Giám, Quận Đống Đa, Hà Nội',
         lat: 21.0276,
         lng: 105.8355,
         category: SpotCategory.LANDMARK,
@@ -310,6 +332,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Phủ Tây Hồ',
         nameEn: 'Tay Ho Temple',
+        address: '52 Đặng Thai Mai, Quận Tây Hồ, Hà Nội',
         lat: 21.0557,
         lng: 105.8196,
         category: SpotCategory.LANDMARK,
@@ -320,6 +343,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Phố cafe Quảng An',
         nameEn: 'Quang An Cafe Street',
+        address: 'Phường Quảng An, Quận Tây Hồ, Hà Nội',
         lat: 21.0645,
         lng: 105.8225,
         category: SpotCategory.CAFE,
@@ -330,6 +354,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Thung lũng hoa Hồ Tây',
         nameEn: 'West Lake Flower Valley',
+        address: 'Phường Nhật Tân, Quận Tây Hồ, Hà Nội',
         lat: 21.0748,
         lng: 105.8206,
         category: SpotCategory.NATURE,
@@ -366,6 +391,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Cầu Rồng Đà Nẵng',
         nameEn: 'Dragon Bridge Da Nang',
+        address: 'Quận Hải Châu, Đà Nẵng',
         lat: 16.0611,
         lng: 108.2275,
         category: SpotCategory.LANDMARK,
@@ -376,6 +402,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bãi biển Mỹ Khê',
         nameEn: 'My Khe Beach',
+        address: 'Đường Võ Nguyên Giáp, Quận Sơn Trà, Đà Nẵng',
         lat: 16.0595,
         lng: 108.2465,
         category: SpotCategory.NATURE,
@@ -386,6 +413,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Hàn',
         nameEn: 'Han Market',
+        address: '119 Trần Phú, Quận Hải Châu, Đà Nẵng',
         lat: 16.068,
         lng: 108.2242,
         category: SpotCategory.SHOPPING,
@@ -396,6 +424,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chùa Linh Ứng Bãi Bụt',
         nameEn: 'Linh Ung Pagoda (Bai But)',
+        address: 'Bán đảo Sơn Trà, Quận Sơn Trà, Đà Nẵng',
         lat: 16.1003,
         lng: 108.2775,
         category: SpotCategory.LANDMARK,
@@ -406,6 +435,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Đỉnh Bàn Cờ',
         nameEn: 'Ban Co Peak',
+        address: 'Bán đảo Sơn Trà, Quận Sơn Trà, Đà Nẵng',
         lat: 16.1189,
         lng: 108.272,
         category: SpotCategory.NATURE,
@@ -416,6 +446,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bãi Đá Obama',
         nameEn: 'Obama Rock',
+        address: 'Bán đảo Sơn Trà, Quận Sơn Trà, Đà Nẵng',
         lat: 16.0989,
         lng: 108.3013,
         category: SpotCategory.NATURE,
@@ -426,6 +457,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chùa Cầu Hội An',
         nameEn: 'Hoi An Covered Bridge',
+        address: 'Phường Minh An, Hội An, Quảng Nam',
         lat: 15.8771,
         lng: 108.3261,
         category: SpotCategory.LANDMARK,
@@ -436,6 +468,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ đêm Hội An',
         nameEn: 'Hoi An Night Market',
+        address: 'Đường Nguyễn Hoàng, Hội An, Quảng Nam',
         lat: 15.8758,
         lng: 108.3259,
         category: SpotCategory.SHOPPING,
@@ -446,6 +479,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Phố cổ Nguyễn Thái Học',
         nameEn: 'Nguyen Thai Hoc Old Street',
+        address: 'Phường Minh An, Hội An, Quảng Nam',
         lat: 15.8765,
         lng: 108.329,
         category: SpotCategory.FOOD,
@@ -481,6 +515,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bãi Sau Thùy Vân',
         nameEn: 'Thuy Van Back Beach',
+        address: 'Đường Thùy Vân, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3375,
         lng: 107.089,
         category: SpotCategory.NATURE,
@@ -491,6 +526,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Tượng Chúa Kitô Vua',
         nameEn: 'Christ the King Statue',
+        address: 'Núi Nhỏ, Phường 2, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3264,
         lng: 107.0842,
         category: SpotCategory.LANDMARK,
@@ -501,6 +537,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Mũi Nghinh Phong',
         nameEn: 'Nghinh Phong Cape',
+        address: '1 Hạ Long, Phường 2, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3205,
         lng: 107.0837,
         category: SpotCategory.NATURE,
@@ -511,6 +548,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Hải đăng Vũng Tàu',
         nameEn: 'Vung Tau Lighthouse',
+        address: 'Núi Nhỏ, Phường 2, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3341,
         lng: 107.0777,
         category: SpotCategory.LANDMARK,
@@ -521,6 +559,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bạch Dinh',
         nameEn: 'White Palace (Bach Dinh)',
+        address: '4 Trần Phú, Phường 1, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3507,
         lng: 107.0686,
         category: SpotCategory.LANDMARK,
@@ -531,6 +570,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Khu du lịch Hồ Mây',
         nameEn: 'Ho May Tourist Area',
+        address: '1A Trần Phú, Phường 1, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3589,
         lng: 107.0688,
         category: SpotCategory.LANDMARK,
@@ -541,6 +581,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Bãi Dâu – Quán cafe ven biển',
         nameEn: 'Bau Beach - Seaside Cafe',
+        address: 'Đường Trần Phú, Phường 5, TP. Vũng Tàu, Bà Rịa – Vũng Tàu',
         lat: 10.3681,
         lng: 107.063,
         category: SpotCategory.CAFE,
@@ -577,6 +618,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Tháp Trầm Hương',
         nameEn: 'Tram Huong Tower',
+        address: 'Quảng trường 2/4, Trần Phú, Nha Trang, Khánh Hoà',
         lat: 12.2406,
         lng: 109.1969,
         category: SpotCategory.LANDMARK,
@@ -587,6 +629,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Nhà thờ Đá Nha Trang',
         nameEn: 'Nha Trang Stone Church',
+        address: '1 Thái Nguyên, Nha Trang, Khánh Hoà',
         lat: 12.2468,
         lng: 109.1886,
         category: SpotCategory.LANDMARK,
@@ -597,6 +640,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Xóm Mới',
         nameEn: 'Xom Moi Market',
+        address: '49 Ngô Gia Tự, Nha Trang, Khánh Hoà',
         lat: 12.2428,
         lng: 109.1904,
         category: SpotCategory.FOOD,
@@ -607,6 +651,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Tháp Bà Ponagar',
         nameEn: 'Po Nagar Cham Towers',
+        address: '61 Hai Tháng Tư, Nha Trang, Khánh Hoà',
         lat: 12.2654,
         lng: 109.1955,
         category: SpotCategory.LANDMARK,
@@ -617,6 +662,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Hòn Chồng',
         nameEn: 'Hon Chong',
+        address: 'Phường Vĩnh Phước, Nha Trang, Khánh Hoà',
         lat: 12.2721,
         lng: 109.2059,
         category: SpotCategory.NATURE,
@@ -627,6 +673,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Suối khoáng nóng Tháp Bà',
         nameEn: 'Thap Ba Hot Springs',
+        address: '438 Ngô Đến, Nha Trang, Khánh Hoà',
         lat: 12.2702,
         lng: 109.1778,
         category: SpotCategory.OTHER,
@@ -637,6 +684,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Viện Hải dương học',
         nameEn: 'Oceanography Institute',
+        address: '1 Cầu Đá, Nha Trang, Khánh Hoà',
         lat: 12.2073,
         lng: 109.2145,
         category: SpotCategory.LANDMARK,
@@ -647,6 +695,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Biệt thự Cầu Đá',
         nameEn: 'Cau Da Villa',
+        address: 'Cầu Đá, Phường Vĩnh Nguyên, Nha Trang, Khánh Hoà',
         lat: 12.2103,
         lng: 109.2154,
         category: SpotCategory.LANDMARK,
@@ -683,6 +732,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ đêm Phú Quốc',
         nameEn: 'Phu Quoc Night Market',
+        address: 'Phường Dương Đông, Phú Quốc, Kiên Giang',
         lat: 10.2163,
         lng: 103.9606,
         category: SpotCategory.FOOD,
@@ -693,6 +743,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Dinh Cậu',
         nameEn: 'Dinh Cau',
+        address: 'Phường Dương Đông, Phú Quốc, Kiên Giang',
         lat: 10.2172,
         lng: 103.9564,
         category: SpotCategory.LANDMARK,
@@ -703,6 +754,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chuồn Chuồn Bistro',
         nameEn: 'Chuon Chuon Bistro',
+        address: 'Đồi Sao Mai, Dương Đông, Phú Quốc, Kiên Giang',
         lat: 10.2089,
         lng: 103.9658,
         category: SpotCategory.CAFE,
@@ -713,6 +765,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Grand World Phú Quốc',
         nameEn: 'Grand World Phu Quoc',
+        address: 'Bãi Dài, Gành Dầu, Phú Quốc, Kiên Giang',
         lat: 10.3249,
         lng: 103.8581,
         category: SpotCategory.LANDMARK,
@@ -723,6 +776,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'VinWonders Phú Quốc',
         nameEn: 'VinWonders Phu Quoc',
+        address: 'Bãi Dài, Gành Dầu, Phú Quốc, Kiên Giang',
         lat: 10.3384,
         lng: 103.8547,
         category: SpotCategory.LANDMARK,
@@ -733,6 +787,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Vinpearl Safari',
         nameEn: 'Vinpearl Safari Phu Quoc',
+        address: 'Bãi Dài, Gành Dầu, Phú Quốc, Kiên Giang',
         lat: 10.3394,
         lng: 103.895,
         category: SpotCategory.NATURE,
@@ -743,6 +798,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Thị trấn Hoàng Hôn – Cầu Hôn',
         nameEn: 'Sunset Town - Kiss Bridge',
+        address: 'An Thới, Phú Quốc, Kiên Giang',
         lat: 10.0283,
         lng: 104.0042,
         category: SpotCategory.LANDMARK,
@@ -753,6 +809,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Ga Cáp treo Hòn Thơm',
         nameEn: 'Hon Thom Cable Car Station',
+        address: 'An Thới, Phú Quốc, Kiên Giang',
         lat: 10.027,
         lng: 104.0072,
         category: SpotCategory.LANDMARK,
@@ -789,6 +846,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Đại Nội Huế',
         nameEn: 'Hue Imperial City',
+        address: 'Phường Thuận Hòa, TP. Huế, Thừa Thiên Huế',
         lat: 16.4698,
         lng: 107.5781,
         category: SpotCategory.LANDMARK,
@@ -799,6 +857,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Chợ Đông Ba',
         nameEn: 'Dong Ba Market',
+        address: '2 Trần Hưng Đạo, TP. Huế, Thừa Thiên Huế',
         lat: 16.4725,
         lng: 107.5887,
         category: SpotCategory.SHOPPING,
@@ -809,6 +868,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Cầu Trường Tiền',
         nameEn: 'Truong Tien Bridge',
+        address: 'Phường Phú Hội, TP. Huế, Thừa Thiên Huế',
         lat: 16.4689,
         lng: 107.5886,
         category: SpotCategory.LANDMARK,
@@ -819,6 +879,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Lăng Tự Đức',
         nameEn: 'Tu Duc Tomb',
+        address: 'Phường Thủy Xuân, TP. Huế, Thừa Thiên Huế',
         lat: 16.4322,
         lng: 107.5658,
         category: SpotCategory.LANDMARK,
@@ -829,6 +890,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Làng hương Thủy Xuân',
         nameEn: 'Thuy Xuan Incense Village',
+        address: 'Đường Huyền Trân Công Chúa, TP. Huế, Thừa Thiên Huế',
         lat: 16.434,
         lng: 107.5627,
         category: SpotCategory.LANDMARK,
@@ -839,6 +901,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Đồi Vọng Cảnh',
         nameEn: 'Vong Canh Hill',
+        address: '102 Huyền Trân Công Chúa, TP. Huế, Thừa Thiên Huế',
         lat: 16.4284,
         lng: 107.5639,
         category: SpotCategory.NATURE,
@@ -849,6 +912,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Lăng Khải Định',
         nameEn: 'Khai Dinh Tomb',
+        address: 'Xã Thủy Bằng, TP. Huế, Thừa Thiên Huế',
         lat: 16.399,
         lng: 107.5904,
         category: SpotCategory.LANDMARK,
@@ -859,6 +923,7 @@ export const SAMPLE_TRIP_TEMPLATES: readonly SampleTripTemplate[] = [
       {
         name: 'Lăng Minh Mạng',
         nameEn: 'Minh Mang Tomb',
+        address: 'Xã Hương Thọ, TP. Huế, Thừa Thiên Huế',
         lat: 16.3878,
         lng: 107.5678,
         category: SpotCategory.LANDMARK,

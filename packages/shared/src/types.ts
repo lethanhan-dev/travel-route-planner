@@ -42,6 +42,8 @@ export interface Spot {
   id: string;
   tripId: string;
   name: string;
+  /** Optional full street/district/city address used to disambiguate Google Maps links. */
+  address?: string | null;
   lat: number;
   lng: number;
   category: SpotCategory | string;
@@ -62,6 +64,7 @@ export interface Spot {
 
 export interface SpotInput {
   name: string;
+  address?: string | null;
   lat: number;
   lng: number;
   category?: SpotCategory | string;
@@ -346,6 +349,7 @@ export type SampleTripTemplateId =
 export interface SampleTripSpot {
   name: string;
   nameEn: string;
+  address: string;
   lat: number;
   lng: number;
   category: SpotCategory;

@@ -84,6 +84,7 @@ model Spot {
   id              String   @id @default(uuid()) @db.Uuid
   tripId          String   @db.Uuid
   name            String
+  address         String?
   lat             Float
   lng             Float
   category        String   @default("other")

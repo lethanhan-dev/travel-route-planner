@@ -1,6 +1,7 @@
 import {
   HAVERSINE_AVG_SPEED_KMH,
   HAVERSINE_ROAD_FACTOR,
+  buildGoogleMapsSpotUrl,
   buildGoogleMapsUrl,
   haversineKm,
   type GeoPoint,
@@ -479,5 +480,5 @@ export function buildLiveGoogleMapsUrl(origin: GeoPoint | null, target: Spot): s
   if (origin !== null) {
     return buildGoogleMapsUrl([target], origin).url;
   }
-  return `https://www.google.com/maps/search/?api=1&query=${target.lat},${target.lng}`;
+  return buildGoogleMapsSpotUrl(target);
 }

@@ -41,8 +41,6 @@ import {
   SIDEBAR_RESIZE_STEP_PX,
   clampSidebarTopHeightWithContent,
   computeEffectiveMaxTopHeight,
-  readStoredSidebarTopHeight,
-  writeStoredSidebarTopHeight,
 } from '../lib/sidebarResize';
 import { AccountModal } from './AccountModal';
 import { AllSpotsList } from './AllSpotsList';
@@ -98,7 +96,7 @@ export function TripSidebar({
   const resizerRef = useRef<HTMLDivElement>(null);
   const baseTouchedRef = useRef(false);
   const lastTripIdRef = useRef<string | null>(null);
-  const [topHeight, setTopHeight] = useState<number | null>(() => readStoredSidebarTopHeight());
+  const [topHeight, setTopHeight] = useState<number | null>(null);
   const [topContentHeight, setTopContentHeight] = useState<number | null>(null);
   const [availableHeight, setAvailableHeight] = useState<number>(0);
   const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
@@ -113,6 +111,13 @@ export function TripSidebar({
     startHeight: number;
     latestHeight: number;
   } | null>(null);
+
+  const hasActiveTrip = Boolean(activeTrip);
+
+  useEffect(() => {
+    pendingScrollDeltaRef.current = 0;
+    setTopHeight(null);
+  }, [user?.id, isGuest, hasActiveTrip]);
 
   useEffect(() => {
     if (planner.hasBase && !baseTouchedRef.current) {
@@ -284,7 +289,6 @@ export function TripSidebar({
   const handleResizeReset = (): void => {
     pendingScrollDeltaRef.current = 0;
     setTopHeight(null);
-    writeStoredSidebarTopHeight(null);
   };
 
   const handleResizePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -338,7 +342,6 @@ export function TripSidebar({
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
-    writeStoredSidebarTopHeight(drag.latestHeight);
     dragResizeRef.current = null;
     setIsDraggingResize(false);
     try {
@@ -378,7 +381,6 @@ export function TripSidebar({
     if (next !== prev) {
       pendingScrollDeltaRef.current += prev - next;
       setTopHeight(next);
-      writeStoredSidebarTopHeight(next);
     }
   };
 
@@ -735,6 +737,8 @@ export function TripSidebar({
           </div>
         ) : null}
 
+        {activeTrip ? (
+          <>
         <div data-tour="starting-point" className="rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
           <button
             type="button"
@@ -857,10 +861,12 @@ export function TripSidebar({
             </div>
           ) : null}
         </div>
+          </>
+        ) : null}
         </div>
       </div>
 
-      {!clustersExpanded ? (
+      {!clustersExpanded && activeTrip ? (
         <div
           ref={resizerRef}
           role="separator"

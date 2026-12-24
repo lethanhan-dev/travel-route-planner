@@ -20,6 +20,11 @@ export class CreateSpotDto {
   @MaxLength(160)
   name!: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string | null;
+
   @IsLatitude()
   @Type(() => Number)
   lat!: number;
@@ -77,6 +82,11 @@ export class UpdateSpotDto {
   @MinLength(1)
   @MaxLength(160)
   name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string | null;
 
   @IsOptional()
   @IsLatitude()

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   MAX_TRIP_DAYS,
+  buildGoogleMapsSpotUrl,
   filterSpotsByDay,
   type Cluster,
   type Spot,
@@ -309,7 +310,7 @@ export function AllSpotsList({
           {filteredSpots.map((spot) => {
             const geoInfo = planner.geoClusterOfSpot(spot.id);
             const spotDay = planner.effectiveSpotDays.get(spot.id) ?? null;
-            const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${spot.lat},${spot.lng}`;
+            const mapsUrl = buildGoogleMapsSpotUrl(spot);
             const isSelected = selectMode && selectedSpotIds.has(spot.id);
             return (
               <div

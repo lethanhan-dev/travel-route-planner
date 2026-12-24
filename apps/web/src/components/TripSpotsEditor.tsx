@@ -25,13 +25,14 @@ export interface StagedTripSpot {
   /** Set for spots that already exist on the server (edit mode). */
   id?: string;
   name: string;
+  address?: string | null;
   lat: number;
   lng: number;
   category: SpotCategory;
   isCustomName?: boolean;
 }
 
-type LookupResult = GeoSearchResult & { isCustomName?: boolean };
+type LookupResult = GeoSearchResult & { isCustomName?: boolean; hasRealAddress?: boolean };
 
 const SEARCH_DEBOUNCE_MS = 450;
 const MIN_SEARCH_LENGTH = 3;
@@ -156,7 +157,9 @@ export function useGeoLookup(
         })
         .then((found) => {
           if (!cancelled) {
-            setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
+            setResults(
+              found.map((entry) => ({ ...entry, isCustomName: false, hasRealAddress: true })),
+            );
           }
         })
         .catch(() => {
@@ -272,9 +275,16 @@ export function TripSpotsEditor({
     [client, basePoint],
   );
 
-  const toStaged = (spot: { name: string; lat: number; lng: number; isCustomName?: boolean }): StagedTripSpot => ({
+  const toStaged = (spot: {
+    name: string;
+    address?: string | null;
+    lat: number;
+    lng: number;
+    isCustomName?: boolean;
+  }): StagedTripSpot => ({
     key: nextStagedSpotKey(),
     name: spot.name,
+    address: spot.address ?? null,
     lat: spot.lat,
     lng: spot.lng,
     category: SpotCategory.LANDMARK,
@@ -295,9 +305,14 @@ export function TripSpotsEditor({
       if (!resolved) {
         return;
       }
+      const address =
+        resolved.hasRealAddress && resolved.displayName.trim().length > 0
+          ? resolved.displayName.trim()
+          : null;
       addStaged([
         toStaged({
           name: resolved.name,
+          address,
           lat: resolved.lat,
           lng: resolved.lng,
           isCustomName: resolved.isCustomName === true,
@@ -388,9 +403,6 @@ export function TripSpotsEditor({
     onChange(spots.filter((spot) => spot.key !== key));
   };
 
-  const addDisabled =
-    addingSingle || query.trim().length === 0 || spots.length >= MAX_SPOTS;
-
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -416,39 +428,24 @@ export function TripSpotsEditor({
 
       {mode === 'single' ? (
         <div className="relative">
-          <div className="flex items-center gap-1.5">
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={query}
-                onChange={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void addSingleFromInput();
-                  }
-                }}
-                placeholder={t('createTrip.spotSearchPlaceholder')}
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 py-1.5 pl-8 pr-7 text-xs font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-              {lookup.busy ? (
-                <Spinner className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-600" />
-              ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={() => void addSingleFromInput()}
-              disabled={addDisabled}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                addDisabled
-                  ? 'cursor-not-allowed bg-slate-100 text-slate-400'
-                  : 'bg-brand-600 text-white hover:bg-brand-700'
-              }`}
-            >
-              {addingSingle ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-              {t('createTrip.addSingleSpot')}
-            </button>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void addSingleFromInput();
+                }
+              }}
+              placeholder={t('createTrip.spotSearchPlaceholder')}
+              className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 py-1.5 pl-8 pr-7 text-xs font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+            />
+            {lookup.busy || addingSingle ? (
+              <Spinner className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-600" />
+            ) : null}
           </div>
 
           <SearchDropdown

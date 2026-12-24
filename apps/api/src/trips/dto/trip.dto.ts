@@ -64,6 +64,11 @@ export class SpotInputDto {
   @MaxLength(160)
   name!: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string | null;
+
   @IsLatitude()
   @Type(() => Number)
   lat!: number;

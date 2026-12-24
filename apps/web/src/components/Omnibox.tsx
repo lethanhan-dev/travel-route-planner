@@ -12,13 +12,14 @@ const MIN_QUERY_LENGTH = 3;
 
 export interface OmniboxPick {
   name: string;
+  address?: string | null;
   lat: number;
   lng: number;
   openingHours?: string | null;
   isCustomName: boolean;
 }
 
-type OmniboxGeoResult = GeoSearchResult & { isCustomName?: boolean };
+type OmniboxGeoResult = GeoSearchResult & { isCustomName?: boolean; hasRealAddress?: boolean };
 
 export interface OmniboxProps {
   client: ApiClient;
@@ -213,7 +214,9 @@ export function Omnibox({
         })
         .then((found) => {
           if (!cancelled) {
-            setResults(found.map((entry) => ({ ...entry, isCustomName: false })));
+            setResults(
+              found.map((entry) => ({ ...entry, isCustomName: false, hasRealAddress: true })),
+            );
           }
         })
         .catch(() => {
@@ -240,8 +243,13 @@ export function Omnibox({
     sessionTokenRef.current = createPlacesSessionToken();
 
     const finishPick = (resolved: OmniboxGeoResult): void => {
+      const address =
+        resolved.hasRealAddress && resolved.displayName.trim().length > 0
+          ? resolved.displayName.trim()
+          : null;
       onPick({
         name: resolved.name,
+        address,
         lat: resolved.lat,
         lng: resolved.lng,
         openingHours: resolved.openingHours ?? null,

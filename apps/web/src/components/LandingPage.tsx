@@ -25,7 +25,8 @@ import {
 } from 'lucide-react';
 import { useAuth, type AuthStatus } from '../contexts/AuthContext';
 import { countDirtyGuestTrips } from '../lib/guestStore';
-import { navigateTo } from '../lib/routes';
+import { navigateTo, readOneShotQueryParam } from '../lib/routes';
+import { AuthModal } from './AuthModal';
 import { LanguageSwitcher } from './common';
 import { LandingCityPreview } from './LandingCityPreview';
 
@@ -79,12 +80,88 @@ const BEFORE_PINS: readonly (readonly [number, number])[] = [
   [160, 40],
 ];
 
-export function LandingPage(): React.JSX.Element {
+export interface LandingPageProps {
+  initialAuthOpen?: boolean;
+  initialAuthMode?: 'login' | 'register';
+  initialAuthForgot?: boolean;
+}
+
+export function LandingPage({
+  initialAuthOpen = false,
+  initialAuthMode = 'login',
+  initialAuthForgot = false,
+}: LandingPageProps = {}): React.JSX.Element {
   const { t } = useTranslation();
-  const { status } = useAuth();
+  const { status, enterGuestMode, oauthModalError } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [showMobileBar, setShowMobileBar] = useState(false);
+  const [authModal, setAuthModal] = useState<{
+    open: boolean;
+    mode: 'login' | 'register';
+    initialForgot: boolean;
+  }>({
+    open: initialAuthOpen,
+    mode: initialAuthMode,
+    initialForgot: initialAuthForgot,
+  });
+
+  useEffect(() => {
+    if (initialAuthOpen) {
+      setAuthModal({
+        open: true,
+        mode: initialAuthMode,
+        initialForgot: initialAuthForgot,
+      });
+    }
+  }, [initialAuthOpen, initialAuthMode, initialAuthForgot]);
+
+  useEffect(() => {
+    const requested = readOneShotQueryParam('auth');
+    if (requested === 'login' || requested === 'register') {
+      setAuthModal({ open: true, mode: requested, initialForgot: false });
+    } else if (requested === 'forgot') {
+      setAuthModal({ open: true, mode: 'login', initialForgot: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (oauthModalError && status !== 'authenticated') {
+      setAuthModal({ open: true, mode: 'login', initialForgot: false });
+    }
+  }, [oauthModalError, status]);
+
+  const openLoginModal = (): void => {
+    setMenuOpen(false);
+    setAuthModal({ open: true, mode: 'login', initialForgot: false });
+  };
+
+  const openApp = (): void => {
+    setMenuOpen(false);
+    if (status === 'anonymous') {
+      enterGuestMode();
+    }
+    navigateTo('/app');
+  };
+
+  const handleCloseAuthModal = (): void => {
+    setAuthModal((current) => ({ ...current, open: false, initialForgot: false }));
+    if (status === 'anonymous') {
+      enterGuestMode();
+      navigateTo('/welcome', true);
+    }
+  };
+
+  const handleContinueAsGuest = (): void => {
+    setAuthModal((current) => ({ ...current, open: false, initialForgot: false }));
+    enterGuestMode();
+    navigateTo('/app');
+  };
+
+  const handleAuthSuccess = (): void => {
+    setAuthModal((current) => ({ ...current, open: false, initialForgot: false }));
+    navigateTo('/app');
+  };
 
   useEffect(() => {
     const onScroll = (): void => setShowMobileBar(window.scrollY > 420);
@@ -229,7 +306,7 @@ export function LandingPage(): React.JSX.Element {
             {status !== 'authenticated' ? (
               <button
                 type="button"
-                onClick={() => navigateTo('/app?auth=login')}
+                onClick={openLoginModal}
                 className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
               >
                 {t('landing.nav.login')}
@@ -237,7 +314,7 @@ export function LandingPage(): React.JSX.Element {
             ) : null}
             <button
               type="button"
-              onClick={() => navigateTo('/app')}
+              onClick={openApp}
               className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-700"
             >
               {ctaLabel}
@@ -248,7 +325,7 @@ export function LandingPage(): React.JSX.Element {
           <div className="flex shrink-0 items-center gap-1.5 md:hidden">
             <button
               type="button"
-              onClick={() => navigateTo('/app')}
+              onClick={openApp}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-brand-600 px-2.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-700"
             >
               {t('landing.nav.startNow')}
@@ -287,7 +364,7 @@ export function LandingPage(): React.JSX.Element {
               {status !== 'authenticated' ? (
                 <button
                   type="button"
-                  onClick={() => navigateTo('/app?auth=login')}
+                  onClick={openLoginModal}
                   className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
                 >
                   {t('landing.nav.login')}
@@ -399,7 +476,7 @@ export function LandingPage(): React.JSX.Element {
               <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:mt-7 sm:flex-row sm:gap-3">
                 <button
                   type="button"
-                  onClick={() => navigateTo('/app')}
+                  onClick={openApp}
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-sm font-semibold text-white shadow-md shadow-brand-600/20 transition hover:bg-brand-700 sm:w-auto"
                 >
                   {ctaLabel}
@@ -953,7 +1030,7 @@ export function LandingPage(): React.JSX.Element {
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <button
                 type="button"
-                onClick={() => navigateTo('/app')}
+                onClick={openApp}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-white px-6 py-3 text-sm font-semibold text-brand-700 shadow-sm transition hover:bg-brand-50 sm:w-auto"
               >
                 {ctaLabel}
@@ -1008,13 +1085,23 @@ export function LandingPage(): React.JSX.Element {
       >
         <button
           type="button"
-          onClick={() => navigateTo('/app')}
+          onClick={openApp}
           className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-sm font-semibold text-white shadow-md shadow-brand-600/20 transition hover:bg-brand-700"
         >
           {ctaLabel}
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
+
+      <AuthModal
+        open={authModal.open}
+        initialMode={authModal.mode}
+        initialForgot={authModal.initialForgot}
+        dirtyTripCount={dirtyGuestCount}
+        onClose={handleCloseAuthModal}
+        onContinueAsGuest={handleContinueAsGuest}
+        onSuccess={handleAuthSuccess}
+      />
     </div>
   );
 }

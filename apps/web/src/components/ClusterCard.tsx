@@ -48,7 +48,6 @@ import {
 import { categoryLabel } from '../lib/categories';
 import {
   formatClockTime,
-  formatDistanceFromBase,
   formatDuration,
   formatKm,
   formatOpeningHoursDisplay,
@@ -1251,25 +1250,6 @@ export function ClusterCard({
                             aria-hidden="true"
                           />
                           <span className="shrink-0">{categoryLabel(spot.category)}</span>
-                          {isDayCard && geoInfo ? (
-                            <span
-                              title={geoInfo.name}
-                              className="inline-flex min-w-0 max-w-[120px] shrink items-center gap-1 truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                              style={{
-                                background: withAlpha(geoInfo.color, 0.12),
-                                color: geoInfo.color,
-                              }}
-                            >
-                              <span className="shrink-0">{geoInfo.badge}</span>
-                              {geoInfo.name.trim() !== geoInfo.badge ? (
-                                <span className="truncate">{geoInfo.name}</span>
-                              ) : null}
-                            </span>
-                          ) : null}
-                          <span className="shrink-0 text-slate-300">·</span>
-                          <span className="shrink-0">
-                            {formatDistanceFromBase(spot, planner.base)}
-                          </span>
                         </span>
                         {spot.openingHours ? (
                           hoursDisplay ? (

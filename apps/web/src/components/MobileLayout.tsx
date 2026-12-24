@@ -661,6 +661,8 @@ export function MobileLayout({
           ) : null}
         </div>
       <div className={activeTab === 'list' ? 'min-h-0 flex-1 overflow-y-auto px-3 py-2.5 thin-scrollbar' : 'hidden'}>
+          {activeTrip ? (
+            <>
           <div data-tour="starting-point" className="mb-2 rounded-xl border border-brand-100 bg-brand-50/70 px-2.5 py-2">
             <button
               type="button"
@@ -789,6 +791,8 @@ export function MobileLayout({
             variant="mobile"
             className="mb-2"
           />
+            </>
+          ) : null}
 
           {planner.loading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-400">

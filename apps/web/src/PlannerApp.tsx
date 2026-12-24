@@ -14,8 +14,8 @@ import { translateMessage } from './i18n';
 import { useTripPlanner } from './hooks/useTripPlanner';
 import { useLiveGpsTracking } from './hooks/useLiveGpsTracking';
 import { useTripRunner } from './hooks/useTripRunner';
-import { AuthView } from './components/AuthView';
 import { AuthModal } from './components/AuthModal';
+import { LandingPage } from './components/LandingPage';
 import { MapView, type MapFocusCluster, type MapFocusSpot } from './components/MapView';
 import { MobileLayout } from './components/MobileLayout';
 import { SampleTripsModal } from './components/SampleTripsModal';
@@ -69,6 +69,7 @@ interface ModalState {
   spot: Spot | null;
   point: { lat: number; lng: number } | null;
   name: string | null;
+  address: string | null;
   openingHours: string | null;
   isCustomName: boolean;
 }
@@ -79,6 +80,7 @@ const CLOSED_MODAL: ModalState = {
   spot: null,
   point: null,
   name: null,
+  address: null,
   openingHours: null,
   isCustomName: true,
 };
@@ -427,6 +429,7 @@ export function PlannerApp(): React.JSX.Element {
           spot: null,
           point: { lat: point.lat, lng: point.lng },
           name: session.initialName ?? null,
+          address: null,
           openingHours: null,
           isCustomName: true,
         });
@@ -592,6 +595,7 @@ export function PlannerApp(): React.JSX.Element {
           spot,
           point: null,
           name: null,
+          address: spot.address ?? null,
           openingHours: spot.openingHours ?? null,
           isCustomName: spot.isCustomName === true,
         }),
@@ -602,6 +606,7 @@ export function PlannerApp(): React.JSX.Element {
           spot: null,
           point: null,
           name: null,
+          address: null,
           openingHours: null,
           isCustomName: true,
         }),
@@ -612,6 +617,7 @@ export function PlannerApp(): React.JSX.Element {
           spot: null,
           point: { lat: pick.lat, lng: pick.lng },
           name: pick.name,
+          address: pick.address ?? null,
           openingHours: pick.openingHours ?? null,
           isCustomName: pick.isCustomName,
         }),
@@ -622,6 +628,7 @@ export function PlannerApp(): React.JSX.Element {
           spot: null,
           point: null,
           name: null,
+          address: null,
           openingHours: null,
           isCustomName: true,
         }),
@@ -725,7 +732,7 @@ export function PlannerApp(): React.JSX.Element {
   }
 
   if (status === 'anonymous') {
-    return <AuthView initialForgot={authViewForgot} />;
+    return <LandingPage initialAuthOpen initialAuthForgot={authViewForgot} />;
   }
 
   const mapPickMode: 'spot' | 'base' | null = mapPickSession
@@ -856,6 +863,7 @@ export function PlannerApp(): React.JSX.Element {
         base={planner.base}
         initialPoint={modal.point}
         initialName={modal.name}
+        initialAddress={modal.address}
         initialOpeningHours={modal.openingHours}
         initialIsCustomName={modal.isCustomName}
         layout={isDesktop ? 'desktop' : 'mobile'}

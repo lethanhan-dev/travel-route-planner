@@ -8,7 +8,6 @@ import {
   Loader2,
   Lock,
   Mail,
-  MapPinned,
   ShieldCheck,
   User,
 } from 'lucide-react';
@@ -19,7 +18,6 @@ import {
   PASSWORD_STRENGTH_COLORS,
   evaluatePasswordStrength,
 } from '../lib/password-strength';
-import { LanguageSwitcher } from './common';
 
 export type AuthMode = 'login' | 'register';
 
@@ -488,57 +486,6 @@ export function AuthForm({
         </button>
       </form>
     </>
-  );
-}
-
-export interface AuthViewProps {
-  initialForgot?: boolean;
-}
-
-export function AuthView({ initialForgot = false }: AuthViewProps): React.JSX.Element {
-  const { t } = useTranslation();
-  const { enterGuestMode, pending } = useAuth();
-  const [googleRedirecting, setGoogleRedirecting] = useState(false);
-
-  return (
-    <div className="relative flex min-h-full items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-brand-700 px-4 py-10">
-      <div className="absolute right-4 top-4">
-        <LanguageSwitcher tone="dark" />
-      </div>
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur">
-            <MapPinned className="h-6 w-6" />
-          </span>
-          <h1 className="text-xl font-semibold tracking-tight text-white">{t('common.appName')}</h1>
-          <p className="text-xs text-white/70">
-            {t('auth.tagline')}
-          </p>
-        </div>
-
-        <div className="rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-slate-900/5">
-          <AuthForm
-            oauthOrigin="auth-view"
-            initialForgot={initialForgot}
-            onGoogleRedirectingChange={setGoogleRedirecting}
-          />
-          <div className="mt-3 border-t border-slate-100 pt-3">
-            <button
-              type="button"
-              onClick={enterGuestMode}
-              disabled={pending || googleRedirecting}
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/80 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
-            >
-              {t('guest.tryAsGuest')}
-            </button>
-          </div>
-        </div>
-
-        <p className="mt-5 text-center text-[11px] text-white/50">
-          {t('auth.footerNote')}
-        </p>
-      </div>
-    </div>
   );
 }
 

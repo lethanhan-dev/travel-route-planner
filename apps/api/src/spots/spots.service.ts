@@ -35,6 +35,7 @@ export class SpotsService {
       data: {
         tripId,
         name: dto.name.trim(),
+        address: dto.address?.trim() || null,
         lat: dto.lat,
         lng: dto.lng,
         category: dto.category ?? 'other',
@@ -85,6 +86,9 @@ export class SpotsService {
     const data: Record<string, unknown> = {};
     if (dto.name !== undefined) {
       data.name = dto.name.trim();
+    }
+    if (dto.address !== undefined) {
+      data.address = dto.address?.trim() || null;
     }
     if (dto.lat !== undefined) {
       data.lat = dto.lat;
