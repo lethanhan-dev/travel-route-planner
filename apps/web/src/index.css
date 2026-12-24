@@ -64,9 +64,9 @@
   }
 }
 
-/* ---------------------------------------------------------------- Leaflet */
+/* ----------------------------------------------------------- MapLibre GL */
 
-.leaflet-container {
+.maplibregl-map.maplibregl-map {
   height: 100%;
   width: 100%;
   background: #e2e8f0;
@@ -75,47 +75,47 @@
   z-index: 0;
 }
 
-.leaflet-control-attribution {
+.maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
   font-size: 10px;
   background: rgba(255, 255, 255, 0.78);
 }
 
 @media (min-width: 768px) {
-  .leaflet-bottom.leaflet-right {
+  .maplibregl-map .maplibregl-ctrl-bottom-right {
     right: 3.5rem;
   }
 }
 
 @media (max-width: 767px) {
-  .map-mobile-attr--sheet .leaflet-bottom.leaflet-right {
+  .map-mobile-attr--sheet .maplibregl-ctrl-bottom-right {
     bottom: 10.35rem;
     right: 4.25rem;
   }
 
-  .map-mobile-attr--days .leaflet-bottom.leaflet-right {
+  .map-mobile-attr--days .maplibregl-ctrl-bottom-right {
     bottom: 13.35rem;
     right: 4.25rem;
   }
 
-  .map-mobile-attr--sheet .leaflet-control-attribution,
-  .map-mobile-attr--days .leaflet-control-attribution {
+  .map-mobile-attr--sheet .maplibregl-ctrl-attrib,
+  .map-mobile-attr--days .maplibregl-ctrl-attrib {
     margin: 0;
     border-radius: 6px;
     padding: 1px 6px;
   }
 
-  .map-mobile-attr--runner .leaflet-bottom.leaflet-right {
+  .map-mobile-attr--runner .maplibregl-ctrl-bottom-right {
     bottom: 10.6rem;
     right: 0.75rem;
   }
 
-  .map-mobile-attr--runner .leaflet-control-attribution {
+  .map-mobile-attr--runner .maplibregl-ctrl-attrib {
     margin: 0;
     border-radius: 6px;
     padding: 1px 6px;
   }
 
-  .map-mobile-attr--hidden .leaflet-bottom.leaflet-right {
+  .map-mobile-attr--hidden .maplibregl-ctrl-bottom-right {
     opacity: 0;
     pointer-events: none;
     transition: opacity 150ms ease;
@@ -293,20 +293,12 @@
   border-top-color: rgba(15, 23, 42, 0.92) !important;
 }
 
-.map-popup .leaflet-popup-content-wrapper {
+.map-popup .maplibregl-popup-content {
   padding: 0;
+  width: 260px;
   background: #ffffff;
   border-radius: 16px;
   box-shadow: 0 18px 40px rgba(15, 23, 42, 0.24);
-}
-
-.map-popup .leaflet-popup-content {
-  margin: 0;
-  width: 260px !important;
-}
-
-.map-popup .leaflet-popup-tip {
-  box-shadow: none;
 }
 
 /* -------------------------------------------------------------- Reorder */
