@@ -328,7 +328,7 @@
     "emailVerifiedBadge": "Email đã xác thực",
     "emailUnverifiedTitle": "Chưa xác thực email",
     "emailUnverifiedHint": "Xác thực email để dễ dàng khôi phục tài khoản khi quên mật khẩu.",
-    "resendVerificationButton": "Gửi lại email xác thực",
+    "resendVerificationButton": "Gửi lại email",
     "resendCooldown": "Gửi lại sau {{seconds}}s",
     "verificationSentNotice": "Đã gửi email xác thực mới. Vui lòng kiểm tra hộp thư (kể cả mục Spam).",
     "googleLinkedBadge": "Đã liên kết Google",
@@ -344,7 +344,7 @@
     "changePasswordButton": "Đổi mật khẩu",
     "sessionsSection": "Thiết bị đã đăng nhập",
     "sessionsDescription": "Đăng xuất khỏi mọi máy đang dùng tài khoản này, bao gồm cả thiết bị hiện tại.",
-    "logoutAllButton": "Đăng xuất tất cả thiết bị",
+    "logoutAllButton": "Đăng xuất tất cả",
     "logoutAllError": "Không đăng xuất được mọi thiết bị. Thử lại nhé."
   },
   "categories": {

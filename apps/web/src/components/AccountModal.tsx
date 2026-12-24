@@ -158,9 +158,10 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
       title={t('account.title')}
       description={user?.email ?? undefined}
       onClose={onClose}
-      widthClass="max-w-lg"
+      widthClass="max-w-xl"
+      bodyMaxHeightClass="max-h-[82vh]"
     >
-      <div className="space-y-5">
+      <div className="space-y-3.5">
         {/* ------------------------------------------------------- profile */}
         <form className="space-y-2" onSubmit={(event) => void submitProfile(event)}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -181,26 +182,24 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
             </div>
           </div>
           {user && !user.emailVerified ? (
-            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/90 p-3">
-              <div className="flex items-start gap-2">
-                <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <p className="text-xs font-semibold text-amber-900">
-                    {t('account.emailUnverifiedTitle')}
-                  </p>
-                  <p className="text-[11px] leading-relaxed text-amber-800/90">
-                    {t('account.emailUnverifiedHint')}
-                  </p>
+            <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 items-start gap-2">
+                  <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="text-xs font-semibold text-amber-900">
+                      {t('account.emailUnverifiedTitle')}
+                    </p>
+                    <p className="text-[11px] leading-snug text-amber-800/90">
+                      {t('account.emailUnverifiedHint')}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <Notice kind="error" message={verifyError} />
-              <Notice kind="success" message={verifyNotice} />
-              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={() => void handleResendVerification()}
                   disabled={verifyPending || verifyCooldown > 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100/60 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 transition hover:bg-amber-100/60 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {verifyPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                   {verifyCooldown > 0
@@ -208,88 +207,122 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
                     : t('account.resendVerificationButton')}
                 </button>
               </div>
+              <Notice kind="error" message={verifyError} />
+              <Notice kind="success" message={verifyNotice} />
             </div>
           ) : null}
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-slate-700">
+          <div>
+            <label
+              htmlFor="account-display-name"
+              className="mb-1 block text-xs font-semibold text-slate-700"
+            >
               {t('auth.displayName')}
-            </span>
-            <input
-              type="text"
-              required
-              maxLength={NAME_MAX_LENGTH}
-              value={displayName}
-              onChange={(event) => setDisplayName(event.currentTarget.value)}
-              placeholder={t('auth.displayNamePlaceholder')}
-              className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-            />
-          </label>
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="account-display-name"
+                type="text"
+                required
+                maxLength={NAME_MAX_LENGTH}
+                value={displayName}
+                onChange={(event) => setDisplayName(event.currentTarget.value)}
+                placeholder={t('auth.displayNamePlaceholder')}
+                className="min-w-0 flex-1 rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+              />
+              <button
+                type="submit"
+                disabled={pending}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
+              >
+                {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                {t('common.saveChanges')}
+              </button>
+            </div>
+          </div>
           <Notice kind="error" message={profileError} />
           <Notice kind="success" message={profileNotice} />
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={pending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-brand-700 disabled:opacity-60"
-            >
-              {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              {t('common.saveChanges')}
-            </button>
-          </div>
         </form>
 
-        <div className="border-t border-slate-100" />
-
         {/* ------------------------------------------------------ password */}
-        <form className="space-y-2" onSubmit={(event) => void submitPassword(event)}>
+        <form className="space-y-2 border-t border-slate-100 pt-3.5" onSubmit={(event) => void submitPassword(event)}>
           <SectionTitle icon={<KeyRound className="h-3.5 w-3.5" />} label={t('account.passwordSection')} />
           {requiresCurrentPassword ? (
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-700">
-                {t('account.currentPassword')}
-              </span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.currentTarget.value)}
-                placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-            </label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-slate-700">
+                  {t('account.currentPassword')}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.currentTarget.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-slate-700">
+                  {t('account.newPassword')}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.currentTarget.value)}
+                  placeholder={t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })}
+                  className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-slate-700">
+                  {t('auth.confirmPassword')}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.currentTarget.value)}
+                  placeholder={t('auth.confirmPasswordPlaceholder')}
+                  className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                />
+              </label>
+            </div>
           ) : (
-            <p className="rounded-lg bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-700">
-              {t('account.noPasswordNotice')}
-            </p>
+            <>
+              <p className="rounded-lg bg-sky-50 px-3 py-1.5 text-[11px] leading-snug text-sky-700">
+                {t('account.noPasswordNotice')}
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('account.newPassword')}
+                  </span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.currentTarget.value)}
+                    placeholder={t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })}
+                    className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-semibold text-slate-700">
+                    {t('auth.confirmPassword')}
+                  </span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.currentTarget.value)}
+                    placeholder={t('auth.confirmPasswordPlaceholder')}
+                    className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
+                  />
+                </label>
+              </div>
+            </>
           )}
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-700">
-                {t('account.newPassword')}
-              </span>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.currentTarget.value)}
-                placeholder={t('auth.passwordRegisterPlaceholder', { min: PASSWORD_MIN_LENGTH })}
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-700">
-                {t('auth.confirmPassword')}
-              </span>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.currentTarget.value)}
-                placeholder={t('auth.confirmPasswordPlaceholder')}
-                className="w-full rounded-xl border border-slate-300/90 bg-slate-50/70 px-3 py-2 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20"
-              />
-            </label>
-          </div>
           <Notice kind="error" message={passwordError} />
           <Notice kind="success" message={passwordNotice} />
           <div className="flex justify-end">
@@ -304,26 +337,26 @@ export function AccountModal({ open, onClose }: AccountModalProps): React.JSX.El
           </div>
         </form>
 
-        <div className="border-t border-slate-100" />
-
         {/* ------------------------------------------------------- sessions */}
-        <div className="space-y-2">
-          <SectionTitle icon={<ShieldAlert className="h-3.5 w-3.5" />} label={t('account.sessionsSection')} />
-          <p className="text-[11px] leading-relaxed text-slate-500">
-            {t('account.sessionsDescription')}
-          </p>
-          <Notice kind="error" message={sessionError} />
-          <div className="flex justify-end">
+        <div className="space-y-2 border-t border-slate-100 pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <SectionTitle icon={<ShieldAlert className="h-3.5 w-3.5" />} label={t('account.sessionsSection')} />
+              <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+                {t('account.sessionsDescription')}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => void submitLogoutAll()}
               disabled={pending}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100 disabled:opacity-60"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-100 disabled:opacity-60"
             >
               <LogOut className="h-3.5 w-3.5" />
               {t('account.logoutAllButton')}
             </button>
           </div>
+          <Notice kind="error" message={sessionError} />
         </div>
       </div>
     </Modal>

@@ -328,7 +328,7 @@
     "emailVerifiedBadge": "Email verified",
     "emailUnverifiedTitle": "Email not verified",
     "emailUnverifiedHint": "Verify your email so you can easily recover your account if you forget your password.",
-    "resendVerificationButton": "Resend verification email",
+    "resendVerificationButton": "Resend email",
     "resendCooldown": "Resend in {{seconds}}s",
     "verificationSentNotice": "Verification email sent. Please check your inbox and spam folder.",
     "googleLinkedBadge": "Google linked",
@@ -344,7 +344,7 @@
     "changePasswordButton": "Change password",
     "sessionsSection": "Signed-in devices",
     "sessionsDescription": "Signing out everywhere revokes all sessions, including this device.",
-    "logoutAllButton": "Sign out of all devices",
+    "logoutAllButton": "Sign out all",
     "logoutAllError": "Couldn't sign out all devices. Please try again."
   },
   "categories": {
