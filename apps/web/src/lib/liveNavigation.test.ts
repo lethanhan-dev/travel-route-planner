@@ -3,15 +3,20 @@ import {
   buildGoogleMapsUrl,
   haversineKm,
   type GeoPoint,
+  type RouteManeuver,
   type RoutePlan,
   type Spot,
 } from '@travel-planner/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildLiveGoogleMapsUrl,
+  computeBearingDeg,
   estimateRemainingMetrics,
   findNextUnvisitedSpot,
+  formatManeuverDistance,
   pointToPolylineDistanceKm,
+  resolveNavigationHeading,
+  resolveNextManeuver,
   shouldReroute,
 } from './liveNavigation';
 
@@ -40,6 +45,16 @@ function makeRoute(overrides: Partial<RoutePlan> = {}): RoutePlan {
       [0, 0.02],
     ],
     steps: [],
+    ...overrides,
+  };
+}
+
+function makeManeuver(
+  overrides: Partial<RouteManeuver> & Pick<RouteManeuver, 'location' | 'type'>,
+): RouteManeuver {
+  return {
+    distanceM: 0,
+    durationSec: 0,
     ...overrides,
   };
 }
@@ -323,6 +338,298 @@ describe('findNextUnvisitedSpot', () => {
 
   it('returns null for an empty list', () => {
     expect(findNextUnvisitedSpot([], 'a')).toBeNull();
+  });
+});
+
+describe('computeBearingDeg', () => {
+  const origin: GeoPoint = { lat: 0, lng: 0 };
+
+  it('returns cardinal bearings normalized to [0, 360)', () => {
+    expect(computeBearingDeg(origin, { lat: 1, lng: 0 })).toBeCloseTo(0, 5);
+    expect(computeBearingDeg(origin, { lat: 0, lng: 1 })).toBeCloseTo(90, 5);
+    expect(computeBearingDeg(origin, { lat: -1, lng: 0 })).toBeCloseTo(180, 5);
+    expect(computeBearingDeg(origin, { lat: 0, lng: -1 })).toBeCloseTo(270, 5);
+  });
+
+  it('returns 0 for identical or non-finite points', () => {
+    expect(computeBearingDeg(origin, origin)).toBe(0);
+    expect(computeBearingDeg({ lat: Number.NaN, lng: 0 }, { lat: 1, lng: 0 })).toBe(0);
+    expect(
+      computeBearingDeg(origin, { lat: 1, lng: Number.POSITIVE_INFINITY }),
+    ).toBe(0);
+  });
+});
+
+describe('resolveNavigationHeading', () => {
+  it('uses and normalizes GPS heading when speed is at least 1.2 m/s', () => {
+    expect(
+      resolveNavigationHeading(
+        { lat: 0, lng: 0, heading: 450, speed: 1.2 },
+        { lat: 1, lng: 0 },
+        null,
+      ),
+    ).toBe(90);
+    expect(
+      resolveNavigationHeading(
+        { lat: 0, lng: 0, heading: -90, speed: 5 },
+        { lat: 1, lng: 0 },
+        null,
+      ),
+    ).toBe(270);
+  });
+
+  it('ignores GPS heading when stationary or slow and follows route lookahead', () => {
+    const route = makeRoute({
+      geometry: [
+        [0, 0],
+        [0, 0.05],
+      ],
+    });
+    const heading = resolveNavigationHeading(
+      { lat: 0, lng: 0.005, heading: 180, speed: 0.4 },
+      { lat: 0.05, lng: 0.005 },
+      route,
+    );
+    expect(heading).toBeCloseTo(90, 2);
+  });
+
+  it('ignores GPS heading just below the speed threshold', () => {
+    const heading = resolveNavigationHeading(
+      { lat: 0, lng: 0, heading: 45, speed: 1.19 },
+      { lat: 1, lng: 0 },
+      null,
+    );
+    expect(heading).toBeCloseTo(0, 5);
+  });
+
+  it('falls back to the direct bearing to target without an OSRM route', () => {
+    expect(
+      resolveNavigationHeading(
+        { lat: 0, lng: 0, heading: 180, speed: 0 },
+        { lat: 1, lng: 0 },
+        null,
+      ),
+    ).toBeCloseTo(0, 5);
+    expect(
+      resolveNavigationHeading(
+        { lat: 0, lng: 0, heading: 180, speed: 0 },
+        { lat: 1, lng: 0 },
+        makeRoute({
+          source: 'haversine',
+          geometry: [
+            [0, 0],
+            [0, 0.05],
+          ],
+        }),
+      ),
+    ).toBeCloseTo(0, 5);
+  });
+});
+
+describe('resolveNextManeuver', () => {
+  it('picks the upcoming maneuver and skips passed maneuvers', () => {
+    const target = makeSpot('t', { lat: 0, lng: 0.02 });
+    const route = makeRoute({
+      geometry: [
+        [0, 0],
+        [0, 0.01],
+        [0, 0.02],
+      ],
+      maneuvers: [
+        makeManeuver({ location: [0, 0], type: 'depart' }),
+        makeManeuver({
+          location: [0, 0.004],
+          type: 'turn',
+          modifier: 'left',
+          roadName: 'Passed St',
+        }),
+        makeManeuver({
+          location: [0, 0.012],
+          type: 'turn',
+          modifier: 'right',
+          roadName: 'Main St',
+          exit: 2,
+        }),
+        makeManeuver({ location: [0, 0.02], type: 'arrive', roadName: null }),
+      ],
+    });
+
+    const active = resolveNextManeuver({ lat: 0, lng: 0.005 }, target, route);
+    expect(active).not.toBeNull();
+    expect(active?.type).toBe('turn');
+    expect(active?.modifier).toBe('right');
+    expect(active?.roadName).toBe('Main St');
+    expect(active?.exit).toBe(2);
+    expect(active?.isArrival).toBe(false);
+    expect(active?.distanceM).toBeGreaterThan(0);
+  });
+
+  it('falls back to target name for the upcoming arrival maneuver', () => {
+    const target = makeSpot('t', { name: 'Ben Thanh', lat: 0, lng: 0.02 });
+    const route = makeRoute({
+      geometry: [
+        [0, 0],
+        [0, 0.02],
+      ],
+      maneuvers: [
+        makeManeuver({ location: [0, 0], type: 'depart' }),
+        makeManeuver({ location: [0, 0.02], type: 'arrive', roadName: null }),
+      ],
+    });
+
+    const active = resolveNextManeuver({ lat: 0, lng: 0.005 }, target, route);
+    expect(active).toMatchObject({
+      type: 'arrive',
+      roadName: 'Ben Thanh',
+      isArrival: true,
+    });
+    expect(active?.distanceM).toBeGreaterThan(0);
+  });
+
+  it('returns an arrival maneuver when within 25m of the target', () => {
+    const target = makeSpot('t', { name: 'Dest', lat: 0, lng: 0.01 });
+    const route = makeRoute({
+      geometry: [
+        [0, 0],
+        [0, 0.01],
+      ],
+      maneuvers: [
+        makeManeuver({ location: [0, 0], type: 'depart' }),
+        makeManeuver({ location: [0, 0.01], type: 'arrive' }),
+      ],
+    });
+    const current: GeoPoint = { lat: 0, lng: 0.0099 };
+
+    expect(resolveNextManeuver(current, target, route)).toEqual({
+      type: 'arrive',
+      modifier: null,
+      roadName: 'Dest',
+      exit: null,
+      distanceM: Math.round(haversineKm(current, target) * 1000),
+      isArrival: true,
+    });
+  });
+
+  it('picks the first non-depart maneuver when current position is unknown', () => {
+    const target = makeSpot('t', { name: 'Dest', lat: 0, lng: 0.02 });
+    const route = makeRoute({
+      maneuvers: [
+        makeManeuver({ location: [0, 0], type: 'depart', distanceM: 30 }),
+        makeManeuver({
+          location: [0, 0.01],
+          type: 'turn',
+          modifier: 'left',
+          roadName: 'Main St',
+          exit: 1,
+          distanceM: 250,
+        }),
+        makeManeuver({ location: [0, 0.02], type: 'arrive', distanceM: 100 }),
+      ],
+    });
+
+    expect(resolveNextManeuver(null, target, route)).toEqual({
+      type: 'turn',
+      modifier: 'left',
+      roadName: 'Main St',
+      exit: 1,
+      distanceM: 30,
+      isArrival: false,
+    });
+  });
+
+  it('handles a route with only a depart maneuver when current is unknown', () => {
+    const target = makeSpot('t', { lat: 0, lng: 0.02 });
+    const route = makeRoute({
+      maneuvers: [
+        makeManeuver({ location: [0, 0], type: 'depart', distanceM: 12 }),
+      ],
+    });
+
+    expect(resolveNextManeuver(null, target, route)).toEqual({
+      type: 'depart',
+      modifier: null,
+      roadName: null,
+      exit: null,
+      distanceM: 12,
+      isArrival: false,
+    });
+  });
+
+  it('returns a synthetic arrival maneuver when maneuvers are missing', () => {
+    const target = makeSpot('t', { name: 'Dest', lat: 0, lng: 0.01 });
+    const current: GeoPoint = { lat: 0, lng: 0 };
+
+    expect(resolveNextManeuver(current, target, makeRoute())).toEqual({
+      type: 'arrive',
+      modifier: null,
+      roadName: 'Dest',
+      exit: null,
+      distanceM: Math.round(haversineKm(current, target) * 1000),
+      isArrival: true,
+    });
+    expect(resolveNextManeuver(null, target, makeRoute({ maneuvers: [] }))).toEqual({
+      type: 'arrive',
+      modifier: null,
+      roadName: 'Dest',
+      exit: null,
+      distanceM: -1,
+      isArrival: true,
+    });
+  });
+
+  it('uses straight-line distance to maneuver location for non-OSRM routes', () => {
+    const target = makeSpot('t', { lat: 0, lng: 0.02 });
+    const turnLocation: [number, number] = [0, 0.015];
+    const route = makeRoute({
+      source: 'haversine',
+      geometry: [],
+      maneuvers: [
+        makeManeuver({ location: [0, 0], type: 'depart' }),
+        makeManeuver({ location: turnLocation, type: 'turn', roadName: 'Main St' }),
+      ],
+    });
+    const current: GeoPoint = { lat: 0, lng: 0.005 };
+
+    expect(resolveNextManeuver(current, target, route)).toEqual({
+      type: 'turn',
+      modifier: null,
+      roadName: 'Main St',
+      exit: null,
+      distanceM: Math.max(
+        0,
+        Math.round(haversineKm(current, { lat: turnLocation[0], lng: turnLocation[1] }) * 1000),
+      ),
+      isArrival: false,
+    });
+  });
+});
+
+describe('formatManeuverDistance', () => {
+  it('formats distances under 50m in meters', () => {
+    expect(formatManeuverDistance(0)).toBe('0 m');
+    expect(formatManeuverDistance(12.4)).toBe('12 m');
+    expect(formatManeuverDistance(49)).toBe('49 m');
+  });
+
+  it('rounds distances from 50m to 999m to the nearest 10m', () => {
+    expect(formatManeuverDistance(50)).toBe('50 m');
+    expect(formatManeuverDistance(84)).toBe('80 m');
+    expect(formatManeuverDistance(86)).toBe('90 m');
+    expect(formatManeuverDistance(999)).toBe('1000 m');
+  });
+
+  it('formats distances of at least 1km in kilometers', () => {
+    expect(formatManeuverDistance(1000)).toBe('1.0 km');
+    expect(formatManeuverDistance(1200)).toBe('1.2 km');
+    expect(formatManeuverDistance(9999)).toBe('10.0 km');
+    expect(formatManeuverDistance(10_000)).toBe('10 km');
+    expect(formatManeuverDistance(15_400)).toBe('15 km');
+  });
+
+  it('returns an empty string for negative or non-finite values', () => {
+    expect(formatManeuverDistance(-1)).toBe('');
+    expect(formatManeuverDistance(Number.NaN)).toBe('');
+    expect(formatManeuverDistance(Number.POSITIVE_INFINITY)).toBe('');
   });
 });
 

@@ -105,7 +105,7 @@
   }
 
   .map-mobile-attr--runner .maplibregl-ctrl-bottom-right {
-    bottom: 10.6rem;
+    bottom: 8.2rem;
     right: 0.75rem;
   }
 
@@ -238,6 +238,37 @@
   animation: gps-pulse 1.8s ease-out infinite;
 }
 
+.map-pin__nav-puck {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid #0d9488;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+}
+
+.map-pin__nav-puck::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border-radius: 9999px;
+  background: rgba(13, 148, 136, 0.22);
+  animation: gps-pulse 1.8s ease-out infinite;
+  z-index: -1;
+}
+
+.map-pin__nav-puck__arrow {
+  display: block;
+  width: 20px;
+  height: 20px;
+  color: #2563eb;
+  transition: transform 180ms linear;
+}
+
 .map-pin__draft {
   width: 30px;
   height: 30px;
@@ -359,6 +390,7 @@
   .reorder-rail-dot,
   .reorder-row-settle,
   .map-pin__gps::after,
+  .map-pin__nav-puck::after,
   .map-pin__draft {
     animation: none;
   }

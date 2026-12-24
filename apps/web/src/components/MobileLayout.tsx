@@ -250,7 +250,7 @@ export function MobileLayout({
 
   return (
     <div className="flex h-full flex-col bg-slate-50">
-      {!isFullscreenMap ? (
+      {!isFullscreenMap && !runnerVisible ? (
         <>
           {/* ------------------------------------------------------------ top bar */}
           <header className="relative z-[1050] flex items-center gap-1.5 border-b border-slate-200 bg-white px-2.5 py-2">
@@ -1183,7 +1183,7 @@ function ClusterSheet({
     ? formatDayChipLabel(dayKeyParsed, startDate, 'mobile', t)
     : null;
   const sheetDisplayName =
-    dayLabel ?? (isUnscheduledCard ? t('itinerary.unscheduledGroup', { count: spots.length }) : cluster.name);
+    dayLabel ?? (isUnscheduledCard ? t('itinerary.unscheduled') : cluster.name);
   const sheetBadge = isDayCard
     ? t('itinerary.dayShortBadge', { day: dayKeyParsed })
     : style.badge;

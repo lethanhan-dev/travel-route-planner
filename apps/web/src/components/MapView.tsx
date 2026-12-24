@@ -23,6 +23,7 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Route,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -67,6 +68,7 @@ import {
   isMapReady,
   leafletZoomToMapLibre,
   maplibregl,
+  normalizeBearingDeg,
   resetMapNorth,
   setMapBearing,
   signedBearingOffsetDeg,
@@ -250,6 +252,30 @@ function createGpsMarkerEl(title: string): HTMLDivElement {
   dot.className = 'map-pin__gps';
   wrapper.appendChild(dot);
   return wrapper;
+}
+
+function createNavPuckEl(title: string): HTMLDivElement {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'map-pin';
+  wrapper.title = title;
+  const puck = document.createElement('div');
+  puck.className = 'map-pin__nav-puck';
+  puck.innerHTML =
+    '<svg class="map-pin__nav-puck__arrow" viewBox="0 0 24 24" fill="currentColor">' +
+    '<path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>';
+  wrapper.appendChild(puck);
+  return wrapper;
+}
+
+function applyNavPuckRotation(
+  el: HTMLElement,
+  headingDeg: number | null,
+  bearingDeg: number,
+): void {
+  const arrow = el.querySelector<SVGElement>('.map-pin__nav-puck__arrow');
+  if (arrow) {
+    arrow.style.transform = `rotate(${normalizeBearingDeg((headingDeg ?? 0) - bearingDeg)}deg)`;
+  }
 }
 
 function createDraftPickEl(): HTMLDivElement {
@@ -480,6 +506,7 @@ export function MapView({
   const poiMarkersRef = useRef(new Map<string, maplibregl.Marker>());
   const draftMarkerRef = useRef<maplibregl.Marker | null>(null);
   const gpsMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const gpsMarkerKindRef = useRef<'dot' | 'puck' | null>(null);
   const gpsFrameRef = useRef<number | null>(null);
   const gpsCurrentRef = useRef<{ lat: number; lng: number; radius: number } | null>(null);
   const gpsLastFixAtRef = useRef<number | null>(null);
@@ -642,7 +669,7 @@ export function MapView({
       touchZoomRotate: true,
       pitchWithRotate: false,
       touchPitch: false,
-      maxPitch: 0,
+      maxPitch: 60,
       attributionControl: false,
     });
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
@@ -656,7 +683,12 @@ export function MapView({
       setMapBearingState(getMapBearing(map));
     };
 
-    const onDragStart = (): void => {
+    const onDragStart = (
+      event: maplibregl.MapLibreEvent<MouseEvent | TouchEvent | WheelEvent | undefined>,
+    ): void => {
+      if (!event.originalEvent) {
+        return;
+      }
       onReleaseFollowRef.current?.();
     };
 
@@ -711,6 +743,7 @@ export function MapView({
       }
       gpsMarkerRef.current?.remove();
       gpsMarkerRef.current = null;
+      gpsMarkerKindRef.current = null;
       gpsCurrentRef.current = null;
       gpsLastFixAtRef.current = null;
       draftMarkerRef.current?.remove();
@@ -829,6 +862,57 @@ export function MapView({
   const runnerActiveSpot = tripRunner?.status === 'active' ? tripRunner.activeSpot : null;
   const runnerActive = runnerActiveSpot !== null;
   const runnerVisible = tripRunner !== undefined && tripRunner.status !== 'idle';
+  const navCameraMode = tripRunner?.navCameraMode ?? 'follow3d';
+  const navOrientation = tripRunner?.navOrientation ?? 'heading';
+  const navHeadingDeg = tripRunner?.headingDeg ?? null;
+  const navHeadingDegRef = useRef<number | null>(navHeadingDeg);
+  navHeadingDegRef.current = navHeadingDeg;
+
+  const preNavCameraRef = useRef<{
+    center: [number, number];
+    zoom: number;
+    bearing: number;
+    pitch: number;
+  } | null>(null);
+  const wasRunnerVisibleRef = useRef(false);
+  const baseRef = useRef(base);
+  baseRef.current = base;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const wasVisible = wasRunnerVisibleRef.current;
+    wasRunnerVisibleRef.current = runnerVisible;
+    if (!map || !isMapReady(map)) {
+      return;
+    }
+    if (!wasVisible && runnerVisible) {
+      const center = map.getCenter();
+      preNavCameraRef.current = {
+        center: [center.lng, center.lat],
+        zoom: map.getZoom(),
+        bearing: map.getBearing(),
+        pitch: map.getPitch(),
+      };
+      return;
+    }
+    if (wasVisible && !runnerVisible) {
+      const snap = preNavCameraRef.current;
+      preNavCameraRef.current = null;
+      map.stop();
+      if (snap) {
+        map.easeTo({
+          center: snap.center,
+          zoom: snap.zoom,
+          bearing: 0,
+          pitch: 0,
+          offset: [0, 0],
+          duration: 450,
+        });
+      } else {
+        map.easeTo({ bearing: 0, pitch: 0, offset: [0, 0], duration: 450 });
+      }
+    }
+  }, [runnerVisible]);
 
   const liveRunnerRoute = useMemo<{
     positions: [number, number][];
@@ -999,6 +1083,7 @@ export function MapView({
       cancelFrame();
       gpsMarkerRef.current?.remove();
       gpsMarkerRef.current = null;
+      gpsMarkerKindRef.current = null;
       gpsCurrentRef.current = null;
       gpsLastFixAtRef.current = null;
       const source = map.getSource('gps-accuracy-source') as maplibregl.GeoJSONSource | undefined;
@@ -1015,13 +1100,38 @@ export function MapView({
     const targetLng = userLocation.lng;
     const targetRadius = accuracyRadius ?? 20;
     const zIndex = runnerActive ? 560 : 450;
+    const desiredKind: 'dot' | 'puck' = runnerActive ? 'puck' : 'dot';
+
+    if (gpsMarkerRef.current && gpsMarkerKindRef.current !== desiredKind) {
+      cancelFrame();
+      const currentLngLat = gpsMarkerRef.current.getLngLat();
+      gpsMarkerRef.current.remove();
+      gpsMarkerRef.current = null;
+      gpsMarkerKindRef.current = null;
+      const nextEl =
+        desiredKind === 'puck'
+          ? createNavPuckEl(t('map.youAreHere'))
+          : createGpsMarkerEl(t('map.youAreHere'));
+      nextEl.style.zIndex = String(zIndex);
+      gpsMarkerRef.current = new maplibregl.Marker({ element: nextEl, anchor: 'center' })
+        .setLngLat([currentLngLat.lng, currentLngLat.lat])
+        .addTo(map);
+      gpsMarkerKindRef.current = desiredKind;
+    }
 
     if (!gpsMarkerRef.current) {
-      const el = createGpsMarkerEl(t('map.youAreHere'));
+      const el =
+        desiredKind === 'puck'
+          ? createNavPuckEl(t('map.youAreHere'))
+          : createGpsMarkerEl(t('map.youAreHere'));
       el.style.zIndex = String(zIndex);
+      if (desiredKind === 'puck') {
+        applyNavPuckRotation(el, navHeadingDegRef.current, getMapBearing(map));
+      }
       gpsMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
         .setLngLat([targetLng, targetLat])
         .addTo(map);
+      gpsMarkerKindRef.current = desiredKind;
       gpsCurrentRef.current = { lat: targetLat, lng: targetLng, radius: targetRadius };
       updateAccuracySource(targetLat, targetLng, targetRadius);
       return;
@@ -1030,6 +1140,9 @@ export function MapView({
     const el = gpsMarkerRef.current.getElement();
     el.style.zIndex = String(zIndex);
     el.title = t('map.youAreHere');
+    if (desiredKind === 'puck') {
+      applyNavPuckRotation(el, navHeadingDegRef.current, getMapBearing(map));
+    }
 
     const start = gpsCurrentRef.current ?? { lat: targetLat, lng: targetLng, radius: targetRadius };
     const distKm = haversineKm(
@@ -1064,11 +1177,22 @@ export function MapView({
     gpsFrameRef.current = window.requestAnimationFrame(step);
   }, [userLocation, accuracyRadius, runnerActive, styleVersion, t]);
 
+  // Rotate the navigation puck immediately when heading or map bearing changes.
+  useEffect(() => {
+    const marker = gpsMarkerRef.current;
+    if (!runnerActive || !marker) {
+      return;
+    }
+    applyNavPuckRotation(marker.getElement(), navHeadingDeg, mapBearing);
+  }, [runnerActive, navHeadingDeg, mapBearing]);
+
   /* --------------------------------------------------- GPS follow controller */
   const followLastSeqRef = useRef(-1);
   const followHasCenteredRef = useRef(false);
   const followLastCoordsRef = useRef<[number, number] | null>(null);
   const followLastPanAtRef = useRef(0);
+  const followLastNavModeRef = useRef('');
+  const navNoGpsFitSpotRef = useRef<string | null>(null);
   const followInsetRef = useRef({ mobileBottomInset, runnerVisible });
   followInsetRef.current = { mobileBottomInset, runnerVisible };
 
@@ -1077,6 +1201,124 @@ export function MapView({
     if (!map) {
       return;
     }
+
+    if (runnerActive) {
+      if (navCameraMode === 'overview2d') {
+        const points: [number, number][] = [];
+        if (userLocation) {
+          points.push([userLocation.lat, userLocation.lng]);
+        }
+        if (runnerActiveSpot) {
+          points.push([runnerActiveSpot.lat, runnerActiveSpot.lng]);
+        }
+        const routeGeometry = tripRunner?.route?.geometry;
+        if (routeGeometry && routeGeometry.length > 0) {
+          for (const point of routeGeometry) {
+            points.push([point[0], point[1]]);
+          }
+        }
+        const bounds = tuplesToLngLatBounds(points);
+        if (bounds && isMapReady(map)) {
+          map.stop();
+          map.fitBounds(bounds, {
+            padding: { top: 112, bottom: 148, left: 48, right: 72 },
+            maxZoom: 16,
+            pitch: 0,
+            bearing: 0,
+            duration: 450,
+          });
+        }
+        return;
+      }
+
+      if (!userLocation && runnerActiveSpot) {
+        if (navNoGpsFitSpotRef.current !== runnerActiveSpot.id) {
+          navNoGpsFitSpotRef.current = runnerActiveSpot.id;
+          const points: [number, number][] = [];
+          if (baseRef.current) {
+            points.push([baseRef.current.lat, baseRef.current.lng]);
+          }
+          points.push([runnerActiveSpot.lat, runnerActiveSpot.lng]);
+          const bounds = tuplesToLngLatBounds(points);
+          if (bounds && isMapReady(map)) {
+            map.stop();
+            map.fitBounds(bounds, {
+              padding: { top: 112, bottom: 148, left: 48, right: 72 },
+              maxZoom: 15,
+              pitch: 0,
+              bearing: 0,
+              duration: 450,
+            });
+          }
+        }
+        return;
+      }
+
+      if (effectiveGpsMode === 'following' && userLocation && isMapReady(map)) {
+        navNoGpsFitSpotRef.current = null;
+        const targetBearing =
+          navOrientation === 'heading' ? normalizeBearingDeg(navHeadingDeg ?? 0) : 0;
+        const yOffset = Math.round(map.getContainer().clientHeight * 0.22);
+        const targetZoom = Math.max(map.getZoom(), 16.2);
+        const navModeKey = `${navCameraMode}:${navOrientation}`;
+        const explicitRecenter =
+          gpsRecenterSeq !== followLastSeqRef.current ||
+          !followHasCenteredRef.current ||
+          followLastNavModeRef.current !== navModeKey;
+        followLastNavModeRef.current = navModeKey;
+        const targetLngLat: [number, number] = [userLocation.lng, userLocation.lat];
+
+        if (explicitRecenter) {
+          map.stop();
+          map.easeTo({
+            center: targetLngLat,
+            zoom: targetZoom,
+            pitch: 52,
+            bearing: targetBearing,
+            offset: [0, yOffset],
+            duration: 550,
+          });
+          followLastSeqRef.current = gpsRecenterSeq;
+          followHasCenteredRef.current = true;
+          followLastCoordsRef.current = targetLngLat;
+          followLastPanAtRef.current = performance.now();
+          return;
+        }
+
+        const now = performance.now();
+        const last = followLastCoordsRef.current;
+        const moved =
+          last === null || last[0] !== targetLngLat[0] || last[1] !== targetLngLat[1];
+        const headingChanged =
+          Math.abs(signedBearingOffsetDeg(targetBearing - map.getBearing())) >= 8;
+        const pitchChanged = Math.abs(map.getPitch() - 52) >= 2;
+        const currentPt = map.project(map.getCenter());
+        const targetPt = map.project(targetLngLat);
+        const distPx = Math.hypot(currentPt.x - targetPt.x, currentPt.y - targetPt.y - yOffset);
+        if (
+          (distPx >= 12 || headingChanged || pitchChanged) &&
+          (now - followLastPanAtRef.current >= 650 || headingChanged || pitchChanged) &&
+          (moved || headingChanged || pitchChanged)
+        ) {
+          map.easeTo({
+            center: targetLngLat,
+            zoom: targetZoom,
+            pitch: 52,
+            bearing: targetBearing,
+            offset: [0, yOffset],
+            duration: 650,
+          });
+          followLastCoordsRef.current = targetLngLat;
+          followLastPanAtRef.current = now;
+        }
+        return;
+      }
+      return;
+    }
+
+    navNoGpsFitSpotRef.current = null;
+    followLastNavModeRef.current = '';
+
     if (effectiveGpsMode !== 'following') {
       if (effectiveGpsMode === 'idle') {
         followHasCenteredRef.current = false;
@@ -1137,7 +1379,17 @@ export function MapView({
       followLastCoordsRef.current = targetLngLat;
       followLastPanAtRef.current = now;
     }
-  }, [effectiveGpsMode, userLocation, gpsRecenterSeq]);
+  }, [
+    effectiveGpsMode,
+    userLocation,
+    gpsRecenterSeq,
+    runnerActive,
+    runnerActiveSpot,
+    navCameraMode,
+    navOrientation,
+    navHeadingDeg,
+    tripRunner?.route,
+  ]);
 
   /* ------------------------------------------------------------- POI fetching */
   const candidatePois = useMemo(
@@ -2249,7 +2501,7 @@ export function MapView({
         : null}
 
       <div className="pointer-events-none absolute inset-0 z-[1000]">
-        {mobileFullscreen ? (
+        {runnerVisible ? null : mobileFullscreen ? (
           <>
             <button
               type="button"
@@ -2583,6 +2835,7 @@ export function MapView({
           </>
         )}
 
+        {!runnerVisible ? (
         <div
           data-tour="map-controls"
           className={`absolute ${
@@ -2719,10 +2972,70 @@ export function MapView({
             </div>
           </div>
         </div>
+        ) : null}
 
         {tripRunner && runnerVisible ? (
           <div className="hidden md:block">
             <TripRunnerBar runner={tripRunner} variant="desktop" />
+          </div>
+        ) : null}
+
+        {runnerActive && tripRunner ? (
+          <div className="pointer-events-auto absolute right-3 top-1/2 z-[1005] flex -translate-y-1/2 flex-col items-end gap-2">
+            <button
+              type="button"
+              onClick={tripRunner.toggleOrientation}
+              title={navOrientation === 'heading' ? t('navigation.headingUp') : t('navigation.northUp')}
+              aria-label={navOrientation === 'heading' ? t('navigation.headingUp') : t('navigation.northUp')}
+              aria-pressed={navOrientation === 'heading'}
+              className={`flex h-10 w-10 items-center justify-center rounded-full shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition ${
+                navOrientation === 'heading'
+                  ? 'bg-brand-600 text-white hover:bg-brand-700'
+                  : 'bg-white/95 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Compass className="h-4.5 w-4.5" />
+            </button>
+            <button
+              type="button"
+              onClick={tripRunner.toggleCameraMode}
+              title={navCameraMode === 'overview2d' ? t('navigation.nav3dMode') : t('navigation.overviewMode')}
+              aria-label={navCameraMode === 'overview2d' ? t('navigation.nav3dMode') : t('navigation.overviewMode')}
+              aria-pressed={navCameraMode === 'overview2d'}
+              className={`flex h-10 w-10 items-center justify-center rounded-full shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition ${
+                navCameraMode === 'overview2d'
+                  ? 'bg-brand-600 text-white hover:bg-brand-700'
+                  : 'bg-white/95 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {navCameraMode === 'overview2d' ? (
+                <Navigation className="h-4 w-4" />
+              ) : (
+                <Route className="h-4 w-4" />
+              )}
+            </button>
+            {effectiveGpsMode === 'following' && navCameraMode === 'follow3d' ? (
+              <button
+                type="button"
+                onClick={tripRunner.recenter}
+                title={t('navigation.recenterAria')}
+                aria-label={t('navigation.recenterAria')}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg ring-1 ring-white/40 transition hover:bg-brand-700"
+              >
+                <LocateFixed className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={tripRunner.recenter}
+                title={t('navigation.recenterAria')}
+                aria-label={t('navigation.recenterAria')}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white/95 px-3.5 text-xs font-bold text-brand-700 shadow-lg ring-1 ring-slate-900/10 backdrop-blur transition hover:bg-brand-50"
+              >
+                <LocateFixed className="h-4 w-4 shrink-0" />
+                <span>{t('navigation.recenter')}</span>
+              </button>
+            )}
           </div>
         ) : null}
 

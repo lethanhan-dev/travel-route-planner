@@ -12,6 +12,7 @@ import { OAUTH_STATE_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../src/auth/auth.c
 import { MailerService } from '../src/auth/mailer.service.js';
 import { HttpClient } from '../src/geo/http-client.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
+import { DALAT_BASE } from '../src/trips/dalat-seed.js';
 import { ShareRateLimitGuard } from '../src/trips/share-rate-limit.guard.js';
 import { UTF8_BOM } from '../src/trips/trip-export.js';
 
@@ -466,7 +467,7 @@ describe('Travel Route Planner API (e2e)', () => {
     expect(imported.id).not.toBe(trip.id);
     expect(imported.title).toBe('Đà Lạt 3N2Đ (2)');
     expect(imported.baseName).toBe('Khách sạn: Chợ Đà Lạt');
-    expect(imported.baseLat).toBe(11.9404);
+    expect(imported.baseLat).toBe(DALAT_BASE.lat);
     expect(imported.spots.some((spot) => spot.visited)).toBe(true);
   });
 

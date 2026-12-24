@@ -142,6 +142,10 @@ export function PlannerApp(): React.JSX.Element {
   const pendingOAuthCloneHandledRef = useRef(false);
   const welcomeCheckedForStatusRef = useRef<string | null>(null);
   const tourAutoCheckedRef = useRef(false);
+  const preNavSidebarCollapsedRef = useRef<boolean | null>(null);
+  const prevRunnerVisibleRef = useRef(false);
+  const sidebarCollapsedRef = useRef(sidebarCollapsed);
+  sidebarCollapsedRef.current = sidebarCollapsed;
 
   const closeModal = useCallback(() => setModal(CLOSED_MODAL), []);
 
@@ -167,6 +171,25 @@ export function PlannerApp(): React.JSX.Element {
   const userLocation = gps.location;
   const setSeedLocation = gps.setSeedLocation;
   const tripRunner = useTripRunner(planner, gps);
+  const runnerVisible = tripRunner.status !== 'idle';
+
+  useEffect(() => {
+    const wasVisible = prevRunnerVisibleRef.current;
+    prevRunnerVisibleRef.current = runnerVisible;
+    if (!wasVisible && runnerVisible) {
+      if (isDesktop) {
+        preNavSidebarCollapsedRef.current = sidebarCollapsedRef.current;
+        setSidebarCollapsed(true);
+      }
+      return;
+    }
+    if (wasVisible && !runnerVisible) {
+      if (preNavSidebarCollapsedRef.current !== null) {
+        setSidebarCollapsed(preNavSidebarCollapsedRef.current);
+        preNavSidebarCollapsedRef.current = null;
+      }
+    }
+  }, [runnerVisible, isDesktop]);
 
   const editingTrip = planner.trips.find((trip) => trip.id === editingTripId) ?? null;
   const anyModalOpen =

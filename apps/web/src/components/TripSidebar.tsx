@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Calendar,
@@ -35,6 +36,14 @@ import { dayColorForNumber, styleForClusterKey } from '../lib/clusterColors';
 import { formatKm, initialsOf } from '../lib/format';
 import { GeolocationError, requestCurrentLocation } from '../lib/geolocation';
 import { navigateTo } from '../lib/routes';
+import {
+  MIN_SIDEBAR_TOP_PX,
+  SIDEBAR_RESIZE_STEP_PX,
+  clampSidebarTopHeightWithContent,
+  computeEffectiveMaxTopHeight,
+  readStoredSidebarTopHeight,
+  writeStoredSidebarTopHeight,
+} from '../lib/sidebarResize';
 import { AccountModal } from './AccountModal';
 import { AllSpotsList } from './AllSpotsList';
 import { ClusterCard } from './ClusterCard';
@@ -80,8 +89,30 @@ export function TripSidebar({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const tripMenuRef = useRef<HTMLDivElement>(null);
+  const tripMenuPortalRef = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const topSectionRef = useRef<HTMLDivElement>(null);
+  const topContentRef = useRef<HTMLDivElement>(null);
+  const pendingScrollDeltaRef = useRef<number>(0);
+  const resizerRef = useRef<HTMLDivElement>(null);
   const baseTouchedRef = useRef(false);
   const lastTripIdRef = useRef<string | null>(null);
+  const [topHeight, setTopHeight] = useState<number | null>(() => readStoredSidebarTopHeight());
+  const [topContentHeight, setTopContentHeight] = useState<number | null>(null);
+  const [availableHeight, setAvailableHeight] = useState<number>(0);
+  const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
+  const [tripMenuRect, setTripMenuRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+  } | null>(null);
+  const dragResizeRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startHeight: number;
+    latestHeight: number;
+  } | null>(null);
 
   useEffect(() => {
     if (planner.hasBase && !baseTouchedRef.current) {
@@ -124,13 +155,232 @@ export function TripSidebar({
       return;
     }
     const onDown = (event: MouseEvent): void => {
-      if (!tripMenuRef.current?.contains(event.target as Node)) {
+      const target = event.target instanceof Node ? event.target : null;
+      if (!target) {
+        return;
+      }
+      if (
+        tripMenuRef.current?.contains(target) ||
+        tripMenuPortalRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setTripMenu(false);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
         setTripMenu(false);
       }
     };
+    const close = (): void => {
+      setTripMenu(false);
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    const topSection = topSectionRef.current;
+    topSection?.addEventListener('scroll', close);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      topSection?.removeEventListener('scroll', close);
+    };
   }, [tripMenu]);
+
+  useEffect(() => {
+    const aside = asideRef.current;
+    if (!aside) {
+      return;
+    }
+    const measure = (): void => {
+      const asideHeight = aside.getBoundingClientRect().height;
+      const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 0;
+      const resizerHeight = clustersExpanded
+        ? 0
+        : (resizerRef.current?.getBoundingClientRect().height ?? 10);
+      setAvailableHeight(Math.max(0, Math.floor(asideHeight - headerHeight - resizerHeight)));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(aside);
+    if (headerRef.current) {
+      observer.observe(headerRef.current);
+    }
+    return () => observer.disconnect();
+  }, [clustersExpanded]);
+
+  useEffect(() => {
+    if (clustersExpanded) {
+      return;
+    }
+    const content = topContentRef.current;
+    if (!content) {
+      return;
+    }
+    const measureContent = (): void => {
+      const next = Math.ceil(content.getBoundingClientRect().height);
+      if (next > 0) {
+        setTopContentHeight((prev) => (prev === next ? prev : next));
+      }
+    };
+    measureContent();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measureContent);
+      return () => window.removeEventListener('resize', measureContent);
+    }
+    const observer = new ResizeObserver(measureContent);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [clustersExpanded]);
+
+  const effectiveMaxTopHeight = computeEffectiveMaxTopHeight(availableHeight, topContentHeight);
+  const effectiveMinTopHeight = Math.min(MIN_SIDEBAR_TOP_PX, effectiveMaxTopHeight);
+  const effectiveTopHeight =
+    topHeight !== null
+      ? availableHeight > 0
+        ? clampSidebarTopHeightWithContent(topHeight, availableHeight, topContentHeight)
+        : Math.max(MIN_SIDEBAR_TOP_PX, Math.round(topHeight))
+      : null;
+
+  useLayoutEffect(() => {
+    const delta = pendingScrollDeltaRef.current;
+    if (delta === 0) {
+      return;
+    }
+    pendingScrollDeltaRef.current = 0;
+    const el = topSectionRef.current;
+    if (!el) {
+      return;
+    }
+    el.scrollTop = Math.max(0, el.scrollTop + delta);
+  }, [effectiveTopHeight]);
+
+  const currentAriaValue = Math.min(
+    effectiveMaxTopHeight,
+    Math.max(
+      effectiveMinTopHeight,
+      effectiveTopHeight ??
+        Math.round(topSectionRef.current?.getBoundingClientRect().height ?? MIN_SIDEBAR_TOP_PX),
+    ),
+  );
+
+  const handleToggleTripMenu = (): void => {
+    if (tripMenu) {
+      setTripMenu(false);
+      return;
+    }
+    const rect = tripMenuRef.current?.getBoundingClientRect();
+    if (rect) {
+      setTripMenuRect({ left: rect.left, top: rect.bottom + 4, width: rect.width });
+    }
+    setTripMenu(true);
+  };
+
+  const handleResizeReset = (): void => {
+    pendingScrollDeltaRef.current = 0;
+    setTopHeight(null);
+    writeStoredSidebarTopHeight(null);
+  };
+
+  const handleResizePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+    const measured = Math.round(
+      topSectionRef.current?.getBoundingClientRect().height ??
+        effectiveTopHeight ??
+        MIN_SIDEBAR_TOP_PX,
+    );
+    const startHeight =
+      availableHeight > 0
+        ? clampSidebarTopHeightWithContent(measured, availableHeight, topContentHeight)
+        : Math.max(MIN_SIDEBAR_TOP_PX, measured);
+    pendingScrollDeltaRef.current = 0;
+    dragResizeRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight,
+      latestHeight: startHeight,
+    };
+    setIsDraggingResize(true);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture may fail for synthetic or already-released pointers.
+    }
+  };
+
+  const handleResizePointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const drag = dragResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    const prev = drag.latestHeight;
+    const next = clampSidebarTopHeightWithContent(
+      drag.startHeight + (event.clientY - drag.startY),
+      availableHeight,
+      topContentHeight,
+    );
+    if (next !== prev) {
+      pendingScrollDeltaRef.current += prev - next;
+      drag.latestHeight = next;
+      setTopHeight(next);
+    }
+  };
+
+  const handleResizePointerEnd = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const drag = dragResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    writeStoredSidebarTopHeight(drag.latestHeight);
+    dragResizeRef.current = null;
+    setIsDraggingResize(false);
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Pointer capture may already be released.
+    }
+  };
+
+  const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const prev = Math.round(
+      topSectionRef.current?.getBoundingClientRect().height ??
+        effectiveTopHeight ??
+        MIN_SIDEBAR_TOP_PX,
+    );
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      handleResizeReset();
+      return;
+    }
+    let desired: number;
+    if (event.key === 'ArrowUp') {
+      desired = prev - SIDEBAR_RESIZE_STEP_PX;
+    } else if (event.key === 'ArrowDown') {
+      desired = prev + SIDEBAR_RESIZE_STEP_PX;
+    } else if (event.key === 'Home') {
+      desired = effectiveMinTopHeight;
+    } else if (event.key === 'End') {
+      desired = effectiveMaxTopHeight;
+    } else {
+      return;
+    }
+    const next = clampSidebarTopHeightWithContent(desired, availableHeight, topContentHeight);
+    event.preventDefault();
+    if (next !== prev) {
+      pendingScrollDeltaRef.current += prev - next;
+      setTopHeight(next);
+      writeStoredSidebarTopHeight(next);
+    }
+  };
 
   const totalKm = clusters.reduce(
     (sum, cluster) => sum + (planner.routeOfCluster(cluster.key)?.totalDistanceKm ?? 0),
@@ -182,9 +432,15 @@ export function TripSidebar({
   };
 
   return (
-    <aside className="flex h-full w-[380px] shrink-0 flex-col border-r border-slate-200 bg-white">
+    <aside
+      ref={asideRef}
+      className="flex h-full w-[380px] shrink-0 flex-col border-r border-slate-200 bg-white"
+    >
       {/* ------------------------------------------------------------ header */}
-      <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
+      <header
+        ref={headerRef}
+        className="flex items-center gap-2 border-b border-slate-100 px-4 py-3"
+      >
         {isGuest ? (
           <button
             type="button"
@@ -293,15 +549,27 @@ export function TripSidebar({
 
       {/* ---------------------------------------------------- trip + base */}
       <div
-        className={`space-y-2 border-b border-slate-100 px-4 py-3 ${
-          clustersExpanded ? 'hidden' : ''
-        }`}
+        ref={topSectionRef}
+        className={
+          clustersExpanded
+            ? 'hidden'
+            : 'shrink-0 overflow-y-auto thin-scrollbar'
+        }
+        style={
+          !clustersExpanded
+            ? {
+                height: effectiveTopHeight !== null ? `${effectiveTopHeight}px` : undefined,
+                maxHeight: availableHeight > 0 ? `${effectiveMaxTopHeight}px` : undefined,
+              }
+            : undefined
+        }
       >
+        <div ref={topContentRef} className="space-y-2 px-4 py-3">
         <div className="flex items-center gap-1.5">
           <div ref={tripMenuRef} data-tour="trip-selector" className="relative min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => setTripMenu((current) => !current)}
+              onClick={handleToggleTripMenu}
               aria-expanded={tripMenu}
               className="flex w-full items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-left transition hover:bg-slate-100"
             >
@@ -320,71 +588,84 @@ export function TripSidebar({
                 className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition ${tripMenu ? 'rotate-180' : ''}`}
               />
             </button>
-            {tripMenu ? (
-              <div className="absolute inset-x-0 top-full z-[1050] mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl thin-scrollbar">
-                {trips.map((trip) => (
-                  <button
-                    key={trip.id}
-                    type="button"
-                    onClick={() => {
-                      planner.selectTrip(trip.id);
-                      setTripMenu(false);
+            {tripMenu && tripMenuRect !== null && typeof document !== 'undefined'
+              ? createPortal(
+                  <div
+                    ref={tripMenuPortalRef}
+                    style={{
+                      position: 'fixed',
+                      left: tripMenuRect.left,
+                      top: tripMenuRect.top,
+                      width: tripMenuRect.width,
+                      zIndex: 1050,
                     }}
-                    className={`flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs transition ${
-                      trip.id === activeTrip?.id
-                        ? 'bg-brand-50/70 font-semibold text-brand-700'
-                        : 'text-slate-600 hover:bg-slate-50'
-                    }`}
+                    className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl thin-scrollbar"
                   >
-                    <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                      {trip.id === activeTrip?.id ? <Check className="h-3.5 w-3.5" /> : null}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{trip.title}</span>
-                    <span className="shrink-0 text-[10px] text-slate-500">
-                      {t('format.spotCount', { count: trip.spots.length })}
-                    </span>
-                  </button>
-                ))}
-                <div className="my-1 border-t border-slate-100" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTripMenu(false);
-                    handlers.onOpenCreateTrip();
-                  }}
-                  className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {t('sidebar.newTrip')}
-                </button>
-                {activeTrip ? (
-                  <>
+                    {trips.map((trip) => (
+                      <button
+                        key={trip.id}
+                        type="button"
+                        onClick={() => {
+                          planner.selectTrip(trip.id);
+                          setTripMenu(false);
+                        }}
+                        className={`flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs transition ${
+                          trip.id === activeTrip?.id
+                            ? 'bg-brand-50/70 font-semibold text-brand-700'
+                            : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                          {trip.id === activeTrip?.id ? <Check className="h-3.5 w-3.5" /> : null}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{trip.title}</span>
+                        <span className="shrink-0 text-[10px] text-slate-500">
+                          {t('format.spotCount', { count: trip.spots.length })}
+                        </span>
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-slate-100" />
                     <button
                       type="button"
                       onClick={() => {
                         setTripMenu(false);
-                        handlers.onEditTrip(activeTrip);
+                        handlers.onOpenCreateTrip();
                       }}
                       className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                      {t('sidebar.editTrip')}
+                      <Plus className="h-3.5 w-3.5" />
+                      {t('sidebar.newTrip')}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTripMenu(false);
-                        setDeleteOpen(true);
-                      }}
-                      className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      {t('sidebar.deleteTrip')}
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
+                    {activeTrip ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTripMenu(false);
+                            handlers.onEditTrip(activeTrip);
+                          }}
+                          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          {t('sidebar.editTrip')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTripMenu(false);
+                            setDeleteOpen(true);
+                          }}
+                          className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-xs font-medium text-rose-600 transition hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {t('sidebar.deleteTrip')}
+                        </button>
+                      </>
+                    ) : null}
+                  </div>,
+                  document.body,
+                )
+              : null}
           </div>
           {activeTrip ? (
             <button
@@ -515,6 +796,7 @@ export function TripSidebar({
             onCreate={handlers.onCreateSpot}
             onError={(message) => planner.notify(message, 'error')}
             onPickOnMap={handlers.onStartMapPickFromOmnibox}
+            portalDropdown
           />
         </div>
 
@@ -575,9 +857,42 @@ export function TripSidebar({
             </div>
           ) : null}
         </div>
+        </div>
       </div>
 
+      {!clustersExpanded ? (
+        <div
+          ref={resizerRef}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={t('sidebar.resizeSectionsAria')}
+          aria-valuemin={effectiveMinTopHeight}
+          aria-valuemax={effectiveMaxTopHeight}
+          aria-valuenow={currentAriaValue}
+          title={t('sidebar.resizeSectionsTitle')}
+          tabIndex={0}
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerEnd}
+          onPointerCancel={handleResizePointerEnd}
+          onLostPointerCapture={handleResizePointerEnd}
+          onDoubleClick={handleResizeReset}
+          onKeyDown={handleResizeKeyDown}
+          className={`group relative flex h-2.5 shrink-0 cursor-row-resize touch-none select-none items-center justify-center border-y border-slate-100 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500/40 ${
+            isDraggingResize ? 'bg-brand-50' : 'bg-slate-50/70 hover:bg-brand-50/70'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1 w-10 rounded-full transition-colors ${
+              isDraggingResize ? 'bg-brand-600' : 'bg-slate-300/80 group-hover:bg-brand-500'
+            }`}
+          />
+        </div>
+      ) : null}
+
       {/* --------------------------------------------------------- clusters */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         data-tour="day-itinerary"
         className="shrink-0 space-y-1.5 border-b border-slate-100 bg-white px-3 pt-2.5 pb-2"
@@ -871,6 +1186,7 @@ export function TripSidebar({
             })}
           </div>
         )}
+      </div>
       </div>
 
       <DaySpotPickerModal

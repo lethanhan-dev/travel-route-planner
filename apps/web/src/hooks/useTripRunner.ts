@@ -4,12 +4,18 @@ import {
   buildLiveGoogleMapsUrl,
   estimateRemainingMetrics,
   findNextUnvisitedSpot,
+  resolveNavigationHeading,
+  resolveNextManeuver,
   shouldReroute,
+  type ActiveManeuver,
 } from '../lib/liveNavigation';
+import { createScreenWakeLock } from '../lib/wakeLock';
 import type { GpsTrackingMode, LiveGpsTracking } from './useLiveGpsTracking';
 import type { TripPlanner } from './useTripPlanner';
 
 export type TripRunnerStatus = 'idle' | 'active' | 'completed';
+export type NavCameraMode = 'follow3d' | 'overview2d';
+export type NavOrientation = 'heading' | 'north';
 
 export interface TripRunnerController {
   status: TripRunnerStatus;
@@ -29,10 +35,17 @@ export interface TripRunnerController {
   completedCount: number;
   signalLost: boolean;
   gpsMode: GpsTrackingMode;
+  navCameraMode: NavCameraMode;
+  navOrientation: NavOrientation;
+  nextManeuver: ActiveManeuver | null;
+  headingDeg: number | null;
   startSpot: (spot: Spot, clusterKey: string) => void;
   selectSpot: (spot: Spot) => void;
   markArrived: () => Promise<void>;
   stop: () => void;
+  toggleCameraMode: () => void;
+  toggleOrientation: () => void;
+  recenter: () => void;
 }
 
 type RunnerState =
@@ -62,6 +75,9 @@ function isAbortError(error: unknown): boolean {
 
 export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripRunnerController {
   const [state, setState] = useState<RunnerState>({ status: 'idle' });
+  const [navCameraMode, setNavCameraMode] = useState<NavCameraMode>('follow3d');
+  const [navOrientation, setNavOrientation] = useState<NavOrientation>('heading');
+  const wakeLockRef = useRef(createScreenWakeLock());
   const lastRerouteAtRef = useRef(0);
   const routeSeqRef = useRef(0);
   const routeAbortRef = useRef<AbortController | null>(null);
@@ -98,11 +114,14 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
   const toggleVisited = planner.toggleVisited;
   const stopTracking = gps.stopTracking;
   const startFollowing = gps.startFollowing;
+  const releaseFollow = gps.releaseFollow;
 
   const startSpot = useCallback(
     (spot: Spot, nextClusterKey: string) => {
       abortInFlightRoute();
       lastRerouteAtRef.current = 0;
+      setNavCameraMode('follow3d');
+      setNavOrientation('heading');
       setState({
         status: 'active',
         tripId: activeTripId,
@@ -200,9 +219,46 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
   const stop = useCallback(() => {
     abortInFlightRoute();
     lastRerouteAtRef.current = 0;
+    setNavCameraMode('follow3d');
+    setNavOrientation('heading');
     setState({ status: 'idle' });
     stopTracking();
   }, [abortInFlightRoute, stopTracking]);
+
+  const toggleCameraMode = useCallback(() => {
+    if (navCameraMode === 'follow3d') {
+      setNavCameraMode('overview2d');
+      releaseFollow();
+    } else {
+      setNavCameraMode('follow3d');
+      startFollowing();
+    }
+  }, [navCameraMode, releaseFollow, startFollowing]);
+
+  const toggleOrientation = useCallback(() => {
+    setNavOrientation((current) => (current === 'heading' ? 'north' : 'heading'));
+  }, []);
+
+  const recenter = useCallback(() => {
+    setNavCameraMode('follow3d');
+    startFollowing();
+  }, [startFollowing]);
+
+  useEffect(() => {
+    const wakeLock = wakeLockRef.current;
+    if (state.status === 'active') {
+      void wakeLock.acquire();
+    } else {
+      void wakeLock.release();
+    }
+  }, [state.status]);
+
+  useEffect(() => {
+    const wakeLock = wakeLockRef.current;
+    return () => {
+      void wakeLock.release();
+    };
+  }, []);
 
   useEffect(() => {
     if (state.status === 'idle') {
@@ -211,6 +267,8 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
     if ((planner.activeTrip?.id ?? null) !== state.tripId) {
       abortInFlightRoute();
       lastRerouteAtRef.current = 0;
+      setNavCameraMode('follow3d');
+      setNavOrientation('heading');
       setState({ status: 'idle' });
       stopTracking();
       return;
@@ -218,6 +276,8 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
     if (state.status === 'active' && !planner.spotById.has(state.spotId)) {
       abortInFlightRoute();
       lastRerouteAtRef.current = 0;
+      setNavCameraMode('follow3d');
+      setNavOrientation('heading');
       setState({ status: 'idle' });
       stopTracking();
     }
@@ -309,6 +369,14 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
   }
 
   const googleMapsUrl = activeSpot ? buildLiveGoogleMapsUrl(gps.location, activeSpot) : null;
+  const nextManeuver =
+    state.status === 'active' && activeSpot
+      ? resolveNextManeuver(gps.location, activeSpot, route)
+      : null;
+  const headingDeg =
+    state.status === 'active' && activeSpot && gps.location
+      ? resolveNavigationHeading(gps.location, activeSpot, route)
+      : null;
 
   return {
     status: state.status,
@@ -328,9 +396,16 @@ export function useTripRunner(planner: TripPlanner, gps: LiveGpsTracking): TripR
     completedCount,
     signalLost: gps.signalLost,
     gpsMode: gps.mode,
+    navCameraMode,
+    navOrientation,
+    nextManeuver,
+    headingDeg,
     startSpot,
     selectSpot,
     markArrived,
     stop,
+    toggleCameraMode,
+    toggleOrientation,
+    recenter,
   };
 }

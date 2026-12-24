@@ -200,6 +200,7 @@ export interface PlannerActions {
   spotsOfCluster: (cluster: Cluster) => Spot[];
   googleMapsFor: (cluster: Cluster) => { url: string; waypointCount: number; warnings: MessageRef[] };
   routeOfCluster: (clusterKey: string) => RoutePlan | null;
+  retryRoutes: () => void;
   clusterScheduleOf: (clusterKey: string) => { dayNumber: number | null; startTime: string | null };
   updateClusterSchedule: (clusterKey: string, patch: ClusterSchedulePayload) => Promise<void>;
   /** Removes an itinerary day, moving its groups (and all later days) back one day. */
@@ -207,6 +208,10 @@ export interface PlannerActions {
   geoClusterOfSpot: (spotId: string) => ClusterPreview | null;
   addDay: () => number;
   assignSpotsToDay: (dayNumber: number, selectedSpotIds: readonly string[]) => Promise<boolean>;
+  assignManySpotsToDay: (
+    spotIds: readonly string[],
+    dayNumber: number | null,
+  ) => Promise<boolean>;
   setSpotDay: (spotId: string, dayNumber: number | null) => Promise<void>;
   assignClusterToDay: (
     clusterKey: string,
@@ -227,6 +232,25 @@ export type TripPlanner = PlannerSnapshot & PlannerActions;
 
 const SETTINGS_DEBOUNCE_MS = 350;
 const ROUTE_DEBOUNCE_MS = 350;
+const ROUTE_CACHE_MAX = 200;
+const ROUTE_RETRY_DELAYS_MS = [2_000, 5_000, 12_000] as const;
+
+function stopCoordSignature(stops: readonly { lat: number; lng: number }[]): string {
+  return stops.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join('|');
+}
+
+function hasDistinctStops(stops: readonly { lat: number; lng: number }[]): boolean {
+  if (stops.length < 2) {
+    return false;
+  }
+  const first = stops[0];
+  if (!first) {
+    return false;
+  }
+  return stops.some(
+    (s) => Math.abs(s.lat - first.lat) > 1e-5 || Math.abs(s.lng - first.lng) > 1e-5,
+  );
+}
 
 /** Slider bounds mirrored by the settings panel. */
 export const MIN_CORE_RADIUS_KM = 0.5;
@@ -520,6 +544,11 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const [routes, setRoutes] = useState<Record<string, RoutePlan>>({});
   const [routesKey, setRoutesKey] = useState('');
   const [routesLoading, setRoutesLoading] = useState(false);
+  const [routeRetryNonce, setRouteRetryNonce] = useState(0);
+  const routeCacheRef = useRef<Map<string, RoutePlan>>(new Map());
+  const autoRetryCountRef = useRef(0);
+  const autoRetryTimerRef = useRef<number | null>(null);
+  const lastRouteInputKeyRef = useRef('');
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -724,9 +753,13 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const addDay = useCallback((): number => {
     const maxDay = Math.max(0, ...tripDays.days, ...extraDays);
     const nextDay = Math.min(MAX_TRIP_DAYS, maxDay + 1);
+    const alreadyExists = tripDays.days.includes(nextDay) || extraDays.includes(nextDay);
     setExtraDays((current) => (current.includes(nextDay) ? current : [...current, nextDay]));
+    if (!alreadyExists) {
+      notify(i18n.t('itinerary.dayAddedToast', { day: nextDay }), 'info');
+    }
     return nextDay;
-  }, [tripDays.days, extraDays]);
+  }, [tripDays.days, extraDays, notify]);
 
   const previewClusterForSpot = useCallback(
     (draft: {
@@ -921,6 +954,8 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   baseRef.current = base;
   const clusterMetaRef = useRef(customOrderByKey);
   clusterMetaRef.current = customOrderByKey;
+  const routesStateRef = useRef(routes);
+  routesStateRef.current = routes;
 
   const clusterSignature = allClusters
     .map((cluster) => {
@@ -934,11 +969,25 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
   const baseKey = base ? `${base.lat.toFixed(5)},${base.lng.toFixed(5)}` : 'none';
   const routeInputKey = `${baseKey}|${clusterSignature}`;
 
+  const retryRoutes = useCallback(() => {
+    if (autoRetryTimerRef.current !== null) {
+      window.clearTimeout(autoRetryTimerRef.current);
+      autoRetryTimerRef.current = null;
+    }
+    autoRetryCountRef.current = 0;
+    setRouteRetryNonce((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     const current = clustersRef.current;
     const lookup = spotByIdRef.current;
     const anchor = baseRef.current;
     const orderMap = clusterMetaRef.current;
+
+    if (lastRouteInputKeyRef.current !== routeInputKey) {
+      lastRouteInputKeyRef.current = routeInputKey;
+      autoRetryCountRef.current = 0;
+    }
 
     if (current.length === 0) {
       setRoutes({});
@@ -959,15 +1008,33 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     setRoutesLoading(true);
 
     const timer = window.setTimeout(() => {
-      const requests = current.map(async (cluster) => {
+      const stopsForCluster = current.map((cluster) => {
         const ordered = orderClusterSpots(collect(cluster), anchor, orderFor(cluster)).spots;
-        const stops = anchor
+        return anchor
           ? [{ lat: anchor.lat, lng: anchor.lng, name: 'Base' }, ...ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }))]
           : ordered.map((spot) => ({ lat: spot.lat, lng: spot.lng, name: spot.name }));
+      });
+
+      const requests = current.map(async (cluster, index) => {
+        const stops = stopsForCluster[index] ?? [];
         if (cluster.key === UNSCHEDULED_DAY_KEY || stops.length < 2) {
           return [cluster.key, buildHaversineRoute(collect(cluster), anchor, orderFor(cluster))] as const;
         }
+        const sig = stopCoordSignature(stops);
+        const cached = routeCacheRef.current.get(sig);
+        if (cached) {
+          return [cluster.key, cached] as const;
+        }
         const plan = await client.route(stops, controller.signal);
+        if (plan.source === 'osrm') {
+          if (routeCacheRef.current.size >= ROUTE_CACHE_MAX) {
+            const oldestKey = routeCacheRef.current.keys().next().value;
+            if (oldestKey !== undefined) {
+              routeCacheRef.current.delete(oldestKey);
+            }
+          }
+          routeCacheRef.current.set(sig, plan);
+        }
         return [cluster.key, plan] as const;
       });
 
@@ -977,22 +1044,45 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
             return;
           }
           const next: Record<string, RoutePlan> = {};
+          let hadUnexpectedFallback = false;
           results.forEach((result, index) => {
             const cluster = current[index];
             if (!cluster) {
               return;
             }
+            const expectsOsrm =
+              cluster.key !== UNSCHEDULED_DAY_KEY &&
+              hasDistinctStops(stopsForCluster[index] ?? []);
             if (result.status === 'fulfilled') {
               next[result.value[0]] = result.value[1];
+              if (expectsOsrm && result.value[1].source === 'haversine') {
+                hadUnexpectedFallback = true;
+              }
               return;
             }
             if (result.reason instanceof DOMException && result.reason.name === 'AbortError') {
               return;
             }
             next[cluster.key] = buildHaversineRoute(collect(cluster), anchor, orderFor(cluster));
+            if (expectsOsrm) {
+              hadUnexpectedFallback = true;
+            }
           });
           setRoutes(next);
           setRoutesKey(routeInputKey);
+          if (
+            hadUnexpectedFallback &&
+            autoRetryCountRef.current < ROUTE_RETRY_DELAYS_MS.length
+          ) {
+            const retryDelay = ROUTE_RETRY_DELAYS_MS[autoRetryCountRef.current];
+            if (retryDelay !== undefined) {
+              autoRetryTimerRef.current = window.setTimeout(() => {
+                autoRetryTimerRef.current = null;
+                setRouteRetryNonce((n) => n + 1);
+              }, retryDelay);
+              autoRetryCountRef.current += 1;
+            }
+          }
         })
         .finally(() => {
           if (!cancelled) {
@@ -1003,10 +1093,31 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
 
     return () => {
       cancelled = true;
+      if (autoRetryTimerRef.current !== null) {
+        window.clearTimeout(autoRetryTimerRef.current);
+        autoRetryTimerRef.current = null;
+      }
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [clusterSignature, routeInputKey, baseKey, client]);
+  }, [clusterSignature, routeInputKey, baseKey, client, routeRetryNonce]);
+
+  useEffect(() => {
+    const onOnline = (): void => {
+      const currentRoutes = routesStateRef.current;
+      const hasFallback = Object.entries(currentRoutes).some(
+        ([key, plan]) =>
+          key !== UNSCHEDULED_DAY_KEY &&
+          plan.source === 'haversine' &&
+          plan.totalDistanceKm > 0,
+      );
+      if (hasFallback) {
+        retryRoutes();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [retryRoutes]);
 
   /* ----------------------------------------------------------------- trips */
 
@@ -1699,6 +1810,12 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       }
       const payload = buildDayAssignmentPayload(overrides);
       const saved = await commitDayAssignment(tripId, payload);
+      if (saved !== null) {
+        notify(
+          i18n.t('itinerary.daySpotsSavedToast', { count: selected.length, day: dayNumber }),
+          'success',
+        );
+      }
       return saved !== null;
     },
     [
@@ -1706,6 +1823,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       buildDayAssignmentPayload,
       commitDayAssignment,
       effectiveSpotDays,
+      notify,
       spots,
     ],
   );
@@ -1724,9 +1842,57 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       const tripId = activeTripId;
       const overrides = new Map<string, number | null>([[spotId, dayNumber]]);
       const payload = buildDayAssignmentPayload(overrides);
-      await commitDayAssignment(tripId, payload);
+      const saved = await commitDayAssignment(tripId, payload);
+      if (saved !== null) {
+        if (dayNumber !== null) {
+          notify(i18n.t('itinerary.daySpotMovedToast', { day: dayNumber }), 'success');
+        } else {
+          notify(i18n.t('itinerary.daySpotClearedToast'), 'info');
+        }
+      }
     },
-    [activeTripId, buildDayAssignmentPayload, commitDayAssignment, spots],
+    [activeTripId, buildDayAssignmentPayload, commitDayAssignment, notify, spots],
+  );
+
+  const assignManySpotsToDay = useCallback(
+    async (spotIds: readonly string[], dayNumber: number | null): Promise<boolean> => {
+      if (!activeTripId) {
+        return false;
+      }
+      if (dayNumber !== null && !isValidDayNumber(dayNumber)) {
+        return false;
+      }
+      const existingIds = new Set(spots.map((spot) => spot.id));
+      const validIds = dedupeIds(spotIds).filter((spotId) => existingIds.has(spotId));
+      if (validIds.length === 0) {
+        return true;
+      }
+      const tripId = activeTripId;
+      const overrides = new Map<string, number | null>();
+      for (const spotId of validIds) {
+        overrides.set(spotId, dayNumber);
+      }
+      const payload = buildDayAssignmentPayload(overrides);
+      const saved = await commitDayAssignment(tripId, payload);
+      if (saved !== null) {
+        if (dayNumber !== null) {
+          notify(
+            i18n.t('itinerary.bulkAssignedDayToast', {
+              count: validIds.length,
+              day: dayNumber,
+            }),
+            'success',
+          );
+        } else {
+          notify(
+            i18n.t('itinerary.bulkClearedDayToast', { count: validIds.length }),
+            'info',
+          );
+        }
+      }
+      return saved !== null;
+    },
+    [activeTripId, buildDayAssignmentPayload, commitDayAssignment, notify, spots],
   );
 
   const assignClusterToDay = useCallback(
@@ -1764,7 +1930,20 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
         overrides.set(spotId, dayNumber);
       }
       const payload = buildDayAssignmentPayload(overrides);
-      await commitDayAssignment(tripId, payload);
+      const saved = await commitDayAssignment(tripId, payload);
+      if (saved !== null) {
+        if (dayNumber !== null) {
+          notify(
+            i18n.t('itinerary.groupAssignedDayToast', {
+              count: candidates.length,
+              day: dayNumber,
+            }),
+            'success',
+          );
+        } else {
+          notify(i18n.t('itinerary.groupClearedDayToast'), 'info');
+        }
+      }
     },
     [
       activeTripId,
@@ -1772,6 +1951,7 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
       commitDayAssignment,
       effectiveSpotDays,
       fullGeoClusters,
+      notify,
       spots,
     ],
   );
@@ -2166,12 +2346,14 @@ export function useTripPlanner(options: UseTripPlannerOptions = {}): TripPlanner
     spotsOfCluster,
     googleMapsFor,
     routeOfCluster,
+    retryRoutes,
     clusterScheduleOf,
     updateClusterSchedule,
     deleteDay,
     geoClusterOfSpot,
     addDay,
     assignSpotsToDay,
+    assignManySpotsToDay,
     setSpotDay,
     assignClusterToDay,
     updateTripStartDate,

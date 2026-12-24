@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Loader2, Plus, Search, X } from 'lucide-react';
 import { parseMapLink, type GeoPoint, type GeoSearchResult } from '@travel-planner/shared';
@@ -29,6 +30,8 @@ export interface OmniboxProps {
   className?: string;
   /** Invoked when the user asks to pick a spot directly on the map. */
   onPickOnMap?: (query: string) => void;
+  /** Render the results dropdown in a body portal so scrollable ancestors never clip it. */
+  portalDropdown?: boolean;
 }
 
 export function Omnibox({
@@ -40,6 +43,7 @@ export function Omnibox({
   placeholder,
   className = '',
   onPickOnMap,
+  portalDropdown = false,
 }: OmniboxProps): React.JSX.Element {
   const { t } = useTranslation();
   const resolvedPlaceholder = placeholder ?? t('omnibox.placeholder');
@@ -51,12 +55,21 @@ export function Omnibox({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [portalRect, setPortalRect] = useState<{ left: number; top: number; width: number } | null>(
+    null,
+  );
   const sessionTokenRef = useRef<string>(createPlacesSessionToken());
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent): void => {
       const wrapper = wrapperRef.current;
-      if (wrapper && event.target instanceof Node && wrapper.contains(event.target)) {
+      const dropdown = dropdownRef.current;
+      if (
+        event.target instanceof Node &&
+        ((wrapper && wrapper.contains(event.target)) ||
+          (dropdown && dropdown.contains(event.target)))
+      ) {
         return;
       }
       setDropdownOpen(false);
@@ -64,6 +77,39 @@ export function Omnibox({
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, []);
+
+  const portalOpen = portalDropdown && dropdownOpen && !searching && !resolving;
+
+  useLayoutEffect(() => {
+    if (!portalOpen) {
+      return;
+    }
+    const updateRect = (): void => {
+      const wrapper = wrapperRef.current;
+      if (!wrapper) {
+        return;
+      }
+      const rect = wrapper.getBoundingClientRect();
+      const width = Math.max(0, rect.width);
+      const maxLeft = Math.max(8, window.innerWidth - width - 8);
+      const left = Math.min(Math.max(8, rect.left), maxLeft);
+      setPortalRect((previous) =>
+        previous &&
+        previous.left === left &&
+        previous.top === rect.bottom &&
+        previous.width === width
+          ? previous
+          : { left, top: rect.bottom, width },
+      );
+    };
+    updateRect();
+    window.addEventListener('resize', updateRect);
+    window.addEventListener('scroll', updateRect, true);
+    return () => {
+      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('scroll', updateRect, true);
+    };
+  }, [portalOpen]);
 
   const report = useCallback(
     (message: string) => {
@@ -299,7 +345,45 @@ export function Omnibox({
         ) : null}
       </div>
 
-      {showDropdown ? (
+      {showDropdown && portalDropdown && portalRect !== null && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              ref={dropdownRef}
+              style={{
+                position: 'fixed',
+                left: portalRect.left,
+                top: portalRect.top,
+                width: portalRect.width,
+                zIndex: 1050,
+              }}
+            >
+              <SearchDropdown
+                inline
+                results={results}
+                query={query}
+                settled={settledQuery === trimmedQuery}
+                base={base}
+                onSelect={choose}
+                onPickOnMap={
+                  onPickOnMap
+                    ? (q) => {
+                        setDropdownOpen(false);
+                        onPickOnMap(q);
+                      }
+                    : undefined
+                }
+                onPasteQuery={(text) => {
+                  setQuery(text);
+                  setDropdownOpen(true);
+                }}
+                onClipboardError={report}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {showDropdown && !portalDropdown ? (
         <SearchDropdown
           inline={false}
           results={results}
