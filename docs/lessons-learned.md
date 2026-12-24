@@ -98,6 +98,21 @@ Concise log of real repo-specific bugs, setup pitfalls, and deployment gotchas. 
 
 ## Frontend (`apps/web`)
 
+### [2026-12-24] MapLibre GL v6 worker fails under Vite dev without explicit `setWorkerUrl` (`apps/web`, `maplibre`, `vite`)
+- **Symptom:** MapLibre GL v6 logged `Worker failed to load. Check that the worker URL is correct.` in Vite dev and triggered the OSM raster fallback instead of rendering OpenFreeMap Liberty vector tiles.
+- **Root Cause:** `maplibre-gl@6` ships `dist/maplibre-gl-worker.mjs` (and has no default export); Vite dev pre-bundling breaks MapLibre's default relative worker URL resolution.
+- **Prevention:** Use namespace import `import * as maplibregl from 'maplibre-gl'`, import `maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'`, call `maplibregl.setWorkerUrl(maplibreWorkerUrl)` once in [maplibre.ts](../apps/web/src/lib/maplibre.ts), and ignore non-fatal tile/sprite/glyph errors in `attachVectorFallback` once style layers exist.
+
+### [2026-12-24] MapLibre GL v6 `fitBounds` throws `Invalid LngLat (NaN, NaN)` on `maxZoom: undefined` (`apps/web`, `maplibre`)
+- **Symptom:** Loading an authenticated trip threw `Error: Invalid LngLat object: (NaN, NaN)` inside `cameraForBoxAndBearing`.
+- **Root Cause:** Passing an explicit `{ maxZoom: undefined }` property overwrites MapLibre's default `maxZoom`, causing `Math.min(..., undefined)` to evaluate to `NaN`.
+- **Prevention:** Spread `maxZoom` conditionally (`...(options.maxZoom !== undefined ? { maxZoom: options.maxZoom } : {})`) whenever calling `map.fitBounds(...)` in [MapView.tsx](../apps/web/src/components/MapView.tsx).
+
+### [2026-12-24] `SharedTripMap` StrictMode fit skip and lazy `maplibre-gl.css` attribution overlap (`apps/web`, `maplibre`)
+- **Symptom:** `/s/:shareToken` stayed centered on Da Lat in Vite dev (`StrictMode`), and the desktop attribution pill overlapped the bottom-right map controls on both `/app` and `/s/:shareToken`.
+- **Root Cause:** `lastFitSignatureRef` was assigned before checking `isMapReady(map)` and was not reset in map cleanup across React 19 StrictMode remounts; lazy-loaded `maplibre-gl.css` loaded after `index.css` with equal `(0,1,0)` specificity on `.maplibregl-ctrl-bottom-right`.
+- **Prevention:** Reset `lastFitSignatureRef`/`pendingFitRef` in cleanup, gate caching on `isMapReady(map)`, flush pending fits on `map.on('resize')` in [SharedTripMap.tsx](../apps/web/src/components/SharedTripMap.tsx), and boost selector specificity (`.maplibregl-map .maplibregl-ctrl-bottom-right`) in [index.css](../apps/web/src/index.css).
+
 ### [2026-12-20] Leaflet `Escape` key & orphaned popups on programmatic focus clears (`apps/web`)
 - **Symptom:** Pressing `Escape` did nothing after clicking a marker or sidebar spot, and `Fit All`, cluster focus, or day-filter changes cleared spot highlight while leaving the old popup open.
 - **Root Cause:** Leaflet's built-in keyboard handler only fires while `.leaflet-container` holds focus (markers/buttons steal focus), and resetting React focus state does not close Leaflet popups.
