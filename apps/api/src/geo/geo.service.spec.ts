@@ -953,6 +953,163 @@ describe('RoutingService', () => {
     expect(url.startsWith('https://osrm.example.com/route/v1/driving/')).toBe(true);
     expect(url).not.toContain('route/v1//');
   });
+
+  it('extracts OSRM step maneuvers converting [lng, lat] to [lat, lng] and normalizing fields', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 1500,
+            duration: 300,
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [108.4419, 11.9404],
+                [108.4374, 11.9428],
+              ],
+            },
+            legs: [
+              {
+                distance: 1500,
+                duration: 300,
+                steps: [
+                  {
+                    name: 'Trần Phú',
+                    distance: 100.4,
+                    duration: 12.6,
+                    maneuver: {
+                      location: [108.4419, 11.9404],
+                      type: 'depart',
+                      bearing_after: 45.4,
+                    },
+                  },
+                  {
+                    name: '   ',
+                    ref: 'QL20',
+                    distance: 500,
+                    duration: 60,
+                    maneuver: {
+                      location: [108.44, 11.941],
+                      type: 'turn',
+                      modifier: ' right ',
+                      exit: 2,
+                      bearing_after: 90,
+                    },
+                  },
+                  {
+                    name: 'Hồ Xuân Hương',
+                    distance: 899.6,
+                    duration: 227.4,
+                    maneuver: {
+                      location: [108.4374, 11.9428],
+                      type: 'arrive',
+                      modifier: 'straight',
+                      bearing_after: 180,
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    expect(plan.maneuvers).toEqual([
+      {
+        location: [11.9404, 108.4419],
+        type: 'depart',
+        modifier: null,
+        roadName: 'Trần Phú',
+        exit: null,
+        distanceM: 100,
+        durationSec: 13,
+        bearingAfter: 45,
+      },
+      {
+        location: [11.941, 108.44],
+        type: 'turn',
+        modifier: 'right',
+        roadName: 'QL20',
+        exit: 2,
+        distanceM: 500,
+        durationSec: 60,
+        bearingAfter: 90,
+      },
+      {
+        location: [11.9428, 108.4374],
+        type: 'arrive',
+        modifier: 'straight',
+        roadName: 'Hồ Xuân Hương',
+        exit: null,
+        distanceM: 900,
+        durationSec: 227,
+        bearingAfter: 180,
+      },
+    ]);
+  });
+
+  it('omits maneuvers when OSRM steps have no maneuver objects', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 1500,
+            duration: 300,
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [108.4419, 11.9404],
+                [108.4374, 11.9428],
+              ],
+            },
+            legs: [
+              {
+                distance: 1500,
+                duration: 300,
+                steps: [
+                  {
+                    name: 'Trần Phú',
+                    geometry: {
+                      type: 'LineString',
+                      coordinates: [
+                        [108.4419, 11.9404],
+                        [108.4374, 11.9428],
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    expect(plan.source).toBe('osrm');
+    expect(plan.maneuvers).toBeUndefined();
+    expect('maneuvers' in plan).toBe(false);
+  });
 });
 
 describe('PoiService', () => {

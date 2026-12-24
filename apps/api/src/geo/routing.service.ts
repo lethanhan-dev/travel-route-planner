@@ -6,6 +6,7 @@ import {
   MessageCode,
   roundTo,
   type GeoPoint,
+  type RouteManeuver,
   type RoutePlan,
   type RouteStep,
   type Spot,
@@ -26,8 +27,21 @@ interface OsrmGeometryObject {
   coordinates?: unknown;
 }
 
+interface OsrmManeuver {
+  location?: unknown;
+  type?: string;
+  modifier?: string;
+  bearing_after?: number;
+  exit?: number;
+}
+
 interface OsrmStep {
   geometry?: string | OsrmGeometryObject;
+  name?: string;
+  ref?: string;
+  distance?: number;
+  duration?: number;
+  maneuver?: OsrmManeuver;
 }
 
 interface OsrmLeg {
@@ -203,6 +217,7 @@ export class RoutingService {
 
     const geometry = decodeGeoJsonLine(route.geometry);
     const legGeometries = extractLegGeometries(route.legs, stops);
+    const maneuvers = extractManeuvers(route.legs);
     const steps: RouteStep[] = [];
     let cumulativeKm = 0;
     let cumulativeDurationSec = 0;
@@ -268,6 +283,7 @@ export class RoutingService {
       totalDurationMin,
       geometry,
       ...(legGeometries ? { legGeometries } : {}),
+      ...(maneuvers ? { maneuvers } : {}),
       steps,
     };
   }
@@ -348,6 +364,89 @@ function extractLegGeometries(
 
     return points;
   });
+}
+
+function extractManeuvers(
+  legs: readonly OsrmLeg[] | undefined,
+): RouteManeuver[] | undefined {
+  if (!Array.isArray(legs) || legs.length === 0) {
+    return undefined;
+  }
+
+  const maneuvers: RouteManeuver[] = [];
+  for (const leg of legs) {
+    for (const step of leg.steps ?? []) {
+      const maneuver = step.maneuver;
+      if (!maneuver) {
+        continue;
+      }
+      if (typeof maneuver.type !== 'string' || maneuver.type.trim().length === 0) {
+        continue;
+      }
+      const rawLocation = maneuver.location;
+      if (!Array.isArray(rawLocation) || rawLocation.length < 2) {
+        continue;
+      }
+      const coords = rawLocation as unknown[];
+      const lng = coords[0];
+      const lat = coords[1];
+      if (
+        typeof lng !== 'number' ||
+        typeof lat !== 'number' ||
+        !Number.isFinite(lng) ||
+        !Number.isFinite(lat)
+      ) {
+        continue;
+      }
+
+      const modifier =
+        typeof maneuver.modifier === 'string' && maneuver.modifier.trim().length > 0
+          ? maneuver.modifier.trim()
+          : null;
+      const roadName =
+        (typeof step.name === 'string' && step.name.trim()) ||
+        (typeof step.ref === 'string' && step.ref.trim()) ||
+        null;
+      const exit =
+        typeof maneuver.exit === 'number' &&
+        Number.isInteger(maneuver.exit) &&
+        maneuver.exit > 0
+          ? maneuver.exit
+          : null;
+      const distanceM =
+        typeof step.distance === 'number' &&
+        Number.isFinite(step.distance) &&
+        step.distance >= 0
+          ? Math.round(step.distance)
+          : 0;
+      const durationSec =
+        typeof step.duration === 'number' &&
+        Number.isFinite(step.duration) &&
+        step.duration >= 0
+          ? Math.round(step.duration)
+          : 0;
+      const bearingAfter =
+        typeof maneuver.bearing_after === 'number' &&
+        Number.isFinite(maneuver.bearing_after) &&
+        maneuver.bearing_after >= 0 &&
+        maneuver.bearing_after <= 360
+          ? Math.round(maneuver.bearing_after)
+          : null;
+
+      maneuvers.push({
+        location: [lat, lng],
+        type: maneuver.type.trim(),
+        modifier,
+        roadName,
+        exit,
+        distanceM,
+        durationSec,
+        bearingAfter,
+      });
+    }
+  }
+
+  return maneuvers.length > 0 ? maneuvers : undefined;
 }
 
 function decodeGeoJsonLine(

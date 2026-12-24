@@ -206,6 +206,35 @@ export interface RouteStep {
   etaMin: number;
 }
 
+export type RouteManeuverType =
+  | 'depart'
+  | 'arrive'
+  | 'turn'
+  | 'new name'
+  | 'continue'
+  | 'merge'
+  | 'on ramp'
+  | 'off ramp'
+  | 'fork'
+  | 'roundabout'
+  | 'rotary'
+  | 'roundabout turn'
+  | 'end of road'
+  | 'notification'
+  | string;
+
+export interface RouteManeuver {
+  /** Maneuver coordinate as `[lat, lng]`. */
+  location: [number, number];
+  type: RouteManeuverType;
+  modifier?: string | null;
+  roadName?: string | null;
+  exit?: number | null;
+  distanceM: number;
+  durationSec: number;
+  bearingAfter?: number | null;
+}
+
 export interface RoutePlan {
   profile: RouteProfile;
   source: 'osrm' | 'haversine';
@@ -219,6 +248,8 @@ export interface RoutePlan {
    * - Without `base`: index `i` is `spot[i] -> spot[i + 1]`, length === `Math.max(orderedSpots.length - 1, 0)`.
    */
   legGeometries?: Array<Array<[number, number]>>;
+  /** Optional flattened turn-by-turn maneuvers extracted from OSRM step instructions. */
+  maneuvers?: RouteManeuver[];
   steps: RouteStep[];
 }
 
