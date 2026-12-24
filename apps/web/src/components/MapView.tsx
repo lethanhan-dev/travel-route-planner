@@ -72,6 +72,7 @@ import {
   signedBearingOffsetDeg,
   toLngLat,
   toMapLibrePadding,
+  transformCalmVectorStyle,
   tuplesToLngLatBounds,
   type PolygonFeature,
   type RouteSegmentInput,
@@ -633,6 +634,7 @@ export function MapView({
     const map = new maplibregl.Map({
       container,
       style: VECTOR_STYLE_URL,
+      transformStyle: transformCalmVectorStyle,
       center: DEFAULT_CENTER_LNGLAT,
       zoom: DEFAULT_ZOOM_MAPLIBRE,
       maxZoom: 19,

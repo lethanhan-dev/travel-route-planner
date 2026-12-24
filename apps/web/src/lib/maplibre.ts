@@ -1,5 +1,15 @@
 import * as maplibregl from 'maplibre-gl';
-import type { LngLatBoundsLike, PaddingOptions, StyleSpecification } from 'maplibre-gl';
+import type {
+  BackgroundLayerSpecification,
+  FillExtrusionLayerSpecification,
+  FillLayerSpecification,
+  LayerSpecification,
+  LineLayerSpecification,
+  LngLatBoundsLike,
+  PaddingOptions,
+  StyleSpecification,
+  SymbolLayerSpecification,
+} from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { destinationPoint, type GeoPoint } from '@travel-planner/shared';
 import { computeClusterFocusPadding } from './mapFocus';
@@ -35,6 +45,337 @@ export const RASTER_FALLBACK_STYLE: StyleSpecification = {
     },
   ],
 };
+
+/** Calm pastel Google Maps-inspired palette applied on top of OpenFreeMap Liberty. */
+export const CALM_MAP_PALETTE = {
+  background: '#F1F3F4',
+  park: '#D4F2DD',
+  parkOutline: '#BBE7C9',
+  parkOutlineSoft: '#C3E8CE',
+  wood: '#C3EBD0',
+  grass: '#D4F2DD',
+  pitch: '#CFEFD9',
+  cemetery: '#DCE9DF',
+  residentialLow: 'rgba(232, 234, 237, 0.55)',
+  residentialMid: 'rgba(238, 240, 242, 0.45)',
+  hospital: '#FCE8E6',
+  school: '#ECEFF1',
+  sand: '#F5EFE0',
+  aeroway: '#E8EAED',
+  water: '#AADAFF',
+  building: '#E6E8EC',
+  buildingOutlineLow: 'rgba(214, 218, 224, 0.35)',
+  buildingOutline: '#D6DAE0',
+  building3d: '#E6E8EC',
+  white: '#FFFFFF',
+  motorway: '#BDCAD9',
+  motorwayTunnel: '#CED8E4',
+  motorwayLink: '#C5D1DF',
+  motorwayLinkTunnel: '#D4DDE8',
+  motorwayCasing: '#96A6BA',
+  trunkPrimary: '#CFD8E3',
+  trunkPrimaryTunnel: '#DCE3EC',
+  trunkPrimaryCasing: '#AAB7C7',
+  secondaryTertiaryTunnel: '#F6F8FA',
+  secondaryTertiaryCasing: '#D3DAE3',
+  minorCasing: '#E1E5EA',
+  pathPedestrian: '#E6E9EE',
+  rail: '#C6CDD5',
+  boundary: '#B0B8C2',
+  boundaryMinor: '#C5CCD4',
+  labelStrong: '#3C4043',
+  label: '#5F6368',
+  labelPath: '#7B848E',
+  waterLabel: '#4B83B8',
+  waterwayLabel: '#5B93C6',
+  transitLabel: '#3D6A99',
+} as const;
+
+type BackgroundPaintOverride = Partial<NonNullable<BackgroundLayerSpecification['paint']>>;
+type FillExtrusionPaintOverride = Partial<
+  NonNullable<FillExtrusionLayerSpecification['paint']>
+>;
+type FillPaintOverride = Partial<NonNullable<FillLayerSpecification['paint']>>;
+type LinePaintOverride = Partial<NonNullable<LineLayerSpecification['paint']>>;
+type SymbolPaintOverride = Partial<NonNullable<SymbolLayerSpecification['paint']>>;
+
+const BACKGROUND_PAINT_OVERRIDES: Record<string, BackgroundPaintOverride> = {
+  background: { 'background-color': CALM_MAP_PALETTE.background },
+};
+
+const FILL_PAINT_OVERRIDES: Record<string, FillPaintOverride> = {
+  park: {
+    'fill-color': CALM_MAP_PALETTE.park,
+    'fill-opacity': 0.85,
+    'fill-outline-color': CALM_MAP_PALETTE.parkOutline,
+  },
+  landcover_wood: {
+    'fill-color': CALM_MAP_PALETTE.wood,
+    'fill-opacity': 0.55,
+  },
+  landcover_grass: {
+    'fill-color': CALM_MAP_PALETTE.grass,
+    'fill-opacity': 0.5,
+  },
+  landuse_pitch: { 'fill-color': CALM_MAP_PALETTE.pitch },
+  landuse_track: { 'fill-color': CALM_MAP_PALETTE.pitch },
+  landuse_cemetery: { 'fill-color': CALM_MAP_PALETTE.cemetery },
+  landuse_residential: {
+    'fill-color': [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      9,
+      CALM_MAP_PALETTE.residentialLow,
+      12,
+      CALM_MAP_PALETTE.residentialMid,
+    ],
+  },
+  landuse_hospital: { 'fill-color': CALM_MAP_PALETTE.hospital },
+  landuse_school: { 'fill-color': CALM_MAP_PALETTE.school },
+  landcover_sand: { 'fill-color': CALM_MAP_PALETTE.sand },
+  aeroway_fill: { 'fill-color': CALM_MAP_PALETTE.aeroway },
+  water: { 'fill-color': CALM_MAP_PALETTE.water },
+  building: {
+    'fill-color': CALM_MAP_PALETTE.building,
+    'fill-outline-color': [
+      'interpolate',
+      ['linear'],
+      ['zoom'],
+      13,
+      CALM_MAP_PALETTE.buildingOutlineLow,
+      14,
+      CALM_MAP_PALETTE.buildingOutline,
+    ],
+  },
+};
+
+const FILL_EXTRUSION_PAINT_OVERRIDES: Record<string, FillExtrusionPaintOverride> = {
+  'building-3d': {
+    'fill-extrusion-color': CALM_MAP_PALETTE.building3d,
+    'fill-extrusion-opacity': 0.75,
+  },
+};
+
+const MOTORWAY_CASING_LAYER_IDS = [
+  'road_motorway_casing',
+  'bridge_motorway_casing',
+  'tunnel_motorway_casing',
+  'road_motorway_link_casing',
+  'bridge_motorway_link_casing',
+  'tunnel_motorway_link_casing',
+] as const;
+
+const TRUNK_PRIMARY_CASING_LAYER_IDS = [
+  'road_trunk_primary_casing',
+  'bridge_trunk_primary_casing',
+  'tunnel_trunk_primary_casing',
+] as const;
+
+const SECONDARY_TERTIARY_CASING_LAYER_IDS = [
+  'road_secondary_tertiary_casing',
+  'bridge_secondary_tertiary_casing',
+  'tunnel_secondary_tertiary_casing',
+  'road_link_casing',
+  'bridge_link_casing',
+  'tunnel_link_casing',
+] as const;
+
+const MINOR_CASING_LAYER_IDS = [
+  'road_minor_casing',
+  'road_service_track_casing',
+  'bridge_street_casing',
+  'bridge_service_track_casing',
+  'bridge_path_pedestrian_casing',
+  'tunnel_street_casing',
+  'tunnel_service_track_casing',
+] as const;
+
+const RAIL_LAYER_IDS = [
+  'road_major_rail',
+  'road_major_rail_hatching',
+  'road_transit_rail',
+  'road_transit_rail_hatching',
+  'bridge_major_rail',
+  'bridge_major_rail_hatching',
+  'bridge_transit_rail',
+  'bridge_transit_rail_hatching',
+  'tunnel_major_rail',
+  'tunnel_major_rail_hatching',
+  'tunnel_transit_rail',
+  'tunnel_transit_rail_hatching',
+] as const;
+
+const LINE_PAINT_OVERRIDES: Record<string, LinePaintOverride> = {
+  park_outline: { 'line-color': CALM_MAP_PALETTE.parkOutlineSoft },
+  waterway_tunnel: { 'line-color': CALM_MAP_PALETTE.water },
+  waterway_river: { 'line-color': CALM_MAP_PALETTE.water },
+  waterway_other: { 'line-color': CALM_MAP_PALETTE.water },
+  aeroway_runway: { 'line-color': CALM_MAP_PALETTE.white },
+  aeroway_taxiway: { 'line-color': CALM_MAP_PALETTE.white },
+  road_motorway: { 'line-color': CALM_MAP_PALETTE.motorway },
+  bridge_motorway: { 'line-color': CALM_MAP_PALETTE.motorway },
+  tunnel_motorway: { 'line-color': CALM_MAP_PALETTE.motorwayTunnel },
+  road_motorway_link: { 'line-color': CALM_MAP_PALETTE.motorwayLink },
+  bridge_motorway_link: { 'line-color': CALM_MAP_PALETTE.motorwayLink },
+  tunnel_motorway_link: { 'line-color': CALM_MAP_PALETTE.motorwayLinkTunnel },
+  road_trunk_primary: { 'line-color': CALM_MAP_PALETTE.trunkPrimary },
+  bridge_trunk_primary: { 'line-color': CALM_MAP_PALETTE.trunkPrimary },
+  tunnel_trunk_primary: { 'line-color': CALM_MAP_PALETTE.trunkPrimaryTunnel },
+  road_secondary_tertiary: { 'line-color': CALM_MAP_PALETTE.white },
+  bridge_secondary_tertiary: { 'line-color': CALM_MAP_PALETTE.white },
+  road_link: { 'line-color': CALM_MAP_PALETTE.white },
+  bridge_link: { 'line-color': CALM_MAP_PALETTE.white },
+  tunnel_secondary_tertiary: { 'line-color': CALM_MAP_PALETTE.secondaryTertiaryTunnel },
+  tunnel_link: { 'line-color': CALM_MAP_PALETTE.secondaryTertiaryTunnel },
+  road_path_pedestrian: { 'line-color': CALM_MAP_PALETTE.pathPedestrian },
+  bridge_path_pedestrian: { 'line-color': CALM_MAP_PALETTE.pathPedestrian },
+  tunnel_path_pedestrian: { 'line-color': CALM_MAP_PALETTE.pathPedestrian },
+  boundary_2: { 'line-color': CALM_MAP_PALETTE.boundary },
+  boundary_disputed: { 'line-color': CALM_MAP_PALETTE.boundary },
+  boundary_3: { 'line-color': CALM_MAP_PALETTE.boundaryMinor },
+};
+
+for (const layerId of MOTORWAY_CASING_LAYER_IDS) {
+  LINE_PAINT_OVERRIDES[layerId] = { 'line-color': CALM_MAP_PALETTE.motorwayCasing };
+}
+for (const layerId of TRUNK_PRIMARY_CASING_LAYER_IDS) {
+  LINE_PAINT_OVERRIDES[layerId] = { 'line-color': CALM_MAP_PALETTE.trunkPrimaryCasing };
+}
+for (const layerId of SECONDARY_TERTIARY_CASING_LAYER_IDS) {
+  LINE_PAINT_OVERRIDES[layerId] = { 'line-color': CALM_MAP_PALETTE.secondaryTertiaryCasing };
+}
+for (const layerId of MINOR_CASING_LAYER_IDS) {
+  LINE_PAINT_OVERRIDES[layerId] = { 'line-color': CALM_MAP_PALETTE.minorCasing };
+}
+for (const layerId of RAIL_LAYER_IDS) {
+  LINE_PAINT_OVERRIDES[layerId] = { 'line-color': CALM_MAP_PALETTE.rail };
+}
+
+const STRONG_LABEL_LAYER_IDS = [
+  'label_city',
+  'label_city_capital',
+  'label_town',
+  'label_village',
+  'label_country_1',
+  'label_country_2',
+  'label_country_3',
+] as const;
+
+const SECONDARY_LABEL_LAYER_IDS = ['label_state', 'label_other'] as const;
+
+const MAJOR_ROAD_LABEL_LAYER_IDS = ['highway-name-major', 'highway-name-minor'] as const;
+
+const POI_LABEL_LAYER_IDS = ['poi_r20', 'poi_r7', 'poi_r1', 'airport'] as const;
+
+const WATER_LABEL_LAYER_IDS = ['water_name_point_label', 'water_name_line_label'] as const;
+
+const SYMBOL_PAINT_OVERRIDES: Record<string, SymbolPaintOverride> = {
+  'highway-name-path': {
+    'text-color': CALM_MAP_PALETTE.labelPath,
+    'text-halo-color': CALM_MAP_PALETTE.background,
+  },
+  waterway_line_label: {
+    'text-color': CALM_MAP_PALETTE.waterwayLabel,
+    'text-halo-color': 'rgba(255, 255, 255, 0.85)',
+  },
+  poi_transit: {
+    'text-color': CALM_MAP_PALETTE.transitLabel,
+    'text-halo-color': CALM_MAP_PALETTE.white,
+  },
+};
+
+for (const layerId of STRONG_LABEL_LAYER_IDS) {
+  SYMBOL_PAINT_OVERRIDES[layerId] = {
+    'text-color': CALM_MAP_PALETTE.labelStrong,
+    'text-halo-color': CALM_MAP_PALETTE.white,
+  };
+}
+for (const layerId of SECONDARY_LABEL_LAYER_IDS) {
+  SYMBOL_PAINT_OVERRIDES[layerId] = {
+    'text-color': CALM_MAP_PALETTE.label,
+    'text-halo-color': CALM_MAP_PALETTE.white,
+  };
+}
+for (const layerId of MAJOR_ROAD_LABEL_LAYER_IDS) {
+  SYMBOL_PAINT_OVERRIDES[layerId] = {
+    'text-color': CALM_MAP_PALETTE.label,
+    'text-halo-color': CALM_MAP_PALETTE.white,
+  };
+}
+for (const layerId of WATER_LABEL_LAYER_IDS) {
+  SYMBOL_PAINT_OVERRIDES[layerId] = {
+    'text-color': CALM_MAP_PALETTE.waterLabel,
+    'text-halo-color': 'rgba(255, 255, 255, 0.85)',
+  };
+}
+for (const layerId of POI_LABEL_LAYER_IDS) {
+  SYMBOL_PAINT_OVERRIDES[layerId] = {
+    'text-color': CALM_MAP_PALETTE.label,
+    'text-halo-color': CALM_MAP_PALETTE.white,
+  };
+}
+
+function recolorLayer(layer: LayerSpecification): LayerSpecification {
+  switch (layer.type) {
+    case 'background': {
+      const override = BACKGROUND_PAINT_OVERRIDES[layer.id];
+      if (!override) {
+        return layer;
+      }
+      return { ...layer, paint: { ...layer.paint, ...override } };
+    }
+    case 'fill': {
+      const override = FILL_PAINT_OVERRIDES[layer.id];
+      if (!override) {
+        return layer;
+      }
+      return { ...layer, paint: { ...layer.paint, ...override } };
+    }
+    case 'fill-extrusion': {
+      const override = FILL_EXTRUSION_PAINT_OVERRIDES[layer.id];
+      if (!override) {
+        return layer;
+      }
+      return { ...layer, paint: { ...layer.paint, ...override } };
+    }
+    case 'line': {
+      const override = LINE_PAINT_OVERRIDES[layer.id];
+      if (!override) {
+        return layer;
+      }
+      return { ...layer, paint: { ...layer.paint, ...override } };
+    }
+    case 'symbol': {
+      const override = SYMBOL_PAINT_OVERRIDES[layer.id];
+      if (!override) {
+        return layer;
+      }
+      return { ...layer, paint: { ...layer.paint, ...override } };
+    }
+    default:
+      return layer;
+  }
+}
+
+/**
+ * Returns a recolored copy of a vector style using the calm pastel palette.
+ * Raster-only styles (including `RASTER_FALLBACK_STYLE`) pass through unchanged.
+ */
+export function applyCalmMapPalette(style: StyleSpecification): StyleSpecification {
+  if (!style.layers.some((layer) => layer.type !== 'raster')) {
+    return style;
+  }
+  return { ...style, layers: style.layers.map(recolorLayer) };
+}
+
+/** MapLibre `transformStyle` hook that recolors each loaded vector style. */
+export function transformCalmVectorStyle(
+  _previous: StyleSpecification | undefined,
+  next: StyleSpecification,
+): StyleSpecification {
+  return applyCalmMapPalette(next);
+}
 
 /** Default map view (Da Lat center, MapLibre zoom scale ≈ Leaflet zoom - 1). */
 export const DEFAULT_CENTER_LNGLAT: [number, number] = [108.4419, 11.9404];
