@@ -900,7 +900,7 @@ export function MobileLayout({
               />
             )
           ) : (
-            <div className="pb-4">
+            <div data-tour="day-itinerary" className="pb-4">
               <Segmented<'clusters' | 'days' | 'all'>
                 ariaLabel={t('spotsList.viewModeAria')}
                 size="sm"
@@ -1300,7 +1300,7 @@ function ClusterSheet({
           </div>
         ) : null}
         <div className="flex items-center gap-1.5 px-2 pt-2">
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar pr-2">
             {planner.clusters.map((candidate) => {
               const candidateStyle = styleForClusterKey(candidate.key, planner.allClusters);
               const active = candidate.key === cluster.key;
@@ -1661,7 +1661,7 @@ function ClusterSheet({
                     <li
                       key={spot.id}
                       data-flip-key={spot.id}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${
+                      className={`flex items-center gap-2 px-3 py-1.5 transition-colors ${
                         isRecentSpot ? 'bg-brand-50/90' : ''
                       }`}
                     >
@@ -1730,7 +1730,7 @@ function ClusterSheet({
                         type="button"
                         onClick={(event) => openSpotMenu(event, spot)}
                         aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
-                        className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        className="-mr-1 shrink-0 rounded-md p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                       >
                         <MoreVertical className="h-3.5 w-3.5" />
                       </button>

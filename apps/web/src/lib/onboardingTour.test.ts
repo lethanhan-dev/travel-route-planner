@@ -53,30 +53,38 @@ const MOBILE_VIEWPORT: SizeLike = { width: 390, height: 844 };
 const TOOLTIP_SIZE: SizeLike = { width: 320, height: 180 };
 
 describe('TOUR_STEPS', () => {
-  it('lists the 6 anchor-accurate steps in order', () => {
-    expect(TOUR_STEPS).toHaveLength(6);
+  it('lists the 7 anchor-accurate steps in order', () => {
+    expect(TOUR_STEPS).toHaveLength(7);
     expect(TOUR_STEPS.map((step) => step.id)).toEqual([
       'trip-selector',
       'starting-point',
       'omnibox',
-      'cluster-itinerary',
+      'day-itinerary',
       'explore',
+      'map-controls',
       'share-trip',
     ]);
   });
 
-  it('highlights the first cluster card with the clustering fallback selector', () => {
-    const clusterStep = TOUR_STEPS.find((step) => step.id === 'cluster-itinerary');
-    expect(clusterStep).toBeDefined();
-    expect(clusterStep?.selectors).toEqual(['[data-tour="cluster-list"]', '[data-tour="clustering"]']);
-    expect(clusterStep?.mobileTab).toBe('list');
+  it('highlights the day itinerary switcher with cluster fallback selectors', () => {
+    const dayStep = TOUR_STEPS.find((step) => step.id === 'day-itinerary');
+    expect(dayStep).toBeDefined();
+    expect(dayStep?.selectors).toEqual([
+      '[data-tour="day-itinerary"]',
+      '[data-tour="cluster-list"]',
+      '[data-tour="clustering"]',
+    ]);
+    expect(dayStep?.mobileTab).toBe('list');
   });
 
-  it('keeps explore and share-trip as separate map-tab steps', () => {
+  it('keeps explore, map-controls, and share-trip as separate map-tab steps', () => {
     const exploreStep = TOUR_STEPS.find((step) => step.id === 'explore');
+    const mapControlsStep = TOUR_STEPS.find((step) => step.id === 'map-controls');
     const shareStep = TOUR_STEPS.find((step) => step.id === 'share-trip');
     expect(exploreStep?.selectors).toEqual(['[data-tour="explore"]']);
     expect(exploreStep?.mobileTab).toBe('map');
+    expect(mapControlsStep?.selectors).toEqual(['[data-tour="map-controls"]']);
+    expect(mapControlsStep?.mobileTab).toBe('map');
     expect(shareStep?.selectors).toEqual(['[data-tour="share-trip"]']);
     expect(shareStep?.mobileTab).toBe('map');
   });

@@ -82,6 +82,37 @@ describe('createGpsSmoother', () => {
     expect(step2.lat).toBeLessThan(targetLat);
   });
 
+  it('converges faster on sustained same-direction good fixes than on the first moving step', () => {
+    const smoother = createGpsSmoother();
+    smoother.push({ lat: BASE_LAT, lng: BASE_LNG, accuracy: 10, timestamp: 1000 });
+
+    const firstTargetLat = BASE_LAT + ONE_M_LAT * 10;
+    const step1 = smoother.push({
+      lat: firstTargetLat,
+      lng: BASE_LNG,
+      accuracy: 10,
+      timestamp: 2000,
+    });
+    const firstProgress = (step1.lat - BASE_LAT) / (firstTargetLat - BASE_LAT);
+    const firstLag = Math.abs(firstTargetLat - step1.lat);
+
+    const secondTargetLat = BASE_LAT + ONE_M_LAT * 20;
+    const step2 = smoother.push({
+      lat: secondTargetLat,
+      lng: BASE_LNG,
+      accuracy: 15,
+      timestamp: 3000,
+    });
+    const secondProgress = (step2.lat - step1.lat) / (secondTargetLat - step1.lat);
+    const secondLag = Math.abs(secondTargetLat - step2.lat);
+
+    expect(firstProgress).toBeCloseTo(0.4, 2);
+    expect(secondProgress).toBeGreaterThanOrEqual(0.65);
+    expect(secondProgress).toBeGreaterThan(firstProgress + 0.2);
+    expect(secondLag).toBeLessThan(firstLag);
+    expect(step2.lat).toBeLessThan(secondTargetLat);
+  });
+
   it('clears state on reset()', () => {
     const smoother = createGpsSmoother();
     smoother.push({ lat: BASE_LAT, lng: BASE_LNG, accuracy: 8, timestamp: 1000 });

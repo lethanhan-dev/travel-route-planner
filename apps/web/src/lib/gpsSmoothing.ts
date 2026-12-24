@@ -31,10 +31,20 @@ function clamp(value: number, min: number, max: number): number {
 export function createGpsSmoother(): GpsSmoother {
   let prev: UserLocation | null = null;
   let prevTimestamp: number | null = null;
+  let steadyCount = 0;
+  let prevDirLat: number | null = null;
+  let prevDirLng: number | null = null;
+
+  const resetDirection = (): void => {
+    steadyCount = 0;
+    prevDirLat = null;
+    prevDirLng = null;
+  };
 
   const reset = (): void => {
     prev = null;
     prevTimestamp = null;
+    resetDirection();
   };
 
   const push = (sample: UserLocation): UserLocation => {
@@ -82,6 +92,7 @@ export function createGpsSmoother(): GpsSmoother {
     const clampedAcc = Math.min(sampleAccuracy ?? 10, DEADBAND_MAX_ACCURACY_M);
     const deadbandM = Math.max(MIN_DEADBAND_M, clampedAcc * DEADBAND_ACCURACY_FACTOR);
     if (distM < deadbandM) {
+      resetDirection();
       const blendedAccuracy =
         typeof prev.accuracy === 'number' && typeof sampleAccuracy === 'number'
           ? prev.accuracy + (sampleAccuracy - prev.accuracy) * ACCURACY_STATIONARY_ALPHA
@@ -99,7 +110,34 @@ export function createGpsSmoother(): GpsSmoother {
     }
 
     // 4. Moving: distance-adaptive EMA for responsive yet smooth motion.
-    const alpha = clamp(distM / MOVING_DISTANCE_SCALE_M, MOVING_MIN_ALPHA, MOVING_MAX_ALPHA);
+    // Good fixes moving in a consistent direction earn a higher alpha so
+    // sustained walking/riding tracks the real GPS position with minimal lag.
+    if (typeof sampleAccuracy === 'number' && sampleAccuracy <= GOOD_FIX_ACCURACY_M) {
+      const latRad = (prev.lat * Math.PI) / 180;
+      const deltaLng = (sample.lng - prev.lng) * Math.cos(latRad);
+      const deltaLat = sample.lat - prev.lat;
+      const magnitude = Math.hypot(deltaLat, deltaLng);
+      if (magnitude > 0) {
+        const dirLat = deltaLat / magnitude;
+        const dirLng = deltaLng / magnitude;
+        if (prevDirLat !== null && prevDirLng !== null) {
+          const dot = dirLat * prevDirLat + dirLng * prevDirLng;
+          steadyCount = dot >= 0.5 ? steadyCount + 1 : 1;
+        } else {
+          steadyCount = 1;
+        }
+        prevDirLat = dirLat;
+        prevDirLng = dirLng;
+      } else {
+        resetDirection();
+      }
+    } else {
+      resetDirection();
+    }
+    const alpha =
+      steadyCount >= 2
+        ? clamp(0.55 + distM / 40, 0.65, 0.85)
+        : clamp(distM / MOVING_DISTANCE_SCALE_M, MOVING_MIN_ALPHA, MOVING_MAX_ALPHA);
     const blendedAccuracy =
       typeof prev.accuracy === 'number' && typeof sampleAccuracy === 'number'
         ? prev.accuracy + (sampleAccuracy - prev.accuracy) * ACCURACY_MOVING_ALPHA

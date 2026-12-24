@@ -207,7 +207,7 @@ export function DayFilterBar({
           onClick={() => void handleRequestDeleteDay(day)}
           disabled={deletingDay}
           aria-label={t('itinerary.deleteDayAria', { day })}
-          className={`mr-1 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${
+          className={`ml-0.5 mr-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40 ${
             active
               ? 'text-white/80 hover:bg-white/20 hover:text-white'
               : 'text-slate-400 hover:bg-rose-50 hover:text-rose-600'

@@ -45,10 +45,10 @@ export function SpotFilterBar({
   );
 
   const categoryRowClass = isMobile
-    ? 'flex items-center gap-1 overflow-x-auto pb-0.5 thin-scrollbar'
+    ? 'flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar'
     : 'flex flex-wrap gap-1';
   const statusRowClass = isMobile
-    ? 'flex items-center gap-1 overflow-x-auto pb-0.5 thin-scrollbar'
+    ? 'flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar'
     : 'flex flex-wrap items-center gap-1';
   const categoryPillBase = isMobile
     ? 'min-h-[30px] shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition'

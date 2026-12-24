@@ -578,7 +578,10 @@ export function TripSidebar({
       </div>
 
       {/* --------------------------------------------------------- clusters */}
-      <div className="shrink-0 space-y-1.5 border-b border-slate-100 bg-white px-3 pt-2.5 pb-2">
+      <div
+        data-tour="day-itinerary"
+        className="shrink-0 space-y-1.5 border-b border-slate-100 bg-white px-3 pt-2.5 pb-2"
+      >
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             <Segmented<'clusters' | 'days' | 'all'>

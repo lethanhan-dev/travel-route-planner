@@ -143,7 +143,7 @@ export function LandingPage(): React.JSX.Element {
     {
       title: t('landing.features.f3Title'),
       desc: t('landing.features.f3Desc'),
-      icon: <Filter className="h-5 w-5" />,
+      icon: <Compass className="h-5 w-5" />,
       chips: [
         t('landing.features.f3Chip1'),
         t('landing.features.f3Chip2'),
@@ -154,7 +154,7 @@ export function LandingPage(): React.JSX.Element {
     {
       title: t('landing.features.f4Title'),
       desc: t('landing.features.f4Desc'),
-      icon: <Share2 className="h-5 w-5" />,
+      icon: <Filter className="h-5 w-5" />,
       chips: [
         t('landing.features.f4Chip1'),
         t('landing.features.f4Chip2'),
@@ -165,7 +165,7 @@ export function LandingPage(): React.JSX.Element {
     {
       title: t('landing.features.f5Title'),
       desc: t('landing.features.f5Desc'),
-      icon: <Sparkles className="h-5 w-5" />,
+      icon: <Share2 className="h-5 w-5" />,
       chips: [
         t('landing.features.f5Chip1'),
         t('landing.features.f5Chip2'),
@@ -177,9 +177,9 @@ export function LandingPage(): React.JSX.Element {
     {
       title: t('landing.features.f6Title'),
       desc: t('landing.features.f6Desc'),
-      icon: <RefreshCw className="h-5 w-5" />,
+      icon: <Sparkles className="h-5 w-5" />,
       chips: [t('landing.features.f6Chip1')],
-      chipKind: 'sync',
+      chipKind: 'pill',
     },
   ];
 
@@ -448,88 +448,50 @@ export function LandingPage(): React.JSX.Element {
                 <p className="text-sm font-semibold text-slate-900">
                   {t('landing.hero.card2Title')}
                 </p>
-                <div className="mt-3 overflow-hidden rounded-xl bg-slate-50 p-2">
-                  <svg viewBox="0 0 200 120" aria-hidden="true" className="h-auto w-full">
-                    <rect x="0" y="0" width="200" height="120" fill="#f2f5ee" />
-                    <ellipse cx="40" cy="28" rx="24" ry="15" fill="#d9f2e1" />
-                    <rect x="150" y="16" width="26" height="16" rx="2" fill="#eaece5" />
-                    <rect x="24" y="74" width="30" height="18" rx="2" fill="#eaece5" />
-                    <path
-                      d="M 132 0 C 152 30, 122 62, 152 90 L 172 120 L 200 120 L 200 0 Z"
-                      fill="#bae6fd"
-                      stroke="#93c5fd"
-                      strokeWidth="1"
-                    />
-                    <line x1="82" y1="0" x2="82" y2="120" stroke="#dfe6dc" strokeWidth="4" strokeLinecap="round" />
-                    <line x1="82" y1="0" x2="82" y2="120" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-                    <line x1="0" y1="78" x2="200" y2="78" stroke="#dfe6dc" strokeWidth="4" strokeLinecap="round" />
-                    <line x1="0" y1="78" x2="200" y2="78" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
-                    <circle
-                      cx="48"
-                      cy="42"
-                      r="30"
-                      fill="rgba(13,148,136,0.08)"
-                      stroke="rgba(13,148,136,0.35)"
-                      strokeWidth="1"
-                      strokeDasharray="4 4"
-                    />
-                    <polyline
-                      points="34,52 48,42 62,32"
-                      fill="none"
-                      stroke="#0d9488"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <circle cx="34" cy="52" r="9" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
-                    <text x="34" y="52" textAnchor="middle" dy="0.35em" fontSize="8" fontWeight="700" fill="#ffffff">
-                      1
-                    </text>
-                    <circle cx="48" cy="42" r="9" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
-                    <text x="48" y="42" textAnchor="middle" dy="0.35em" fontSize="8" fontWeight="700" fill="#ffffff">
-                      2
-                    </text>
-                    <circle cx="62" cy="32" r="9" fill="#0d9488" stroke="#ffffff" strokeWidth="2" />
-                    <text x="62" y="32" textAnchor="middle" dy="0.35em" fontSize="8" fontWeight="700" fill="#ffffff">
-                      3
-                    </text>
-                    <circle
-                      cx="150"
-                      cy="88"
-                      r="24"
-                      fill="rgba(234,88,12,0.08)"
-                      stroke="rgba(234,88,12,0.35)"
-                      strokeWidth="1"
-                      strokeDasharray="4 4"
-                    />
-                    <line
-                      x1="150"
-                      y1="88"
-                      x2="168"
-                      y2="100"
-                      stroke="#ea580c"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                    <circle cx="150" cy="88" r="9" fill="#ea580c" stroke="#ffffff" strokeWidth="2" />
-                    <text x="150" y="88" textAnchor="middle" dy="0.35em" fontSize="8" fontWeight="700" fill="#ffffff">
-                      1
-                    </text>
-                    <circle cx="168" cy="100" r="9" fill="#ea580c" stroke="#ffffff" strokeWidth="2" />
-                    <text x="168" y="100" textAnchor="middle" dy="0.35em" fontSize="8" fontWeight="700" fill="#ffffff">
-                      2
-                    </text>
-                  </svg>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] font-medium">
-                  <span className="inline-flex items-center gap-1.5 text-slate-600">
-                    <span className="h-2 w-2 rounded-full bg-brand-600" />
-                    {t('landing.hero.card2Group1')}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-slate-600">
-                    <span className="h-2 w-2 rounded-full bg-orange-600" />
-                    {t('landing.hero.card2Group2')}
-                  </span>
+                <div className="mt-3 space-y-1.5 rounded-xl bg-slate-50 p-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                      <MapPin className="h-3.5 w-3.5 text-brand-600" />
+                      {t('landing.hero.card2AreaLabel')}
+                    </span>
+                  </div>
+                  {[
+                    {
+                      label: t('landing.hero.card2Spot1'),
+                      day: t('landing.hero.card2Day1'),
+                      color: '#0D9488',
+                    },
+                    {
+                      label: t('landing.hero.card2Spot2'),
+                      day: t('landing.hero.card2Day2'),
+                      color: '#EA580C',
+                    },
+                    {
+                      label: t('landing.hero.card2Spot3'),
+                      day: t('landing.hero.card2Day3'),
+                      color: '#4F46E5',
+                    },
+                  ].map((row) => (
+                    <div
+                      key={row.label}
+                      className="flex items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+                    >
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: row.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-slate-700">
+                        {row.label}
+                      </span>
+                      <span
+                        className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
+                        style={{ backgroundColor: row.color }}
+                      >
+                        {row.day}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -542,6 +504,70 @@ export function LandingPage(): React.JSX.Element {
                 <p className="text-sm font-semibold text-slate-900">
                   {t('landing.hero.card3Title')}
                 </p>
+                <div className="relative mt-3 h-[112px] overflow-hidden rounded-xl bg-[#f2f5ee]">
+                  <svg viewBox="0 0 200 110" aria-hidden="true" className="h-full w-full">
+                    <rect x="0" y="0" width="200" height="110" fill="#f2f5ee" />
+                    <ellipse cx="40" cy="26" rx="24" ry="15" fill="#d9f2e1" />
+                    <rect x="150" y="14" width="26" height="16" rx="2" fill="#eaece5" />
+                    <rect x="24" y="72" width="30" height="18" rx="2" fill="#eaece5" />
+                    <path
+                      d="M 140 0 C 158 28, 130 60, 158 86 L 172 110 L 200 110 L 200 0 Z"
+                      fill="#bae6fd"
+                      stroke="#93c5fd"
+                      strokeWidth="1"
+                    />
+                    <line x1="88" y1="0" x2="88" y2="110" stroke="#dfe6dc" strokeWidth="4" strokeLinecap="round" />
+                    <line x1="88" y1="0" x2="88" y2="110" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
+                    <line x1="0" y1="68" x2="200" y2="68" stroke="#dfe6dc" strokeWidth="4" strokeLinecap="round" />
+                    <line x1="0" y1="68" x2="200" y2="68" stroke="#ffffff" strokeWidth="1.5" strokeLinecap="round" />
+                    <polyline
+                      points="32,50 56,32 80,46"
+                      fill="none"
+                      stroke="#0d9488"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="32" cy="50" r="6" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
+                    <text x="32" y="50" textAnchor="middle" dy="0.35em" fontSize="6.5" fontWeight="700" fill="#ffffff">
+                      1
+                    </text>
+                    <circle cx="56" cy="32" r="6" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
+                    <text x="56" y="32" textAnchor="middle" dy="0.35em" fontSize="6.5" fontWeight="700" fill="#ffffff">
+                      2
+                    </text>
+                    <circle cx="80" cy="46" r="6" fill="#0d9488" stroke="#ffffff" strokeWidth="1.5" />
+                    <text x="80" y="46" textAnchor="middle" dy="0.35em" fontSize="6.5" fontWeight="700" fill="#ffffff">
+                      3
+                    </text>
+                    <polyline
+                      points="110,76 138,92 166,74"
+                      fill="none"
+                      stroke="#ea580c"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="110" cy="76" r="6" fill="#ea580c" stroke="#ffffff" strokeWidth="1.5" />
+                    <circle cx="166" cy="74" r="6" fill="#ea580c" stroke="#ffffff" strokeWidth="1.5" />
+                    <polyline
+                      points="112,34 140,22 170,40"
+                      fill="none"
+                      stroke="#4f46e5"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="112" cy="34" r="6" fill="#4f46e5" stroke="#ffffff" strokeWidth="1.5" />
+                    <circle cx="170" cy="40" r="6" fill="#4f46e5" stroke="#ffffff" strokeWidth="1.5" />
+                    <circle cx="96" cy="58" r="9" fill="rgba(59,130,246,0.22)" className="animate-pulse" />
+                    <circle cx="96" cy="58" r="4" fill="#2563eb" stroke="#ffffff" strokeWidth="1.5" />
+                  </svg>
+                  <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-900/5">
+                    <Compass className="h-3 w-3 text-brand-600" />
+                    {t('landing.hero.card3CompassLabel')}
+                  </span>
+                </div>
                 <div className="mt-3 space-y-2">
                   <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
                     <Check className="h-4 w-4 shrink-0 text-emerald-500" />

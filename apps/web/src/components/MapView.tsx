@@ -390,13 +390,17 @@ function MapCanvasClickHandler({
   return null;
 }
 
-const FOLLOW_PASSIVE_DEADBAND_PX = 14;
-const FOLLOW_PASSIVE_COOLDOWN_MS = 600;
-const GPS_GLIDE_DURATION_MS = 450;
+const FOLLOW_PASSIVE_DEADBAND_PX = 6;
+const FOLLOW_PASSIVE_COOLDOWN_MS = 350;
 const GPS_SNAP_DISTANCE_KM = 0.5;
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
+function easeInOutSine(t: number): number {
+  return 0.5 - 0.5 * Math.cos(Math.PI * t);
+}
+
+/** Smooth, continuous glide blend that avoids stop-start jolts between fixes. */
+function easeGpsGlide(t: number): number {
+  return t * 0.6 + easeInOutSine(t) * 0.4;
 }
 
 /**
@@ -421,6 +425,7 @@ function SmoothGpsLayer({
   const circleRef = useRef<L.Circle | null>(null);
   const frameRef = useRef<number | null>(null);
   const currentRef = useRef<{ lat: number; lng: number; radius: number } | null>(null);
+  const lastFixAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     const cancelFrame = (): void => {
@@ -437,8 +442,14 @@ function SmoothGpsLayer({
       markerRef.current = null;
       circleRef.current = null;
       currentRef.current = null;
+      lastFixAtRef.current = null;
       return;
     }
+
+    const now = performance.now();
+    const dtMs = lastFixAtRef.current !== null ? now - lastFixAtRef.current : 850;
+    const durationMs = Math.min(1200, Math.max(420, dtMs * 0.92));
+    lastFixAtRef.current = now;
 
     const targetLat = userLocation.lat;
     const targetLng = userLocation.lng;
@@ -487,10 +498,10 @@ function SmoothGpsLayer({
     }
 
     cancelFrame();
-    const startTime = performance.now();
-    const step = (now: number): void => {
-      const progress = Math.min(1, Math.max(0, (now - startTime) / GPS_GLIDE_DURATION_MS));
-      const eased = easeOutCubic(progress);
+    const startTime = now;
+    const step = (frameNow: number): void => {
+      const progress = Math.min(1, Math.max(0, (frameNow - startTime) / durationMs));
+      const eased = easeGpsGlide(progress);
       const lat = start.lat + (targetLat - start.lat) * eased;
       const lng = start.lng + (targetLng - start.lng) * eased;
       const radius = start.radius + (targetRadius - start.radius) * eased;
@@ -518,6 +529,7 @@ function SmoothGpsLayer({
       markerRef.current = null;
       circleRef.current = null;
       currentRef.current = null;
+      lastFixAtRef.current = null;
     };
   }, []);
 
@@ -631,7 +643,7 @@ function MapFollowController({
       now - lastPassivePanAtRef.current >= FOLLOW_PASSIVE_COOLDOWN_MS &&
       (lastLatLngRef.current === null || !lastLatLngRef.current.equals(latLng))
     ) {
-      map.panTo(targetCenter, { animate: true, duration: 0.55 });
+      map.panTo(targetCenter, { animate: true, duration: 0.8, easeLinearity: 0.5 });
       lastLatLngRef.current = latLng;
       lastPassivePanAtRef.current = now;
     }
@@ -2703,17 +2715,20 @@ export function MapView({
           </>
         )}
 
-        <div className={`absolute ${
-          runnerVisible
-            ? 'bottom-[11rem]'
-            : mobileFullscreen
-              ? 'bottom-5'
-              : hasMobileDayBar
-                ? 'bottom-[13.5rem]'
-                : 'bottom-[10.5rem]'
-        } left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
-          hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
-        }`}>
+        <div
+          data-tour="map-controls"
+          className={`absolute ${
+            runnerVisible
+              ? 'bottom-[11rem]'
+              : mobileFullscreen
+                ? 'bottom-5'
+                : hasMobileDayBar
+                  ? 'bottom-[13.5rem]'
+                  : 'bottom-[10.5rem]'
+          } left-3 z-[1000] flex flex-col gap-2 transition-opacity duration-150 md:bottom-4 md:left-auto md:right-3 ${
+            hideBottomControls ? 'pointer-events-none opacity-0' : 'pointer-events-auto'
+          }`}
+        >
           <div className="flex flex-col overflow-hidden rounded-xl bg-white/95 shadow-lg ring-1 ring-slate-900/10 backdrop-blur">
             <button
               type="button"
