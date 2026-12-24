@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import {
+  CALM_MAP_PALETTE,
+  RASTER_FALLBACK_STYLE,
+  applyCalmMapPalette,
   buildCirclePolygon,
   buildRouteFeatureCollection,
   buildSectorPolygon,
@@ -9,6 +13,7 @@ import {
   signedBearingOffsetDeg,
   toLngLat,
   toMapLibrePadding,
+  transformCalmVectorStyle,
   tuplesToLngLatBounds,
 } from './maplibre';
 
@@ -129,5 +134,217 @@ describe('GeoJSON builders', () => {
     expect(fc.features[2]!.properties.color).toBe('#0D9488');
     expect(fc.features[3]!.properties.color).toBe('#ffffff');
     expect(fc.features[4]!.properties.dashed).toBe(true);
+  });
+});
+
+function buildCalmTestStyle(): StyleSpecification {
+  return {
+    version: 8,
+    sources: {},
+    layers: [
+      { id: 'background', type: 'background', paint: { 'background-color': '#000000' } },
+      {
+        id: 'park',
+        type: 'fill',
+        source: 'vector',
+        paint: { 'fill-color': '#000000', 'fill-opacity': 0.2 },
+      },
+      { id: 'water', type: 'fill', source: 'vector', paint: { 'fill-color': '#000000' } },
+      { id: 'building', type: 'fill', source: 'vector', paint: { 'fill-color': '#000000' } },
+      {
+        id: 'building-3d',
+        type: 'fill-extrusion',
+        source: 'vector',
+        paint: { 'fill-extrusion-color': '#000000', 'fill-extrusion-opacity': 0.2 },
+      },
+      {
+        id: 'road_motorway',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-width': 4, 'line-opacity': 0.9 },
+      },
+      {
+        id: 'road_motorway_casing',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-width': 6 },
+      },
+      {
+        id: 'road_trunk_primary',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-width': 3 },
+      },
+      {
+        id: 'road_trunk_primary_casing',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-width': 5 },
+      },
+      {
+        id: 'road_secondary_tertiary',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-width': 2 },
+      },
+      {
+        id: 'road_secondary_tertiary_casing',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-width': 4 },
+      },
+      {
+        id: 'road_major_rail',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#000000', 'line-dasharray': [2, 2] },
+      },
+      {
+        id: 'label_city',
+        type: 'symbol',
+        source: 'vector',
+        paint: {
+          'text-color': '#000000',
+          'text-halo-color': '#000000',
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: 'label_state',
+        type: 'symbol',
+        source: 'vector',
+        paint: { 'text-color': '#000000', 'text-halo-color': '#000000' },
+      },
+      {
+        id: 'water_name_point_label',
+        type: 'symbol',
+        source: 'vector',
+        paint: { 'text-color': '#000000', 'text-halo-color': '#000000' },
+      },
+      {
+        id: 'unmatched-custom',
+        type: 'line',
+        source: 'vector',
+        paint: { 'line-color': '#123456', 'line-width': 2 },
+      },
+    ],
+  };
+}
+
+function layerById(style: StyleSpecification, id: string): LayerSpecification {
+  const layer = style.layers.find((candidate) => candidate.id === id);
+  if (!layer) {
+    throw new Error(`Missing layer ${id}`);
+  }
+  return layer;
+}
+
+describe('calm pastel vector palette', () => {
+  it('returns the raster fallback style unchanged', () => {
+    const result = applyCalmMapPalette(RASTER_FALLBACK_STYLE);
+    expect(result).toBe(RASTER_FALLBACK_STYLE);
+    expect(result.layers).toBe(RASTER_FALLBACK_STYLE.layers);
+  });
+
+  it('recolors Liberty layers while preserving existing paint and immutability', () => {
+    const original = buildCalmTestStyle();
+    const snapshot = structuredClone(original);
+
+    const result = applyCalmMapPalette(original);
+
+    expect(result).not.toBe(original);
+    expect(original).toEqual(snapshot);
+    expect(result).toEqual(expect.any(Object));
+
+    expect(layerById(result, 'background').paint).toEqual({
+      'background-color': CALM_MAP_PALETTE.background,
+    });
+    expect(layerById(result, 'park').paint).toEqual({
+      'fill-color': CALM_MAP_PALETTE.park,
+      'fill-opacity': 0.85,
+      'fill-outline-color': CALM_MAP_PALETTE.parkOutline,
+    });
+    expect(layerById(result, 'water').paint).toEqual({
+      'fill-color': CALM_MAP_PALETTE.water,
+    });
+    expect(layerById(result, 'building').paint).toMatchObject({
+      'fill-color': CALM_MAP_PALETTE.building,
+      'fill-outline-color': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        13,
+        CALM_MAP_PALETTE.buildingOutlineLow,
+        14,
+        CALM_MAP_PALETTE.buildingOutline,
+      ],
+    });
+    expect(layerById(result, 'building-3d').paint).toEqual({
+      'fill-extrusion-color': CALM_MAP_PALETTE.building3d,
+      'fill-extrusion-opacity': 0.75,
+    });
+
+    expect(layerById(result, 'road_motorway').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.motorway,
+      'line-width': 4,
+      'line-opacity': 0.9,
+    });
+    expect(layerById(result, 'road_motorway_casing').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.motorwayCasing,
+      'line-width': 6,
+    });
+    expect(layerById(result, 'road_trunk_primary').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.trunkPrimary,
+      'line-width': 3,
+    });
+    expect(layerById(result, 'road_trunk_primary_casing').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.trunkPrimaryCasing,
+      'line-width': 5,
+    });
+    expect(layerById(result, 'road_secondary_tertiary').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.white,
+      'line-width': 2,
+    });
+    expect(layerById(result, 'road_secondary_tertiary_casing').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.secondaryTertiaryCasing,
+      'line-width': 4,
+    });
+    expect(layerById(result, 'road_major_rail').paint).toEqual({
+      'line-color': CALM_MAP_PALETTE.rail,
+      'line-dasharray': [2, 2],
+    });
+
+    expect(layerById(result, 'label_city').paint).toEqual({
+      'text-color': CALM_MAP_PALETTE.labelStrong,
+      'text-halo-color': CALM_MAP_PALETTE.white,
+      'text-halo-width': 1.5,
+    });
+    expect(layerById(result, 'label_state').paint).toEqual({
+      'text-color': CALM_MAP_PALETTE.label,
+      'text-halo-color': CALM_MAP_PALETTE.white,
+    });
+    expect(layerById(result, 'water_name_point_label').paint).toEqual({
+      'text-color': CALM_MAP_PALETTE.waterLabel,
+      'text-halo-color': 'rgba(255, 255, 255, 0.85)',
+    });
+    expect(layerById(result, 'unmatched-custom').paint).toEqual({
+      'line-color': '#123456',
+      'line-width': 2,
+    });
+
+    expect(layerById(original, 'background').paint).toEqual({
+      'background-color': '#000000',
+    });
+  });
+
+  it('transformCalmVectorStyle delegates for undefined and defined previous styles', () => {
+    const next = buildCalmTestStyle();
+    const expected = applyCalmMapPalette(next);
+
+    expect(transformCalmVectorStyle(undefined, next)).toEqual(expected);
+
+    const previous = buildCalmTestStyle();
+    expect(transformCalmVectorStyle(previous, next)).toEqual(expected);
+    expect(transformCalmVectorStyle(previous, next)).not.toBe(next);
   });
 });
