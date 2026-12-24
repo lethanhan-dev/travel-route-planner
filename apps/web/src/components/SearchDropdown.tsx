@@ -6,6 +6,44 @@ import { formatKm } from '../lib/format';
 
 const MIN_QUERY_LENGTH = 3;
 
+export interface GoogleMapsFallbackLink {
+  url: string;
+  isDirectLink: boolean;
+}
+
+/**
+ * Builds the Google Maps destination for a search query. Recognized Google Maps
+ * links are used directly (normalized to HTTPS); anything else falls back to a
+ * Google Maps search URL so arbitrary schemes and hosts are never rendered.
+ */
+export function buildGoogleMapsFallbackUrl(query: string): GoogleMapsFallbackLink {
+  const trimmed = query.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const hostname = parsed.hostname.toLowerCase();
+      const pathname = parsed.pathname.toLowerCase();
+      const protocolAllowed = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      const isGoogleMapsHost =
+        hostname === 'maps.app.goo.gl' ||
+        (hostname === 'goo.gl' && pathname.startsWith('/maps')) ||
+        /^maps\.google\.(?:com|com\.[a-z]{2}|co\.[a-z]{2}|[a-z]{2})$/.test(hostname) ||
+        (/^(?:www\.|m\.)?google\.(?:com|com\.[a-z]{2}|co\.[a-z]{2}|[a-z]{2})$/.test(hostname) &&
+          pathname.startsWith('/maps'));
+      if (protocolAllowed && isGoogleMapsHost) {
+        parsed.protocol = 'https:';
+        return { url: parsed.toString(), isDirectLink: true };
+      }
+    } catch {
+      // Invalid URL: fall through to the search fallback below.
+    }
+  }
+  return {
+    url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`,
+    isDirectLink: false,
+  };
+}
+
 export interface SearchDropdownProps {
   results: readonly GeoSearchResult[];
   query: string;
@@ -40,7 +78,7 @@ export function SearchDropdown({
 }: SearchDropdownProps): React.JSX.Element | null {
   const { t } = useTranslation();
   const trimmedQuery = query.trim();
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmedQuery)}`;
+  const { url: mapsUrl, isDirectLink } = buildGoogleMapsFallbackUrl(trimmedQuery);
 
   const readClipboard = useCallback(async () => {
     const clipboard = navigator.clipboard;
@@ -143,7 +181,9 @@ export function SearchDropdown({
               rel="noreferrer noopener"
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-brand-50 px-2 py-1.5 text-[11.5px] font-semibold text-brand-700 transition hover:bg-brand-100"
             >
-              {t('searchFallback.openGoogleMapsQuery', { query: trimmedQuery })}
+              {isDirectLink
+                ? t('searchFallback.openGoogleMaps')
+                : t('searchFallback.openGoogleMapsQuery', { query: trimmedQuery })}
               <ExternalLink className="h-3 w-3 shrink-0" />
             </a>
             {onPickOnMap ? (
