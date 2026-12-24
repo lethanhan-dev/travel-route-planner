@@ -15,12 +15,12 @@ export interface SeedCluster {
 
 const template = getSampleTripTemplate('dalat');
 
-/** Real Da Lat base point (central hotel, next to Ho Xuan Huong lake). */
+/** Real Da Lat base point (central hotel near Da Lat Market on land). */
 export const DALAT_BASE_NAME: string =
   template?.baseName ?? 'Khách sạn: Chợ Đà Lạt';
 export const DALAT_BASE: { lat: number; lng: number } = template?.base ?? {
-  lat: 11.9404,
-  lng: 108.4419,
+  lat: 11.9426,
+  lng: 108.4381,
 };
 
 /** Cluster keys must match the deterministic auto-cluster keys (`cluster-N`). */
