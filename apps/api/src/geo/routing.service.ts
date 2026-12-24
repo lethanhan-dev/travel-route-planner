@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   buildHaversineRoute,
   haversineKm,
@@ -13,8 +14,11 @@ import { HttpClient } from './http-client.js';
 import { TtlCache } from './ttl-cache.js';
 import type { RouteRequestDto, RouteStopDto } from './dto/geo.dto.js';
 
-const OSRM_BASE_URL = 'https://router.project-osrm.org/route/v1';
-const OSRM_TIMEOUT_MS = 5_000;
+const DEFAULT_OSRM_BASE_URL = 'https://router.project-osrm.org/route/v1';
+const OSRM_TIMEOUT_MS = 8_000;
+const OSRM_MAX_ATTEMPTS = 2;
+const OSRM_RETRY_BASE_MS = 300;
+const OSRM_MAX_CONCURRENT = 2;
 const ROUTE_TTL_MS = 10 * 60 * 1000;
 
 interface OsrmGeometryObject {
@@ -48,8 +52,19 @@ interface OsrmResponse {
 export class RoutingService {
   private readonly logger = new Logger(RoutingService.name);
   private readonly cache = new TtlCache<RoutePlan>(ROUTE_TTL_MS);
+  private readonly inFlight = new Map<string, Promise<RoutePlan>>();
+  private activeRequests = 0;
+  private readonly waitQueue: Array<() => void> = [];
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    @Optional() private readonly config?: ConfigService,
+  ) {}
+
+  private getOsrmBaseUrl(): string {
+    const configured = this.config?.get<string>('OSRM_BASE_URL')?.trim();
+    return configured ? configured.replace(/\/+$/, '') : DEFAULT_OSRM_BASE_URL;
+  }
 
   async route(dto: RouteRequestDto): Promise<RoutePlan> {
     const profile = dto.profile ?? 'driving';
@@ -64,14 +79,30 @@ export class RoutingService {
       return cached;
     }
 
-    const osrm = await this.tryOsrm(ordered, profile).catch((error: unknown) => {
-      this.logger.warn(`OSRM thất bại, dùng Haversine: ${describe(error)}`);
-      return null;
-    });
+    const existing = this.inFlight.get(cacheKey);
+    if (existing) {
+      return existing;
+    }
 
-    const plan = osrm ?? this.buildFallback(stops, undefined, profile);
-    this.cache.set(cacheKey, plan);
-    return plan;
+    const promise = (async (): Promise<RoutePlan> => {
+      const osrm = await this.tryOsrm(ordered, profile).catch((error: unknown) => {
+        this.logger.warn(`OSRM thất bại, dùng Haversine: ${describe(error)}`);
+        return null;
+      });
+
+      const plan = osrm ?? this.buildFallback(stops, undefined, profile);
+      if (plan.source === 'osrm') {
+        this.cache.set(cacheKey, plan);
+      }
+      return plan;
+    })();
+
+    this.inFlight.set(cacheKey, promise);
+    try {
+      return await promise;
+    } finally {
+      this.inFlight.delete(cacheKey);
+    }
   }
 
   /** Exposed for tests: always produces the deterministic Haversine plan. */
@@ -81,6 +112,26 @@ export class RoutingService {
     profile: 'driving' | 'walking' = 'driving',
   ): RoutePlan {
     return { ...buildHaversineRoute(stops, base), profile };
+  }
+
+  private async runWithConcurrencyLimit<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.activeRequests < OSRM_MAX_CONCURRENT) {
+      this.activeRequests += 1;
+    } else {
+      await new Promise<void>((resolve) => {
+        this.waitQueue.push(resolve);
+      });
+    }
+    try {
+      return await fn();
+    } finally {
+      const next = this.waitQueue.shift();
+      if (next) {
+        next();
+      } else {
+        this.activeRequests -= 1;
+      }
+    }
   }
 
   private async tryOsrm(
@@ -96,18 +147,49 @@ export class RoutingService {
       .join(';');
     const radiuses = stops.map(() => 'unlimited').join(';');
     const url =
-      `${OSRM_BASE_URL}/${profile}/${coordinates}` +
+      `${this.getOsrmBaseUrl()}/${profile}/${coordinates}` +
       `?overview=full&geometries=geojson&steps=true&annotations=false&radiuses=${radiuses}`;
 
-    const response = await this.http.fetch(url, {
-      headers: { 'User-Agent': 'travel-route-planner/0.1' },
-      signal: AbortSignal.timeout(OSRM_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      return null;
+    for (let attempt = 1; attempt <= OSRM_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        const response = await this.runWithConcurrencyLimit(() =>
+          this.http.fetch(url, {
+            headers: { 'User-Agent': 'travel-route-planner/0.1' },
+            signal: AbortSignal.timeout(OSRM_TIMEOUT_MS),
+          }),
+        );
+
+        if (response.ok) {
+          let payload: OsrmResponse;
+          try {
+            payload = (await response.json()) as OsrmResponse;
+          } catch {
+            return null;
+          }
+          return this.buildOsrmPlan(payload, stops, profile);
+        }
+
+        const retryable = response.status === 429 || response.status >= 500;
+        if (!retryable || attempt >= OSRM_MAX_ATTEMPTS) {
+          return null;
+        }
+      } catch (error) {
+        if (attempt >= OSRM_MAX_ATTEMPTS) {
+          throw error;
+        }
+      }
+
+      await delay(OSRM_RETRY_BASE_MS * attempt);
     }
 
-    const payload = (await response.json()) as OsrmResponse;
+    return null;
+  }
+
+  private buildOsrmPlan(
+    payload: OsrmResponse,
+    stops: readonly RouteStopDto[],
+    profile: 'driving' | 'walking',
+  ): RoutePlan | null {
     const route = payload.routes?.[0];
     if (payload.code !== 'Ok' || !route) {
       return null;
@@ -115,7 +197,7 @@ export class RoutingService {
 
     const totalDistanceKm = roundTo((route.distance ?? 0) / 1000, 2);
     const totalDurationMin = Math.round((route.duration ?? 0) / 60);
-    if (!Number.isFinite(totalDistanceKm) || totalDistanceKm <= 0) {
+    if (!Number.isFinite(totalDistanceKm) || totalDistanceKm < 0) {
       return null;
     }
 
@@ -298,6 +380,12 @@ function decodeGeoJsonLine(
         Number.isFinite(pair[1]),
     )
     .map(([lng, lat]) => [lat, lng] as [number, number]);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function describe(error: unknown): string {

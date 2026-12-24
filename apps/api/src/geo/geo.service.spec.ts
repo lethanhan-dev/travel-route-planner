@@ -728,6 +728,231 @@ describe('RoutingService', () => {
     expect(mismatchedLegs.steps[0]?.distanceKm).toBeGreaterThan(0);
     expect(mismatchedLegs.steps[1]?.distanceKm).toBeGreaterThan(0);
   });
+
+  it('does not cache Haversine fallbacks and retries OSRM on the next call', async () => {
+    const osrmOk = jsonResponse({
+      code: 'Ok',
+      routes: [
+        {
+          distance: 1500,
+          duration: 300,
+          geometry: {
+            type: 'LineString',
+            coordinates: [
+              [108.4419, 11.9404],
+              [108.4374, 11.9428],
+            ],
+          },
+        },
+      ],
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 'InvalidUrl' }, 400))
+      .mockResolvedValueOnce(osrmOk);
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+    const dto = {
+      profile: 'driving' as const,
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    };
+
+    const first = await service.route(dto);
+    const second = await service.route(dto);
+    const third = await service.route(dto);
+
+    expect(first.source).toBe('haversine');
+    expect(second.source).toBe('osrm');
+    expect(third.source).toBe('osrm');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries on transient HTTP 503 and succeeds on attempt 2', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'unavailable' }, 503))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 'Ok',
+          routes: [{ distance: 1500, duration: 300, geometry: { type: 'LineString', coordinates: [] } }],
+        }),
+      );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    expect(plan.source).toBe('osrm');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries on transient HTTP 429 and succeeds on attempt 2', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: 'rate limited' }, 429))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 'Ok',
+          routes: [{ distance: 1500, duration: 300, geometry: { type: 'LineString', coordinates: [] } }],
+        }),
+      );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    expect(plan.source).toBe('osrm');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries after a network error on attempt 1 and succeeds on attempt 2', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 'Ok',
+          routes: [{ distance: 1500, duration: 300, geometry: { type: 'LineString', coordinates: [] } }],
+        }),
+      );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    expect(plan.source).toBe('osrm');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry on HTTP 400 and falls back to Haversine after one fetch', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ code: 'InvalidUrl' }, 400));
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    expect(plan.source).toBe('haversine');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts zero-distance OSRM routes instead of falling back to Haversine', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [
+          {
+            distance: 0,
+            duration: 0,
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [108.4419, 11.9404],
+                [108.4419, 11.9404],
+              ],
+            },
+            legs: [{ distance: 0, duration: 0, steps: [] }],
+          },
+        ],
+      }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+
+    const plan = await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9404, lng: 108.4419, name: 'Cùng chỗ' },
+      ],
+    });
+
+    expect(plan.source).toBe('osrm');
+    expect(plan.totalDistanceKm).toBe(0);
+    expect(plan.totalDurationMin).toBe(0);
+  });
+
+  it('coalesces concurrent identical route calls into a single upstream fetch', async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          setTimeout(() => {
+            resolve(
+              jsonResponse({
+                code: 'Ok',
+                routes: [
+                  { distance: 1500, duration: 300, geometry: { type: 'LineString', coordinates: [] } },
+                ],
+              }),
+            );
+          }, 10);
+        }),
+    );
+    const service = new RoutingService({ fetch: fetchMock } as unknown as HttpClient);
+    const dto = {
+      profile: 'driving' as const,
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    };
+
+    const [first, second] = await Promise.all([service.route(dto), service.route(dto)]);
+
+    expect(first.source).toBe('osrm');
+    expect(second).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses optional OSRM_BASE_URL from ConfigService and trims trailing slashes', async () => {
+    const configMock = {
+      get: vi.fn((key: string) =>
+        key === 'OSRM_BASE_URL' ? 'https://osrm.example.com/route/v1/' : undefined,
+      ),
+    };
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        code: 'Ok',
+        routes: [{ distance: 1500, duration: 300, geometry: { type: 'LineString', coordinates: [] } }],
+      }),
+    );
+    const service = new RoutingService(
+      { fetch: fetchMock } as unknown as HttpClient,
+      configMock as unknown as ConfigService,
+    );
+
+    await service.route({
+      profile: 'driving',
+      stops: [
+        { lat: 11.9404, lng: 108.4419, name: 'Base' },
+        { lat: 11.9428, lng: 108.4374, name: 'Chợ' },
+      ],
+    });
+
+    const url = String(fetchMock.mock.calls[0]?.[0] ?? '');
+    expect(url.startsWith('https://osrm.example.com/route/v1/driving/')).toBe(true);
+    expect(url).not.toContain('route/v1//');
+  });
 });
 
 describe('PoiService', () => {

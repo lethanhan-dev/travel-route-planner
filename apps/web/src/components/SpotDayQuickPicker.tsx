@@ -76,9 +76,7 @@ export function SpotDayQuickPicker({
   };
 
   const addDay = (): void => {
-    const next = onAddDay();
-    onSelectDay(next);
-    onClose();
+    onAddDay();
   };
 
   const panelContent = (

@@ -1183,7 +1183,7 @@ function ClusterSheet({
     ? formatDayChipLabel(dayKeyParsed, startDate, 'mobile', t)
     : null;
   const sheetDisplayName =
-    dayLabel ?? (isUnscheduledCard ? t('itinerary.unscheduledGroup', { count: spots.length }) : cluster.name);
+    dayLabel ?? (isUnscheduledCard ? t('itinerary.unscheduled') : cluster.name);
   const sheetBadge = isDayCard
     ? t('itinerary.dayShortBadge', { day: dayKeyParsed })
     : style.badge;

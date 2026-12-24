@@ -11,10 +11,12 @@ import {
   Clock,
   ExternalLink,
   GripVertical,
+  ListChecks,
   MoreVertical,
   Navigation,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Trash2,
   TriangleAlert,
@@ -162,6 +164,10 @@ export function ClusterCard({
     mode: 'all' | 'unscheduledOnly';
     anchor: SpotMenuAnchor;
   } | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedSpotIds, setSelectedSpotIds] = useState<Set<string>>(() => new Set());
+  const [bulkAssignAnchor, setBulkAssignAnchor] = useState<SpotMenuAnchor | null>(null);
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [flashRailY, setFlashRailY] = useState<number | null>(null);
   const [settledSpotId, setSettledSpotId] = useState<string | null>(null);
   const lastRailYRef = useRef<number>(0);
@@ -201,6 +207,8 @@ export function ClusterCard({
     : baseStyle;
   const spots = useMemo(() => planner.orderedSpots(cluster), [planner, cluster]);
   const route = planner.routeOfCluster(cluster.key);
+  const isRouteFallback =
+    !isUnscheduledCard && route?.source === 'haversine' && route.totalDistanceKm > 0;
   const schedule = planner.clusterScheduleOf(cluster.key);
   const startDate = planner.activeTrip?.startDate ?? null;
   const counter = visitedCounter(spots);
@@ -229,7 +237,7 @@ export function ClusterCard({
     ? formatDayChipLabel(dayKeyParsed, startDate, compact ? 'mobile' : 'desktop', t)
     : null;
   const unscheduledTitle = isUnscheduledCard
-    ? t('itinerary.unscheduledGroup', { count: spots.length })
+    ? t('itinerary.unscheduled')
     : null;
   const headerTitle =
     dayCardTitle ??
@@ -242,6 +250,100 @@ export function ClusterCard({
   const geoAssignDays = planner.tripDays.days.length > 0 ? planner.tripDays.days : [1];
   const unscheduledInCluster = distribution.unscheduled;
   const assignedInCluster = distribution.total - distribution.unscheduled;
+  const selectedCount = spots.reduce(
+    (count, spot) => count + (selectedSpotIds.has(spot.id) ? 1 : 0),
+    0,
+  );
+  const allSelected = spots.length > 0 && selectedCount === spots.length;
+
+  useEffect(() => {
+    if (!open || spots.length === 0 || reorderMode) {
+      setSelectMode(false);
+      setSelectedSpotIds(new Set());
+      setBulkAssignAnchor(null);
+    }
+  }, [open, spots.length, reorderMode]);
+
+  useEffect(() => {
+    if (!selectMode) {
+      return;
+    }
+    setSelectedSpotIds((current) => {
+      const validIds = new Set(spots.map((spot) => spot.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of current) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [spots, selectMode]);
+
+  useEffect(() => {
+    if (!bulkAssignAnchor) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setBulkAssignAnchor(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bulkAssignAnchor]);
+
+  const toggleSelectMode = (): void => {
+    if (selectMode) {
+      setSelectMode(false);
+      setSelectedSpotIds(new Set());
+      setBulkAssignAnchor(null);
+      return;
+    }
+    ensureFocused();
+    setOpen(true);
+    setReorderMode(false);
+    setSelectMode(true);
+  };
+
+  const toggleSelectSpot = (spotId: string): void => {
+    setSelectedSpotIds((current) => {
+      const next = new Set(current);
+      if (next.has(spotId)) {
+        next.delete(spotId);
+      } else {
+        next.add(spotId);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAll = (): void => {
+    setSelectedSpotIds((current) => {
+      const everySelected = spots.length > 0 && spots.every((spot) => current.has(spot.id));
+      if (everySelected) {
+        return new Set();
+      }
+      return new Set(spots.map((spot) => spot.id));
+    });
+  };
+
+  const handleBulkAssign = async (dayNumber: number | null): Promise<void> => {
+    setBulkSaving(true);
+    try {
+      const ok = await planner.assignManySpotsToDay(Array.from(selectedSpotIds), dayNumber);
+      if (ok) {
+        setBulkAssignAnchor(null);
+        setSelectedSpotIds(new Set());
+        setSelectMode(false);
+      }
+    } finally {
+      setBulkSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!geoAssign) {
@@ -337,7 +439,7 @@ export function ClusterCard({
 
   const reorder = usePointerReorder({
     itemCount: spots.length,
-    enabled: open && canReorder && (compact ? reorderMode : true),
+    enabled: open && canReorder && !selectMode && (compact ? reorderMode : true),
     onMove: moveSpot,
   });
 
@@ -471,14 +573,14 @@ export function ClusterCard({
               ) : (
                 <>
                   {t('format.spotCount', { count: spots.length })} · {distance} · {duration}
-                  {route?.source === 'haversine' ? t('cluster.straightSuffix') : ''}
+                  {isRouteFallback ? t('cluster.straightSuffix') : ''}
                 </>
               )}
             </span>
           </span>
         </button>
 
-        {compact && open && spots.length >= 2 && !isUnscheduledCard ? (
+        {compact && open && spots.length >= 2 && !isUnscheduledCard && !selectMode ? (
           <button
             type="button"
             onClick={(event) => {
@@ -502,6 +604,44 @@ export function ClusterCard({
                 {t('cluster.reorder')}
               </>
             )}
+          </button>
+        ) : null}
+
+        {isUnscheduledCard && spots.length > 0 ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleSelectMode();
+            }}
+            aria-pressed={selectMode}
+            className={
+              selectMode
+                ? 'inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-300 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100'
+                : 'inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50'
+            }
+          >
+            <ListChecks className="h-3 w-3" aria-hidden="true" />
+            {t('itinerary.selectMultiple')}
+          </button>
+        ) : null}
+
+        {!isUnscheduledCard && open && spots.length > 0 && !reorderMode ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleSelectMode();
+            }}
+            aria-pressed={selectMode}
+            className={
+              selectMode
+                ? 'inline-flex shrink-0 items-center gap-1 rounded-full border border-brand-300 bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-100'
+                : 'inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50'
+            }
+          >
+            <ListChecks className="h-3 w-3" aria-hidden="true" />
+            {t('itinerary.selectMultiple')}
           </button>
         ) : null}
 
@@ -707,9 +847,29 @@ export function ClusterCard({
               ) : null}
             </>
           )}
-          {spots.length > 0 && route ? (
-            <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
-              {duration} · {distance}
+          {isRouteFallback || (spots.length > 0 && route) ? (
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
+              {isRouteFallback ? (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    ensureFocused();
+                    planner.retryRoutes();
+                  }}
+                  title={t('cluster.retryRouteTitle')}
+                  aria-label={t('cluster.retryRouteTitle')}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 transition hover:bg-amber-100"
+                >
+                  <RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
+                  {t('cluster.retryRoute')}
+                </button>
+              ) : null}
+              {spots.length > 0 && route ? (
+                <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+                  {duration} · {distance}
+                </span>
+              ) : null}
             </span>
           ) : null}
         </div>
@@ -789,6 +949,42 @@ export function ClusterCard({
             </div>
           ) : (
           <>
+          {selectMode && spots.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-brand-200/80 bg-brand-50/80 px-2.5 py-1.5">
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="rounded-lg border border-brand-200 bg-white px-2 py-1 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-50"
+              >
+                {allSelected ? t('itinerary.clearGroup') : t('itinerary.selectAll')}
+              </button>
+              <span className="text-[11px] font-semibold tabular-nums text-brand-800">
+                {t('itinerary.selectedCount', { count: selectedCount })}
+              </span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={selectedCount === 0 || bulkSaving}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setBulkAssignAnchor(anchorSpotMenu(event.currentTarget.getBoundingClientRect()));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-brand-700 disabled:opacity-40"
+                >
+                  <CalendarDays className="h-3 w-3" aria-hidden="true" />
+                  {t('itinerary.assignSelectedToDay')}
+                  <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSelectMode()}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  {t('cluster.reorderDone')}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <div className="relative">
             <ul
               ref={reorder.listRef}
@@ -800,6 +996,7 @@ export function ClusterCard({
             >
             {spots.map((spot, index) => {
               const isRecentSpot = spot.id === recentSpotId;
+              const isSelected = selectMode && selectedSpotIds.has(spot.id);
               const isDragging = reorder.draggingIndex === index;
               const isSettled = spot.id === settledSpotId;
               const nodeTone =
@@ -891,15 +1088,35 @@ export function ClusterCard({
                 startTime: schedule.startTime,
               };
 
+              const handleSpotClick = (): void => {
+                if (reorder.consumeSuppressedClick()) {
+                  return;
+                }
+                if (longPressProps && longPress.consumeSuppressedClick()) {
+                  return;
+                }
+                if (selectMode) {
+                  toggleSelectSpot(spot.id);
+                  return;
+                }
+                if (onFocusSpot) {
+                  onFocusSpot(spot.id);
+                  return;
+                }
+                onEditSpot(spot);
+              };
+
               return (
                 <li
                   key={spot.id}
                   data-reorder-item
                   data-flip-key={spot.id}
                   ref={isRecentSpot ? recentRowRef : undefined}
-                  {...(!compact && canReorder ? reorder.rowDragProps(index) : {})}
+                  {...(!compact && canReorder && !selectMode ? reorder.rowDragProps(index) : {})}
                   style={reorder.itemStyle(index)}
                   className={`group relative px-2.5 py-1.5 transition-colors ${
+                    isSelected ? 'bg-brand-50/70' : ''
+                  } ${
                     isRecentSpot
                       ? 'rounded-lg bg-brand-50/90 ring-1 ring-inset ring-brand-200'
                       : ''
@@ -908,7 +1125,9 @@ export function ClusterCard({
                       ? 'rounded-xl bg-white shadow-lg ring-1 ring-brand-500/40 select-none'
                       : ''
                   } ${isSettled ? 'reorder-row-settle' : ''} ${
-                    !compact && canReorder ? 'cursor-grab active:cursor-grabbing' : ''
+                    !compact && canReorder && !selectMode
+                      ? 'cursor-grab active:cursor-grabbing'
+                      : ''
                   }`}
                 >
                   {showLeg ? (
@@ -923,7 +1142,7 @@ export function ClusterCard({
                     </div>
                   ) : null}
                   <div className="flex items-start gap-1.5">
-                  {!compact && canReorder ? (
+                  {!compact && canReorder && !selectMode ? (
                     <button
                       type="button"
                       {...reorder.handleProps(index)}
@@ -951,141 +1170,158 @@ export function ClusterCard({
                     ) : null}
                   </span>
                   <label data-no-drag className="mt-0.5 flex shrink-0 cursor-pointer items-center">
-                    <input
-                      type="checkbox"
-                      checked={spot.visited === true}
-                      onChange={() => {
-                        ensureFocused();
-                        void planner.toggleVisited(spot);
-                      }}
-                      aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
-                      className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    {...(longPressProps ?? {})}
-                    onClick={() => {
-                      if (reorder.consumeSuppressedClick()) {
-                        return;
-                      }
-                      if (longPressProps && longPress.consumeSuppressedClick()) {
-                        return;
-                      }
-                      if (onFocusSpot) {
-                        onFocusSpot(spot.id);
-                        return;
-                      }
-                      onEditSpot(spot);
-                    }}
-                    title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={`min-w-0 truncate text-[12.5px] font-medium ${
-                          spot.visited === true ? 'text-slate-400 line-through' : 'text-slate-900'
-                        }`}
-                      >
-                        {spot.name}
-                      </span>
-                      {isRecentSpot && recentSpotKind ? (
-                        <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
-                          {recentSpotKind === 'updated'
-                            ? t('cluster.spotUpdatedBadge')
-                            : t('cluster.spotAddedBadge')}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[10.5px] text-slate-500">
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ background: geoInfo?.color ?? style.color }}
-                        aria-hidden="true"
+                    {selectMode ? (
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectSpot(spot.id)}
+                        aria-label={t('itinerary.toggleSelectSpotAria', { name: spot.name })}
+                        className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
                       />
-                      <span className="shrink-0">{categoryLabel(spot.category)}</span>
-                      {isDayCard && geoInfo ? (
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={spot.visited === true}
+                        onChange={() => {
+                          ensureFocused();
+                          void planner.toggleVisited(spot);
+                        }}
+                        aria-label={t('cluster.toggleVisitedAria', { name: spot.name })}
+                        className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-brand-600"
+                      />
+                    )}
+                  </label>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        {...(longPressProps ?? {})}
+                        onClick={handleSpotClick}
+                        title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`min-w-0 truncate text-[12.5px] font-medium ${
+                              spot.visited === true
+                                ? 'text-slate-400 line-through'
+                                : 'text-slate-900'
+                            }`}
+                          >
+                            {spot.name}
+                          </span>
+                          {isRecentSpot && recentSpotKind ? (
+                            <span className="inline-flex shrink-0 items-center rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold text-brand-700">
+                              {recentSpotKind === 'updated'
+                                ? t('cluster.spotUpdatedBadge')
+                                : t('cluster.spotAddedBadge')}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                      {compact && reorderMode ? null : (
+                        <SpotDayTrigger
+                          dayNumber={spotDay}
+                          variant={compact ? 'mobile' : 'desktop'}
+                          onClick={(event) => openSpotDayPicker(event, spot)}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        data-no-drag
+                        onClick={(event) => openMenu(event, spot)}
+                        aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
+                        className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        <MoreVertical className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="mt-0.5 flex items-end gap-1.5">
+                      <button
+                        type="button"
+                        {...(longPressProps ?? {})}
+                        onClick={handleSpotClick}
+                        title={onFocusSpot ? t('cluster.focusSpotTitle') : undefined}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[10.5px] text-slate-500">
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ background: geoInfo?.color ?? style.color }}
+                            aria-hidden="true"
+                          />
+                          <span className="shrink-0">{categoryLabel(spot.category)}</span>
+                          {isDayCard && geoInfo ? (
+                            <span
+                              title={geoInfo.name}
+                              className="inline-flex min-w-0 max-w-[120px] shrink items-center gap-1 truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                background: withAlpha(geoInfo.color, 0.12),
+                                color: geoInfo.color,
+                              }}
+                            >
+                              <span className="shrink-0">{geoInfo.badge}</span>
+                              {geoInfo.name.trim() !== geoInfo.badge ? (
+                                <span className="truncate">{geoInfo.name}</span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                          <span className="shrink-0 text-slate-300">·</span>
+                          <span className="shrink-0">
+                            {formatDistanceFromBase(spot, planner.base)}
+                          </span>
+                        </span>
+                        {spot.openingHours ? (
+                          hoursDisplay ? (
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              <span className="whitespace-nowrap text-[10.5px] text-slate-500">
+                                {hoursDisplay}
+                              </span>
+                              <OpeningHoursBadge
+                                openingHours={spot.openingHours}
+                                size="xs"
+                                className="shrink-0"
+                                schedule={badgeSchedule}
+                              />
+                            </span>
+                          ) : (
+                            <span className="mt-0.5 flex max-w-full">
+                              <OpeningHoursBadge
+                                openingHours={spot.openingHours}
+                                size="xs"
+                                schedule={badgeSchedule}
+                              />
+                            </span>
+                          )
+                        ) : null}
+                      </button>
+                      {!compact && canReorder && !selectMode ? (
                         <span
-                          className="inline-flex min-w-0 max-w-[96px] shrink items-center gap-1 truncate rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                          style={{
-                            background: withAlpha(geoInfo.color, 0.12),
-                            color: geoInfo.color,
-                          }}
+                          data-no-drag
+                          className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs transition-opacity opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
                         >
-                          <span className="shrink-0">{geoInfo.badge}</span>
-                          <span className="truncate">{geoInfo.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => moveSpotFromButton(index, index - 1)}
+                            disabled={index === 0}
+                            aria-label={t('cluster.moveUpAria', { name: spot.name })}
+                            className="inline-flex h-6 w-6 items-center justify-center text-slate-600 transition hover:bg-slate-50 hover:text-brand-700 disabled:opacity-30"
+                          >
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveSpotFromButton(index, index + 1)}
+                            disabled={index === spots.length - 1}
+                            aria-label={t('cluster.moveDownAria', { name: spot.name })}
+                            className="inline-flex h-6 w-6 items-center justify-center text-slate-600 transition hover:bg-slate-50 hover:text-brand-700 disabled:opacity-30"
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </button>
                         </span>
                       ) : null}
-                      <span className="shrink-0 text-slate-300">·</span>
-                      <span className="shrink-0">
-                        {formatDistanceFromBase(spot, planner.base)}
-                      </span>
-                    </span>
-                    {spot.openingHours ? (
-                      hoursDisplay ? (
-                        <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          <span className="whitespace-nowrap text-[10.5px] text-slate-500">
-                            {hoursDisplay}
-                          </span>
-                          <OpeningHoursBadge
-                            openingHours={spot.openingHours}
-                            size="xs"
-                            className="shrink-0"
-                            schedule={badgeSchedule}
-                          />
-                        </span>
-                      ) : (
-                        <span className="mt-0.5 flex max-w-full">
-                          <OpeningHoursBadge
-                            openingHours={spot.openingHours}
-                            size="xs"
-                            schedule={badgeSchedule}
-                          />
-                        </span>
-                      )
-                    ) : null}
-                  </button>
-                  {compact && reorderMode ? null : (
-                    <SpotDayTrigger
-                      dayNumber={spotDay}
-                      variant={compact ? 'mobile' : 'desktop'}
-                      onClick={(event) => openSpotDayPicker(event, spot)}
-                    />
-                  )}
-                  {!compact && canReorder ? (
-                    <span
-                      data-no-drag
-                      className="hidden shrink-0 items-center self-center overflow-hidden rounded-lg border border-slate-200 bg-white divide-x divide-slate-200 shadow-2xs group-hover:inline-flex group-focus-within:inline-flex"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => moveSpotFromButton(index, index - 1)}
-                        disabled={index === 0}
-                        aria-label={t('cluster.moveUpAria', { name: spot.name })}
-                        className="inline-flex h-6 w-6 items-center justify-center text-slate-600 transition hover:bg-slate-50 hover:text-brand-700 disabled:opacity-30"
-                      >
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveSpotFromButton(index, index + 1)}
-                        disabled={index === spots.length - 1}
-                        aria-label={t('cluster.moveDownAria', { name: spot.name })}
-                        className="inline-flex h-6 w-6 items-center justify-center text-slate-600 transition hover:bg-slate-50 hover:text-brand-700 disabled:opacity-30"
-                      >
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      </button>
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    data-no-drag
-                    onClick={(event) => openMenu(event, spot)}
-                    aria-label={t('cluster.spotOptionsAria', { name: spot.name })}
-                    className="shrink-0 rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <MoreVertical className="h-3.5 w-3.5" />
-                  </button>
+                    </div>
+                  </div>
                   </div>
                 </li>
               );
@@ -1352,6 +1588,74 @@ export function ClusterCard({
             </>,
             document.body,
           )
+        : null}
+
+      {bulkAssignAnchor !== null && typeof document !== 'undefined'
+        ? (() => {
+            const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+            const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 768;
+            const left = Math.max(8, Math.min(bulkAssignAnchor.left, viewportWidth - 268 - 8));
+            const top = Math.max(8, Math.min(bulkAssignAnchor.top, viewportHeight - 280 - 8));
+            return createPortal(
+              <>
+                <button
+                  type="button"
+                  aria-label={t('common.closeMenu')}
+                  onClick={() => setBulkAssignAnchor(null)}
+                  className="fixed inset-0 z-[1299] cursor-default bg-transparent"
+                  style={{ zIndex: 1299 }}
+                />
+                <div
+                  role="menu"
+                  style={{ position: 'fixed', left, top, zIndex: 1300 }}
+                  className="z-[1300] w-[268px] overflow-hidden rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xl ring-1 ring-slate-900/5"
+                >
+                  <p className="mb-2 truncate text-[12px] font-semibold text-slate-700">
+                    {t('itinerary.selectedCount', { count: selectedCount })}
+                  </p>
+                  <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto thin-scrollbar">
+                    {geoAssignDays.map((day) => (
+                      <button
+                        key={day}
+                        type="button"
+                        disabled={bulkSaving}
+                        onClick={() => void handleBulkAssign(day)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 disabled:opacity-40"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ backgroundColor: dayColorForNumber(day) }}
+                        />
+                        {formatDayChipLabel(day, startDate, 'mobile', t)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        planner.addDay();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                      {t('itinerary.addDay')}
+                    </button>
+                    {!isUnscheduledCard ? (
+                      <button
+                        type="button"
+                        disabled={bulkSaving}
+                        onClick={() => void handleBulkAssign(null)}
+                        className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        {t('itinerary.unscheduled')}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </>,
+              document.body,
+            );
+          })()
         : null}
 
       {!isUnscheduledCard ? (
