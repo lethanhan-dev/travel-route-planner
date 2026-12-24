@@ -18,6 +18,30 @@ export function clampSidebarTopHeight(desiredPx: number, availablePx: number): n
   return Math.min(Math.max(Math.round(desiredPx), MIN_SIDEBAR_TOP_PX), max);
 }
 
+export function computeEffectiveMaxTopHeight(
+  availablePx: number,
+  contentPx: number | null,
+): number {
+  const viewportMax = computeMaxSidebarTopHeight(availablePx);
+  if (contentPx === null || !Number.isFinite(contentPx) || contentPx <= 0) {
+    return viewportMax;
+  }
+  return Math.max(1, Math.min(viewportMax, Math.ceil(contentPx)));
+}
+
+export function clampSidebarTopHeightWithContent(
+  desiredPx: number,
+  availablePx: number,
+  contentPx: number | null,
+): number {
+  const effectiveMax = computeEffectiveMaxTopHeight(availablePx, contentPx);
+  const effectiveMin = Math.min(MIN_SIDEBAR_TOP_PX, effectiveMax);
+  if (!Number.isFinite(desiredPx)) {
+    return effectiveMin;
+  }
+  return Math.min(Math.max(Math.round(desiredPx), effectiveMin), effectiveMax);
+}
+
 export function readStoredSidebarTopHeight(): number | null {
   if (typeof window === 'undefined') {
     return null;

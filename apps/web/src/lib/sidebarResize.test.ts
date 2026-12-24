@@ -4,6 +4,8 @@ import {
   MIN_SIDEBAR_TOP_PX,
   SIDEBAR_TOP_HEIGHT_STORAGE_KEY,
   clampSidebarTopHeight,
+  clampSidebarTopHeightWithContent,
+  computeEffectiveMaxTopHeight,
   computeMaxSidebarTopHeight,
   readStoredSidebarTopHeight,
   writeStoredSidebarTopHeight,
@@ -83,6 +85,64 @@ describe('clampSidebarTopHeight', () => {
     expect(clampSidebarTopHeight(300, MIN_SIDEBAR_TOP_PX + MIN_SIDEBAR_BOTTOM_PX)).toBe(
       MIN_SIDEBAR_TOP_PX,
     );
+  });
+});
+
+describe('computeEffectiveMaxTopHeight', () => {
+  it('caps at content height when content is smaller than the viewport max', () => {
+    const viewportMax = computeMaxSidebarTopHeight(900);
+    expect(viewportMax).toBe(804);
+    expect(computeEffectiveMaxTopHeight(900, 320)).toBe(320);
+  });
+
+  it('caps at the viewport max when content exceeds the viewport max', () => {
+    expect(computeEffectiveMaxTopHeight(900, 2000)).toBe(900 - MIN_SIDEBAR_BOTTOM_PX);
+  });
+
+  it('falls back to the viewport max when content is null, zero, or NaN', () => {
+    const viewportMax = 900 - MIN_SIDEBAR_BOTTOM_PX;
+    expect(computeEffectiveMaxTopHeight(900, null)).toBe(viewportMax);
+    expect(computeEffectiveMaxTopHeight(900, 0)).toBe(viewportMax);
+    expect(computeEffectiveMaxTopHeight(900, Number.NaN)).toBe(viewportMax);
+    expect(computeEffectiveMaxTopHeight(900, Number.POSITIVE_INFINITY)).toBe(viewportMax);
+  });
+
+  it('never drops below one pixel', () => {
+    expect(computeEffectiveMaxTopHeight(900, 0.2)).toBe(1);
+  });
+});
+
+describe('clampSidebarTopHeightWithContent', () => {
+  it('caps at the content height so no blank gap appears', () => {
+    expect(clampSidebarTopHeightWithContent(500, 900, 320)).toBe(320);
+    expect(clampSidebarTopHeightWithContent(250, 900, 320)).toBe(250);
+  });
+
+  it('caps at the viewport max when content is larger than the viewport', () => {
+    expect(clampSidebarTopHeightWithContent(2000, 900, 3000)).toBe(900 - MIN_SIDEBAR_BOTTOM_PX);
+  });
+
+  it('handles content shorter than the minimum top height without blank space', () => {
+    expect(clampSidebarTopHeightWithContent(500, 900, 20)).toBe(20);
+    expect(clampSidebarTopHeightWithContent(10, 900, 20)).toBe(20);
+    expect(clampSidebarTopHeightWithContent(500, 900, 1)).toBe(1);
+  });
+
+  it('keeps the minimum top height when content is taller than the minimum', () => {
+    expect(clampSidebarTopHeightWithContent(10, 900, 320)).toBe(MIN_SIDEBAR_TOP_PX);
+  });
+
+  it('returns the effective minimum for NaN or Infinity desired heights', () => {
+    expect(clampSidebarTopHeightWithContent(Number.NaN, 900, 320)).toBe(MIN_SIDEBAR_TOP_PX);
+    expect(clampSidebarTopHeightWithContent(Number.POSITIVE_INFINITY, 900, 320)).toBe(
+      MIN_SIDEBAR_TOP_PX,
+    );
+    expect(clampSidebarTopHeightWithContent(Number.NaN, 900, 20)).toBe(20);
+  });
+
+  it('rounds fractional desired values', () => {
+    expect(clampSidebarTopHeightWithContent(250.4, 900, 320)).toBe(250);
+    expect(clampSidebarTopHeightWithContent(250.6, 900, 320)).toBe(251);
   });
 });
 

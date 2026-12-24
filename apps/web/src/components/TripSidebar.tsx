@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -39,8 +39,8 @@ import { navigateTo } from '../lib/routes';
 import {
   MIN_SIDEBAR_TOP_PX,
   SIDEBAR_RESIZE_STEP_PX,
-  clampSidebarTopHeight,
-  computeMaxSidebarTopHeight,
+  clampSidebarTopHeightWithContent,
+  computeEffectiveMaxTopHeight,
   readStoredSidebarTopHeight,
   writeStoredSidebarTopHeight,
 } from '../lib/sidebarResize';
@@ -93,10 +93,13 @@ export function TripSidebar({
   const asideRef = useRef<HTMLElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const topSectionRef = useRef<HTMLDivElement>(null);
+  const topContentRef = useRef<HTMLDivElement>(null);
+  const pendingScrollDeltaRef = useRef<number>(0);
   const resizerRef = useRef<HTMLDivElement>(null);
   const baseTouchedRef = useRef(false);
   const lastTripIdRef = useRef<string | null>(null);
   const [topHeight, setTopHeight] = useState<number | null>(() => readStoredSidebarTopHeight());
+  const [topContentHeight, setTopContentHeight] = useState<number | null>(null);
   const [availableHeight, setAvailableHeight] = useState<number>(0);
   const [isDraggingResize, setIsDraggingResize] = useState<boolean>(false);
   const [tripMenuRect, setTripMenuRect] = useState<{
@@ -211,22 +214,60 @@ export function TripSidebar({
     return () => observer.disconnect();
   }, [clustersExpanded]);
 
-  const maxTopHeight = computeMaxSidebarTopHeight(availableHeight);
+  useEffect(() => {
+    if (clustersExpanded) {
+      return;
+    }
+    const content = topContentRef.current;
+    if (!content) {
+      return;
+    }
+    const measureContent = (): void => {
+      const next = Math.ceil(content.getBoundingClientRect().height);
+      if (next > 0) {
+        setTopContentHeight((prev) => (prev === next ? prev : next));
+      }
+    };
+    measureContent();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measureContent);
+      return () => window.removeEventListener('resize', measureContent);
+    }
+    const observer = new ResizeObserver(measureContent);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [clustersExpanded]);
+
+  const effectiveMaxTopHeight = computeEffectiveMaxTopHeight(availableHeight, topContentHeight);
+  const effectiveMinTopHeight = Math.min(MIN_SIDEBAR_TOP_PX, effectiveMaxTopHeight);
   const effectiveTopHeight =
     topHeight !== null
       ? availableHeight > 0
-        ? clampSidebarTopHeight(topHeight, availableHeight)
+        ? clampSidebarTopHeightWithContent(topHeight, availableHeight, topContentHeight)
         : Math.max(MIN_SIDEBAR_TOP_PX, Math.round(topHeight))
       : null;
-  const currentAriaValue =
-    effectiveTopHeight ??
-    Math.min(
-      maxTopHeight,
-      Math.max(
-        MIN_SIDEBAR_TOP_PX,
+
+  useLayoutEffect(() => {
+    const delta = pendingScrollDeltaRef.current;
+    if (delta === 0) {
+      return;
+    }
+    pendingScrollDeltaRef.current = 0;
+    const el = topSectionRef.current;
+    if (!el) {
+      return;
+    }
+    el.scrollTop = Math.max(0, el.scrollTop + delta);
+  }, [effectiveTopHeight]);
+
+  const currentAriaValue = Math.min(
+    effectiveMaxTopHeight,
+    Math.max(
+      effectiveMinTopHeight,
+      effectiveTopHeight ??
         Math.round(topSectionRef.current?.getBoundingClientRect().height ?? MIN_SIDEBAR_TOP_PX),
-      ),
-    );
+    ),
+  );
 
   const handleToggleTripMenu = (): void => {
     if (tripMenu) {
@@ -241,6 +282,7 @@ export function TripSidebar({
   };
 
   const handleResizeReset = (): void => {
+    pendingScrollDeltaRef.current = 0;
     setTopHeight(null);
     writeStoredSidebarTopHeight(null);
   };
@@ -249,14 +291,16 @@ export function TripSidebar({
     if (event.pointerType === 'mouse' && event.button !== 0) {
       return;
     }
-    const measured =
+    const measured = Math.round(
       topSectionRef.current?.getBoundingClientRect().height ??
-      effectiveTopHeight ??
-      MIN_SIDEBAR_TOP_PX;
+        effectiveTopHeight ??
+        MIN_SIDEBAR_TOP_PX,
+    );
     const startHeight =
       availableHeight > 0
-        ? clampSidebarTopHeight(measured, availableHeight)
-        : Math.max(MIN_SIDEBAR_TOP_PX, Math.round(measured));
+        ? clampSidebarTopHeightWithContent(measured, availableHeight, topContentHeight)
+        : Math.max(MIN_SIDEBAR_TOP_PX, measured);
+    pendingScrollDeltaRef.current = 0;
     dragResizeRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
@@ -276,12 +320,17 @@ export function TripSidebar({
     if (!drag || drag.pointerId !== event.pointerId) {
       return;
     }
-    const next = clampSidebarTopHeight(
+    const prev = drag.latestHeight;
+    const next = clampSidebarTopHeightWithContent(
       drag.startHeight + (event.clientY - drag.startY),
       availableHeight,
+      topContentHeight,
     );
-    drag.latestHeight = next;
-    setTopHeight(next);
+    if (next !== prev) {
+      pendingScrollDeltaRef.current += prev - next;
+      drag.latestHeight = next;
+      setTopHeight(next);
+    }
   };
 
   const handleResizePointerEnd = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -302,30 +351,35 @@ export function TripSidebar({
   };
 
   const handleResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
-    const baseHeight =
+    const prev = Math.round(
       topSectionRef.current?.getBoundingClientRect().height ??
-      effectiveTopHeight ??
-      MIN_SIDEBAR_TOP_PX;
+        effectiveTopHeight ??
+        MIN_SIDEBAR_TOP_PX,
+    );
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       handleResizeReset();
       return;
     }
-    let next: number;
+    let desired: number;
     if (event.key === 'ArrowUp') {
-      next = clampSidebarTopHeight(baseHeight - SIDEBAR_RESIZE_STEP_PX, availableHeight);
+      desired = prev - SIDEBAR_RESIZE_STEP_PX;
     } else if (event.key === 'ArrowDown') {
-      next = clampSidebarTopHeight(baseHeight + SIDEBAR_RESIZE_STEP_PX, availableHeight);
+      desired = prev + SIDEBAR_RESIZE_STEP_PX;
     } else if (event.key === 'Home') {
-      next = MIN_SIDEBAR_TOP_PX;
+      desired = effectiveMinTopHeight;
     } else if (event.key === 'End') {
-      next = maxTopHeight;
+      desired = effectiveMaxTopHeight;
     } else {
       return;
     }
+    const next = clampSidebarTopHeightWithContent(desired, availableHeight, topContentHeight);
     event.preventDefault();
-    setTopHeight(next);
-    writeStoredSidebarTopHeight(next);
+    if (next !== prev) {
+      pendingScrollDeltaRef.current += prev - next;
+      setTopHeight(next);
+      writeStoredSidebarTopHeight(next);
+    }
   };
 
   const totalKm = clusters.reduce(
@@ -496,18 +550,21 @@ export function TripSidebar({
       {/* ---------------------------------------------------- trip + base */}
       <div
         ref={topSectionRef}
-        className={`space-y-2 px-4 py-3 ${
-          clustersExpanded ? 'hidden' : 'shrink-0 overflow-y-auto thin-scrollbar'
-        }`}
+        className={
+          clustersExpanded
+            ? 'hidden'
+            : 'shrink-0 overflow-y-auto thin-scrollbar'
+        }
         style={
           !clustersExpanded
             ? {
                 height: effectiveTopHeight !== null ? `${effectiveTopHeight}px` : undefined,
-                maxHeight: availableHeight > 0 ? `${maxTopHeight}px` : undefined,
+                maxHeight: availableHeight > 0 ? `${effectiveMaxTopHeight}px` : undefined,
               }
             : undefined
         }
       >
+        <div ref={topContentRef} className="space-y-2 px-4 py-3">
         <div className="flex items-center gap-1.5">
           <div ref={tripMenuRef} data-tour="trip-selector" className="relative min-w-0 flex-1">
             <button
@@ -800,6 +857,7 @@ export function TripSidebar({
             </div>
           ) : null}
         </div>
+        </div>
       </div>
 
       {!clustersExpanded ? (
@@ -808,8 +866,8 @@ export function TripSidebar({
           role="separator"
           aria-orientation="horizontal"
           aria-label={t('sidebar.resizeSectionsAria')}
-          aria-valuemin={MIN_SIDEBAR_TOP_PX}
-          aria-valuemax={maxTopHeight}
+          aria-valuemin={effectiveMinTopHeight}
+          aria-valuemax={effectiveMaxTopHeight}
           aria-valuenow={currentAriaValue}
           title={t('sidebar.resizeSectionsTitle')}
           tabIndex={0}
